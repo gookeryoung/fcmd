@@ -224,7 +224,8 @@ def test_collect_images_force_bypasses_fresh_cache(tmp_path: Path) -> None:
         force=True,
     )
 
-    assert calls == ["cli", "manifest"]
+    # 两个源在线程池里并发拉取，只要求「都重新拉过一次」，不约束先后顺序。
+    assert sorted(calls) == ["cli", "manifest"]
     assert catalog.from_cache is False
     assert catalog.stale is False
 
