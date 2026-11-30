@@ -9,7 +9,9 @@
   不在仓库内直接报错，不会隐式 ``git init``；
 - ``i``：``steps=[step("_init", create=True), "_add", "_commit"]``；只有它会把
   ``create=True`` 注入内部步骤，用户命令行上没有多余的 ``--init`` 开关；
-- ``_add`` / ``_commit`` 是纯步骤，不在各自的装饰器里写 ``needs``。
+- ``_add`` / ``_commit`` 是纯步骤，不在各自的装饰器里写 ``needs``；
+- ``_add`` 的 ``git add`` 用 exclude pathspec 默认跳过办公文档临时产物
+  （``~$*`` / ``.~lock.*#`` / ``*.tmp``），打开 docx 等生成的锁文件不会进提交。
 
 示例
 ----
@@ -34,6 +36,21 @@ __all__ = ["git_init_sub_dirs"]
 
 __tool_aliases__ = ["gitt", "git"]
 
+
+# 办公文档临时产物：打开 docx/xlsx/pptx 时生成的锁文件（``~$报告.docx``）、
+# LibreOffice 的 ``.~lock.报告.docx#``、以及通用 ``*.tmp``。
+# 这类文件只在该次编辑期间有效，默认不入库；需要时手工 ``git add <文件>``。
+_TEMP_PATTERNS = ("~$*", ".~lock.*#", "*.tmp")
+
+# ``git add .`` 的临时产物排除写法：``:(exclude,glob)**/`` 前缀让排除覆盖任意
+# 深度（含仓库根，``**/`` 可匹配零层目录）；exclude pathspec 对「没有任何匹配」
+# 不报错，所以在不含这类文件的仓库里行为与 ``git add .`` 一致。
+_ADD_CMD = (
+    "git",
+    "add",
+    ".",
+    *(f":(exclude,glob)**/{pattern}" for pattern in _TEMP_PATTERNS),
+)
 
 # ============================================================================
 # 内部工具：Git 仓库判定 / 子进程命令
@@ -113,7 +130,7 @@ def git_init_sub_dirs(message: str = "init commit") -> None:
         if init.returncode != 0:
             failed.append(f"{subdir.name}: git init 失败（{_failure_detail(init)}）")
             continue
-        add = _run_git(["git", "add", "."], cwd=subdir)
+        add = _run_git([*_ADD_CMD], cwd=subdir)
         if add.returncode != 0:
             failed.append(f"{subdir.name}: git add 失败（{_failure_detail(add)}）")
             continue
@@ -166,11 +183,15 @@ def git_init(create: bool = False) -> None:
     "gittool",
     subcommand="_add",
     help="暂存全部更改（内部）",
-    cmd=["git", "add", "."],
+    cmd=list(_ADD_CMD),
     hidden=True,
 )
 def git_add() -> None:
-    """暂存全部更改（顺序由调用方的 ``steps`` 保证）。"""
+    """暂存全部更改，默认跳过办公文档临时产物（顺序由调用方的 ``steps`` 保证）。
+
+    排除 ``~$*``（Word/Excel/PowerPoint 打开时生成的锁文件）、``.~lock.*#``
+    （LibreOffice 锁文件）与 ``*.tmp``；这些文件要入库时手工 ``git add``。
+    """
 
 
 @fx.tool(
@@ -205,6 +226,9 @@ def git_commit(message: str = "init commit") -> None:
 )
 def add_and_commit(message: str = "chore: update") -> None:
     """添加并提交；不在 Git 仓库内时报错，不会自动初始化。
+
+    暂存阶段默认排除办公文档临时产物（``~$*`` / ``.~lock.*#`` / ``*.tmp``），
+    避免把打开 docx 时生成的锁文件一起提交。
 
     Parameters
     ----------

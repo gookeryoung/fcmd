@@ -117,6 +117,27 @@ class TestGittool:
         result = subprocess.run(["git", "log", "--oneline"], capture_output=True, text=True, check=True)
         assert "chore: update" in result.stdout
 
+    def test_gittool_a_skips_office_temp_files(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """a 默认不把办公文档临时产物加入提交（~$* / .~lock.*# / *.tmp）。"""
+        monkeypatch.chdir(tmp_path)
+        subprocess.run(["git", "init"], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@test.com"], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "test"], check=True, capture_output=True)
+        (tmp_path / "a.txt").write_text("hello", encoding="utf-8")
+        temps = ["~$report.docx", ".~lock.report.docx#", "draft.tmp"]
+        (tmp_path / "sub").mkdir()
+        for name in temps:
+            (tmp_path / name).write_text("junk", encoding="utf-8")
+            (tmp_path / "sub" / name).write_text("junk", encoding="utf-8")
+        code = run_tool("gittool", ["a"])
+        assert code == 0
+        tracked = subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split()
+        assert tracked == ["a.txt"]
+        # 临时产物仍以未跟踪形式留在工作区（只是不入库）
+        for name in temps:
+            assert (tmp_path / name).is_file()
+            assert (tmp_path / "sub" / name).is_file()
+
     def test_gittool_ca_removes_excluded_dirs(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """gittool ca 会清理 .venv 等排除目录（ca 不保留任何排除项）。"""
         monkeypatch.chdir(tmp_path)
@@ -205,7 +226,13 @@ class TestGittoolChain:
         commit = _TOOL_REGISTRY["gittool"]["_commit"]
         assert add.needs == ()
         assert commit.needs == ()
-        assert add.cmd == ("git", "add", ".")
+        assert add.cmd is not None
+        assert add.cmd[:3] == ("git", "add", ".")
+        assert set(add.cmd[3:]) == {
+            ":(exclude,glob)**/~$*",
+            ":(exclude,glob)**/.~lock.*#",
+            ":(exclude,glob)**/*.tmp",
+        }
         assert add.hidden is True
         assert commit.hidden is True
         assert "message" in inspect.signature(commit.func).parameters

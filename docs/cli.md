@@ -84,7 +84,7 @@ make bench-startup                                # 同上（独立 target，不
 ```powershell
 fcmd gitt i
 # 完成  确保 Git 仓库已就绪  0.00s
-# $ git add .
+# $ git add . :(exclude,glob)**/~$* :(exclude,glob)**/.~lock.*# :(exclude,glob)**/*.tmp
 # 完成  暂存全部更改  0.02s
 # [main fac721d] init commit
 # 完成  检查并提交更改  0.05s
@@ -94,6 +94,10 @@ fcmd gitt i
 `gitt a` 要求当前目录已在 Git 仓库内（含仓库子目录），只做 add + commit（2 步）；
 不在仓库内时直接报错并提示先运行 `fcmd gitt i`，不会隐式创建 `.git`。
 需要「先初始化再提交」时用 `gitt i`（3 步，首步检查/创建仓库）。
+
+暂存默认跳过办公文档临时产物：`~$*`（Word/Excel/PowerPoint 打开文档时生成的锁文件）、
+`.~lock.*#`（LibreOffice 锁文件）与 `*.tmp`，任意目录深度都生效，
+所以打开 docx 后留下的 `~$报告.docx` 不会进提交；这类文件需要入库时手工 `git add`。
 
 - 每个步骤结束时一行 `完成 / 失败 / 跳过`，长命令在 `$ …` 之后实时输出；
 - 多步成功补一行 `共 N 步，用时 X`；单步不补；

@@ -7,6 +7,11 @@
 
 ### 变更
 
+- `gitt a` / `gitt i` / `gitt isub` 的暂存步骤默认跳过办公文档临时产物：
+  `~$*`（Word/Excel/PowerPoint 打开文档时生成的锁文件）、`.~lock.*#`
+  （LibreOffice 锁文件）与 `*.tmp`，用 `:(exclude,glob)**/<pattern>` pathspec 排除，
+  任意目录深度均生效；文件仍留在工作区，需要入库时手工 `git add`。
+
 - 新增 GUI 共享组件并统一调用点（ADR 0038 D13–D18）：`messages`（`error` / `warn` /
   `info` / `confirm` / `ask`，内部仍走 `QMessageBox` 静态方法）、`pickers`（`pick_file` /
   `pick_files` / `pick_dir` / `save_file`，取消返回空值）、`dialogs`（`DialogShell` /
