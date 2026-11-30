@@ -724,6 +724,12 @@ native 主题下是深色字压选中蓝底（几乎看不清），切到已启�
 
 ### 修复
 
+- fspack 打包的 GUI 入口不再带控制台窗口：fspack 按入口脚本自身 import 推断应用类型，
+  而本项目的 GUI 入口只 import `fcmd.gui`（PySide6 在包内惰性导入），静态扫描会判成 CLI，
+  Windows 产物因此用 console 子系统并常驻黑窗。在 `[tool.fspack.entry-app-types]` 显式声明
+  24 个 GUI 入口（`wslmanw` / `llmw` / `cmderw` / `dynacalcw` / `alarmclock` / `checksum` 等）为
+  `gui`，并新增守卫测试防止新增 GUI 入口漏声明。
+
 - `wslmanw` 关闭窗口后进程长时间不结束（任务管理器残留数十秒到几分钟）：后台任务原先跑在
   ``QThreadPool`` 与 ``concurrent.futures.ThreadPoolExecutor`` 上，两者都是非守护线程，
   事件循环退出后解释器还要 ``join`` 它们，镜像清单 / `wsl --list --online`、镜像源测速、

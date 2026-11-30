@@ -216,5 +216,34 @@ python-versions = [
     "3.14"
 ]
 
+# 入口级 GUI 标记：fspack 按入口脚本自身 import 推断类型，而本项目的 GUI 入口
+# 只 import fcmd.gui（PySide6 在包内惰性导入），静态扫描会判为 CLI，Windows
+# 产物因此带控制台窗口。显式声明后 loader 用 GUI 子系统打包（无控制台）。
+[tool.fspack.entry-app-types]
+alarmclock     = "gui"
+checksum       = "gui"
+cmderw         = "gui"
+docdiffw       = "gui"
+dynacalcw      = "gui"
+envw           = "gui"
+filescanw      = "gui"
+filesyncw      = "gui"
+img2icow       = "gui"
+img2pdfw       = "gui"
+llmw           = "gui"
+mirrortoolw    = "gui"
+ncmconvertw    = "gui"
+paramcadw      = "gui"
+parameshw      = "gui"
+pdfcryptw      = "gui"
+pdfsplitw      = "gui"
+pevieww        = "gui"
+pptmakew       = "gui"
+regexvalidatew = "gui"
+renamerw       = "gui"
+reshackw       = "gui"
+videoconvw     = "gui"
+wslmanw        = "gui"
+
 [dependency-groups]
 dev = [ "fcmd[lint,test,full]" ]
