@@ -184,6 +184,13 @@ def _plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, home: Path, model_fil
 class TestFlashAttnSyntax:
     """``--flash-attn`` 在新旧引擎上的语法差异。"""
 
+    @pytest.fixture(autouse=True)
+    def _isolate_cache(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        # 探测结果写入 ${FCMD_HOME}/cache，测试必须用隔离目录，
+        # 否则会污染开发者真实的 ~/.fcmd/cache。
+        monkeypatch.setenv("FCMD_HOME", str(tmp_path / "home"))
+        llmbase._flash_attn_style_cached.cache_clear()
+
     def test_old_engine_uses_boolean_flag(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         exe = tmp_path / "llama-server"
         exe.write_text("", encoding="utf-8")
@@ -227,6 +234,44 @@ class TestFlashAttnSyntax:
         monkeypatch.setattr(llmbase, "flash_attn_argv", lambda exe, value: ["--flash-attn", value])
         argv = plan.argv()
         assert argv[argv.index("--flash-attn") + 1] == plan.tuning.flash_attn
+
+    def test_disk_cache_survives_lru_clear(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        # 磁盘缓存命中后，即使清掉进程内 lru 缓存也不该再跑 --help 探测
+        exe = tmp_path / "llama-server"
+        exe.write_text("", encoding="utf-8")
+        calls: list[tuple[object, ...]] = []
+
+        def fake_run(*args: object, **_kwargs: object) -> llmbase.CommandResult:
+            calls.append(args)
+            return llmbase.CommandResult(0, "--flash-attn [on|off|auto]  set Flash Attention", "")
+
+        monkeypatch.setattr(llmbase, "run_command", fake_run)
+        llmbase._flash_attn_style_cached.cache_clear()
+        assert llmbase.flash_attn_requires_value(exe) is True
+        assert len(calls) == 1
+        # 模拟新进程：清掉 lru，磁盘缓存仍应命中，不再跑子进程
+        llmbase._flash_attn_style_cached.cache_clear()
+        assert llmbase.flash_attn_requires_value(exe) is True
+        assert len(calls) == 1
+
+    def test_cache_invalidates_on_mtime(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        # 引擎升级（mtime 变化）后缓存条目失效，重新探测
+        exe = tmp_path / "llama-server"
+        exe.write_text("old", encoding="utf-8")
+        calls: list[tuple[object, ...]] = []
+
+        def fake_run(*args: object, **_kwargs: object) -> llmbase.CommandResult:
+            calls.append(args)
+            return llmbase.CommandResult(0, "--flash-attn enable", "")
+
+        monkeypatch.setattr(llmbase, "run_command", fake_run)
+        llmbase._flash_attn_style_cached.cache_clear()
+        assert llmbase.flash_attn_requires_value(exe) is False
+        assert len(calls) == 1
+        os.utime(exe, (exe.stat().st_atime, exe.stat().st_mtime + 10))
+        llmbase._flash_attn_style_cached.cache_clear()
+        assert llmbase.flash_attn_requires_value(exe) is False
+        assert len(calls) == 2
 
 
 class TestEngineExitDiagnostics:

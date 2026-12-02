@@ -22,6 +22,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol, cast
 
+from fcmd.infras.jsonio import read_json_file, write_json_atomic
+from fcmd.shared.paths import cache_path
+
 ProfileName = Literal["speed", "balanced", "long", "max-context"]
 EngineVariant = Literal["cuda", "cpu"]
 CheckStatus = Literal["ok", "warn", "fail"]
@@ -324,26 +327,44 @@ class Backend(Protocol):
         ...
 
 
+_FLASH_ATTN_CACHE = "flash-attn-style.json"
+
+
 @functools.lru_cache(maxsize=8)
-def _flash_attn_style_cached(exe: str, _mtime: float) -> bool:
+def _flash_attn_style_cached(exe: str, mtime: float, size: int) -> bool:
     """探测引擎的 ``--flash-attn`` 语法：``True`` 表示需要取值（on/off/auto）。
 
-    缓存键包含可执行文件路径与修改时间，升级引擎后自动失效。探测走
-    ``llama-server --help``：新版帮助是 ``--flash-attn [on|off|auto]``，
-    旧版（如 b5019）是布尔开关 ``--flash-attn``。
+    缓存键包含可执行文件路径、修改时间与大小，升级引擎后自动失效。优先查
+    磁盘缓存（跨进程复用，避免每次启动跑 120ms 的 ``llama-server --help``），
+    未命中才实际探测并把结果写回磁盘。
     """
+    key = f"{exe}|{mtime}|{size}"
+    path = cache_path(_FLASH_ATTN_CACHE)
+    cache: dict[str, bool]
+    try:
+        payload = read_json_file(path)
+        cache = payload if isinstance(payload, dict) else {}
+    except (OSError, ValueError):
+        cache = {}
+    if key in cache:
+        return bool(cache[key])
     result = run_command([exe, "--help"], timeout=15.0)
     text = f"{result.stdout}\n{result.stderr}"
-    return "--flash-attn [" in text or "--flash-attn <" in text
+    needs_value = "--flash-attn [" in text or "--flash-attn <" in text
+    cache[key] = needs_value
+    with contextlib.suppress(OSError):
+        write_json_atomic(path, cache, indent=None, sort_keys=True, separators=(",", ":"))
+    return needs_value
 
 
 def flash_attn_requires_value(exe: Path) -> bool:
     """引擎的 ``--flash-attn`` 是否需要取值（探测失败时按旧版布尔开关处理）。"""
     try:
-        mtime = exe.stat().st_mtime
+        stat = exe.stat()
+        mtime, size = stat.st_mtime, stat.st_size
     except OSError:
-        mtime = 0.0
-    return _flash_attn_style_cached(str(exe), mtime)
+        mtime, size = 0.0, 0
+    return _flash_attn_style_cached(str(exe), mtime, size)
 
 
 def flash_attn_argv(exe: Path, value: str) -> list[str]:

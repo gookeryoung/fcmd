@@ -2,7 +2,8 @@
 
 ``fcmd <tool>`` 的默认路径需要全量发现（扫描 + 导入 ``fcmd.tools`` 下全部
 工具模块），单个工具调用为此付出约 150ms 固定成本。本模块读取生成文件
-:mod:`fcmd.cli._manifest_data`（工具名 → 模块路径），配合
+:mod:`fcmd.cli._manifest_data`（工具名 → 模块路径；帮助文本另存
+:mod:`fcmd.cli._manifest_help`，列表页快照另存 ``_manifest_list.txt``），配合
 :func:`fcmd.cli._discovery.resolve_tool_fast` 只导入目标工具，把
 ``fcmd <tool>`` 的启动成本压到「解释器 + 单个模块」。
 
@@ -26,14 +27,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import sys
 from collections.abc import Sequence
-from pathlib import Path
 from typing import NamedTuple
 
 from fcmd._lazylog import LazyLogger
+from fcmd.cli import _ospath
 
 __all__ = [
     "HELP_WIDTH",
@@ -54,7 +54,9 @@ logger = LazyLogger(__name__)
 
 # fcmd 包目录（``src/fcmd``）：清单新鲜度校验直接扫描真实文件系统，
 # 不走 importlib.resources（其导入链约 11ms，快路径不应承担）。
-_PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+# 用 ``os.path`` 而非 ``pathlib``：``pathlib`` 的导入链（``fnmatch`` / ``re`` /
+# ``io`` 等）在暖进程下约 14ms，而快路径只需要一个绝对路径字符串。
+_PACKAGE_ROOT = _ospath.dirname(_ospath.dirname(_ospath.abspath(__file__)))
 
 # 清单格式版本：与 ``_manifest_data.SCHEMA`` 不一致时视为过期。
 # 3：工具清单只覆盖 Python 模块，移除重名集合与 TOML 文件指纹。
@@ -64,6 +66,19 @@ SCHEMA = 5
 
 #: 固化帮助文本的渲染宽度（rich 在非终端下的默认宽度）
 HELP_WIDTH = 80
+
+#: 列表快照文件名（与 ``_manifest_data.py`` 同目录，由 ``regenerate`` 写盘）
+LIST_SNAPSHOT_NAME = "_manifest_list.txt"
+
+#: 工具级帮助快照模块名（与列表数据分开，避免列表路径导入 50KB 帮助文本）
+HELP_DATA_NAME = "_manifest_help.py"
+
+_list_loaded = False
+_list_cache: str | None = None
+
+#: 生成快照期间置位：此时 ``list_snapshot`` 必须返回 ``None``，否则
+#: :func:`regenerate` 会把旧快照原样抄回去，永远不更新。
+_list_rendering = False
 
 
 class ToolEntry(NamedTuple):
@@ -93,7 +108,7 @@ _strict_cache: _Manifest | None = None
 
 
 class _HelpPayload(NamedTuple):
-    """固化帮助文本及其生成环境（``_manifest_data`` 中 HELP/PY_VERSION/... 的快照）。"""
+    """固化帮助文本及其生成环境（``_manifest_help`` 中 HELP/PY_VERSION/... 的快照）。"""
 
     width: int
     python: tuple[int, int]
@@ -108,16 +123,16 @@ _help_cache: _HelpPayload | None = None
 # 列表，扫描一次即可；``clear_cache`` 或包根变化（测试替换 ``_PACKAGE_ROOT``）
 # 时失效。Windows 上 123 个候选文件的 ``iterdir`` + ``is_dir`` 约 6.8ms，
 # 这份缓存让严格校验不必走两遍。
-_scan_cache: tuple[Path, list[tuple[str, Path]]] | None = None
+_scan_cache: tuple[str, list[tuple[str, str]]] | None = None
 
 
-def _collect_candidates(root_name: str, scan_root: Path) -> list[tuple[str, Path]]:
+def _collect_candidates(root_name: str, scan_root: str) -> list[tuple[str, str]]:
     """收集单个工具根包下的候选模块（顶层 + 一层子包，跳过私有与 ``main``）。
 
     用 ``os.scandir`` 直接消费目录项：``DirEntry.is_dir`` 复用目录遍历时已拿到
     的类型信息，避免 ``Path.is_dir`` 再发一次 ``stat``。
     """
-    files: list[tuple[str, Path]] = []
+    files: list[tuple[str, str]] = []
     with os.scandir(scan_root) as scanner:
         entries = sorted(scanner, key=lambda item: item.name)
     for entry in entries:
@@ -126,7 +141,7 @@ def _collect_candidates(root_name: str, scan_root: Path) -> list[tuple[str, Path
             continue
         if name.endswith(".py"):
             if name != "main.py":
-                files.append((f"{root_name}/{name}", Path(entry.path)))
+                files.append((f"{root_name}/{name}", entry.path))
             continue
         if not entry.is_dir():
             continue
@@ -135,11 +150,11 @@ def _collect_candidates(root_name: str, scan_root: Path) -> list[tuple[str, Path
         for sub in subs:
             if sub.name.startswith("_") or not sub.name.endswith(".py"):
                 continue
-            files.append((f"{root_name}/{name}/{sub.name}", Path(sub.path)))
+            files.append((f"{root_name}/{name}/{sub.name}", sub.path))
     return files
 
 
-def _source_files() -> list[tuple[str, Path]] | None:
+def _source_files() -> list[tuple[str, str]] | None:
     """返回影响工具元数据的文件（相对 fcmd 包的路径 + 绝对路径）。
 
     覆盖范围与 :func:`tool_layout` 的扫描规则一致（``tools`` / ``apps`` 两个
@@ -155,14 +170,14 @@ def _source_files() -> list[tuple[str, Path]] | None:
     cached = _scan_cache
     if cached is not None and cached[0] == root:
         return cached[1]
-    tools_root = root / "tools"
-    files: list[tuple[str, Path]] = []
+    tools_root = _ospath.join(root, "tools")
+    files: list[tuple[str, str]] = []
     try:
-        if not tools_root.is_dir():
+        if not _ospath.isdir(tools_root):
             return None
         for root_name in ("tools", "apps"):
-            scan_root = root / root_name
-            if scan_root.is_dir():
+            scan_root = _ospath.join(root, root_name)
+            if _ospath.isdir(scan_root):
                 files.extend(_collect_candidates(root_name, scan_root))
     except OSError as exc:
         logger.debug("工具源码目录读取失败，清单不可用: %s", exc)
@@ -194,13 +209,15 @@ def tool_digest() -> str | None:
     files = _source_files()
     if files is None:
         return None
+    import hashlib
+
     digest = hashlib.blake2b(digest_size=16)
     try:
         for rel, path in files:
             # 行尾差异不参与指纹：Windows 工作区里被工具写成 CRLF 的文件与仓库中的
             # LF 内容应得到同一 digest，否则清单在不同平台上会互相判为过期。
             # 仓库里绝大多数文件是 LF，先 in 探测再替换，省掉全量拷贝。
-            data = path.read_bytes()
+            data = _ospath.read_bytes(path)
             if b"\r\n" in data:
                 data = data.replace(b"\r\n", b"\n")
             digest.update(rel.encode("utf-8"))
@@ -279,7 +296,11 @@ def _help_available(payload: _HelpPayload | None) -> bool:
         return False
     if payload.width != _console_width():
         return False
-    return payload.python == sys.version_info[:2] and payload.platform == sys.platform
+    if payload.platform != sys.platform:
+        return False
+    # 生成期解释器版本 <= 当前版本即可：argparse 的帮助排版在 3.10–3.14 间一致，
+    # 而「必须相等」会让升级解释器后所有快路径静默失效（见 ADR 0060 D4）。
+    return payload.python <= sys.version_info[:2]
 
 
 def _help_data() -> _HelpPayload | None:
@@ -292,11 +313,15 @@ def _help_data() -> _HelpPayload | None:
 
 
 def _build_help() -> _HelpPayload | None:
-    """从生成文件读取 HELP / PY_VERSION / PLATFORM / HELP_WIDTH。"""
+    """从生成文件读取 HELP / PY_VERSION / PLATFORM / HELP_WIDTH。
+
+    帮助文本单独成模块（``_manifest_help``）：它占清单数据的七成，列表与
+    单工具路由都用不到，拆开后只有 ``--help`` 快路径付这份导入成本。
+    """
     import importlib
 
     try:
-        data = importlib.import_module("fcmd.cli._manifest_data")
+        data = importlib.import_module("fcmd.cli._manifest_help")
         return _HelpPayload(
             int(data.HELP_WIDTH),
             (int(data.PY_VERSION[0]), int(data.PY_VERSION[1])),
@@ -309,11 +334,12 @@ def _build_help() -> _HelpPayload | None:
 
 
 def _console_width() -> int:
-    """按 rich 的宽度算法计算当前输出宽度（非终端下即 ``COLUMNS`` 或 80）。
+    """计算 rich 现场渲染时的表格宽度（``COLUMNS`` 或 80）。
 
-    rich 依次尝试 ``os.get_terminal_size``（Windows 只探测 stdout/stderr，
-    POSIX 还包含 stdin），随后用 ``COLUMNS`` 覆盖，最终回退 80。固化帮助
-    只在算出的宽度恰为 :data:`HELP_WIDTH` 时可用。
+    rich 在非终端流上会把可用宽度再减 1（给光标留位），因此「``COLUMNS`` /
+    终端宽度为 80」的现场渲染实际按 79 列排版。固化快照必须在同一口径下
+    生成，所以这里直接按 :data:`HELP_WIDTH` 减 1 返回：只要 ``COLUMNS`` /
+    终端宽度为 80，现场渲染就与快照逐字一致。
     """
     width = 0
     streams = (1, 2) if sys.platform == "win32" else (0, 1, 2)
@@ -327,6 +353,11 @@ def _console_width() -> int:
     if columns is not None and columns.isdigit():
         width = int(columns)
     return width or HELP_WIDTH
+
+
+def _render_width() -> int:
+    """非终端输出时 rich 实际使用的表格宽度（``_console_width() - 1``）。"""
+    return _console_width() - 1
 
 
 def _build() -> _Manifest | None:
@@ -360,6 +391,7 @@ def clear_cache() -> None:
     """清空清单缓存（供测试在替换清单 / 目录布局后重新加载）。"""
     global _loaded, _cache, _strict_loaded, _strict_cache, _scan_cache  # noqa: PLW0603 - 模块级单例
     global _help_loaded, _help_cache  # noqa: PLW0603 - 模块级单例
+    global _list_loaded, _list_cache  # noqa: PLW0603 - 列表快照为模块级单例
     _loaded = False
     _cache = None
     _strict_loaded = False
@@ -367,6 +399,8 @@ def clear_cache() -> None:
     _scan_cache = None
     _help_loaded = False
     _help_cache = None
+    _list_loaded = False
+    _list_cache = None
 
 
 def list_rows() -> list[tuple[str, list[str], str]] | None:
@@ -386,6 +420,31 @@ def list_rows() -> list[tuple[str, list[str], str]] | None:
         )
         for name in sorted(manifest.tools)
     ]
+
+
+def list_snapshot() -> str | None:
+    """返回 ``fcmd`` 列表的固化输出；不可用时返回 ``None``。
+
+    快照由 :func:`regenerate` 用与运行时完全相同的 rich 渲染路径（非终端、
+    宽度 :data:`HELP_WIDTH`）生成，因此命中时逐字等同现场渲染。只在「输出
+    重定向到非终端、宽度 80、清单严格校验通过」时可用；终端交互（需要颜色
+    与宽度自适应）或快照缺失 / 损坏时返回 ``None``，调用方回退 rich 渲染。
+    """
+    if _list_rendering or sys.stdout.isatty() or _render_width() != HELP_WIDTH - 1:
+        return None
+    if load_strict() is None:
+        return None
+    global _list_loaded, _list_cache  # noqa: PLW0603 - 列表快照为模块级单例
+    if not _list_loaded:
+        _list_loaded = True
+        path = _ospath.join(_ospath.dirname(_ospath.abspath(__file__)), LIST_SNAPSHOT_NAME)
+        try:
+            with open(path, encoding="utf-8", newline="") as stream:  # noqa: PTH123
+                _list_cache = stream.read()
+        except OSError as exc:
+            logger.debug("列表快照不可用，回退现场渲染: %s", exc)
+            _list_cache = None
+    return _list_cache
 
 
 def lookup(name: str) -> ToolEntry | None:
@@ -442,6 +501,87 @@ def _render_help_texts(tools: dict[str, ToolEntry]) -> dict[str, str]:
     return texts
 
 
+def _help_lines(help_texts: dict[str, str]) -> list[str]:
+    """生成 :data:`HELP_DATA_NAME` 模块的源码行。"""
+    return [
+        '"""工具级 ``--help`` 固化文本（生成文件，勿手改）。',
+        "",
+        "由 ``python -m fcmd.cli._manifest_data`` 生成，与工具清单同批写盘。",
+        "单独成模块是为了让列表与单工具路由不付这 50KB 的导入成本：只有",
+        "``fcmd <tool> --help`` 快路径会 import 它（见 ADR 0060 D3）。",
+        '"""',
+        "",
+        "from __future__ import annotations",
+        "",
+        "__all__ = [",
+        '    "HELP",',
+        '    "HELP_WIDTH",',
+        '    "PLATFORM",',
+        '    "PY_VERSION",',
+        "]",
+        "",
+        "# 固化帮助的生成环境：解释器版本 / 平台 / 渲染宽度（不匹配时回退真实渲染）",
+        f"PY_VERSION = ({sys.version_info[0]}, {sys.version_info[1]})",
+        f"PLATFORM = {_literal(sys.platform)}",
+        f"HELP_WIDTH = {HELP_WIDTH}",
+        "",
+        "# 各工具顶层 --help 的固化输出（非终端、固定宽度渲染，命中即原样写出）",
+        "HELP: dict[str, str] = {",
+        *(f"    {_literal(name)}: {_literal(text)}," for name, text in sorted(help_texts.items())),
+        "}",
+        "",
+        "",
+        'if __name__ == "__main__":  # pragma: no cover',
+        "    from fcmd.cli._manifest import regenerate",
+        "",
+        "    regenerate()",
+        "",
+    ]
+
+
+def _render_list_text() -> str:
+    """用运行时同一条 rich 渲染路径生成列表页文本（非终端、固定宽度）。
+
+    直接调用 :meth:`fcmd.cli.main.FcmdApp._list_tools`，保证快照与现场渲染
+    逐字一致；``redirect_stdout`` 让 rich 按非终端处理（剥离样式）。
+    """
+    import contextlib
+    import io
+
+    from fcmd.cli.main import FcmdApp
+
+    global _list_rendering  # noqa: PLW0603 - 渲染期守卫
+    buffer = io.StringIO()
+    _list_rendering = True
+    try:
+        with contextlib.redirect_stdout(buffer):
+            FcmdApp([])._list_tools()  # 与运行时同一条渲染路径
+    finally:
+        _list_rendering = False
+    return buffer.getvalue()
+
+
+def _write_list_snapshot(path: str) -> None:
+    """把列表页渲染结果写成文本快照（失败只影响速度，不阻断清单生成）。"""
+    saved = os.environ.get("COLUMNS")
+    os.environ["COLUMNS"] = str(HELP_WIDTH)
+    try:
+        text = _render_list_text()
+    except Exception as exc:  # pragma: no cover - 渲染失败时保留旧快照
+        logger.warning("列表快照生成失败，保留现有快照: %s", exc)
+        return
+    finally:
+        if saved is None:
+            os.environ.pop("COLUMNS", None)
+        else:
+            os.environ["COLUMNS"] = saved
+    try:
+        with open(path, "w", encoding="utf-8", newline="") as stream:  # noqa: PTH123
+            stream.write(text)
+    except OSError as exc:  # pragma: no cover - 磁盘不可写
+        logger.warning("列表快照写入失败: %s", exc)
+
+
 def regenerate() -> None:  # pragma: no cover - 仅开发者显式执行
     """按当前全量发现结果重写 :mod:`fcmd.cli._manifest_data`。
 
@@ -451,8 +591,6 @@ def regenerate() -> None:  # pragma: no cover - 仅开发者显式执行
 
     ``tests/cli/test_tools_manifest.py`` 会断言清单与实跑发现一致。
     """
-    from pathlib import Path
-
     from fcmd.cli import _discovery
     from fcmd.core.toolkit import _TOOL_REGISTRY
 
@@ -505,11 +643,7 @@ def regenerate() -> None:  # pragma: no cover - 仅开发者显式执行
         '    "ALIASES",',
         '    "DESCRIPTIONS",',
         '    "DIGEST",',
-        '    "HELP",',
-        '    "HELP_WIDTH",',
         '    "LAYOUT",',
-        '    "PLATFORM",',
-        '    "PY_VERSION",',
         '    "SCHEMA",',
         '    "SUBCOMMAND_TOTAL",',
         '    "TOOLS",',
@@ -540,18 +674,6 @@ def regenerate() -> None:  # pragma: no cover - 仅开发者显式执行
     lines += [
         "}",
         "",
-        "# 各工具顶层 --help 的固化输出（非终端、固定宽度渲染，命中即原样写出）",
-        "HELP: dict[str, str] = {",
-    ]
-    lines.extend(f"    {_literal(name)}: {_literal(text)}," for name, text in sorted(help_texts.items()))
-    lines += [
-        "}",
-        "",
-        "# 固化帮助的生成环境：解释器版本 / 平台 / 渲染宽度（不一致时回退真实渲染）",
-        f"PY_VERSION = ({sys.version_info[0]}, {sys.version_info[1]})",
-        f"PLATFORM = {_literal(sys.platform)}",
-        f"HELP_WIDTH = {HELP_WIDTH}",
-        "",
         "# 生成时的 fcmd/tools 候选模块布局（相对 fcmd 包，用于检测清单过期）",
         "LAYOUT: tuple[str, ...] = (",
     ]
@@ -574,5 +696,11 @@ def regenerate() -> None:  # pragma: no cover - 仅开发者显式执行
         "",
     ]
 
-    Path(__file__).with_name("_manifest_data.py").write_text("\n".join(lines), encoding="utf-8")
+    here = _ospath.dirname(_ospath.abspath(__file__))
+    target = _ospath.join(here, "_manifest_data.py")
+    with open(target, "w", encoding="utf-8", newline="\n") as stream:  # noqa: PTH123
+        stream.write("\n".join(lines))
+    with open(_ospath.join(here, HELP_DATA_NAME), "w", encoding="utf-8", newline="\n") as stream:  # noqa: PTH123
+        stream.write("\n".join(_help_lines(help_texts)))
+    _write_list_snapshot(_ospath.join(here, LIST_SNAPSHOT_NAME))
     clear_cache()

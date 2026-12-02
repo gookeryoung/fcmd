@@ -64,4 +64,5 @@
 | [0057](0057-llmw-wslmanw-startup-fast.md) | llmw / wslmanw 冷启动：平台探测后台化 + 合并探测子进程、模型扫描缓存、入口导入瘦身、镜像渲染延后、图标位图缓存 | 已落地 |
 | [0058](0058-daemon-thread-pool.md) | 进程退出不再等待后台任务：`shared/pool.DaemonPool` 守护线程池替代 `QThreadPool` / `ThreadPoolExecutor`，修 `wslmanw` 关窗后进程长时间不退 | 已落地 |
 | [0059](0059-rust-filescan-matcher.md) | filescan 规则匹配下沉 Rust（Maturin / PyO3）：4 条 lookaround 规则改写 + 可选原生加速器 + abi3 wheel 与纯 Python 回退 | 提案（待评审） |
+| [0060](0060-cli-gui-startup-fast.md) | CLI / GUI 启动：列表路径快照直出免 rich、清单数据拆模块与帮助版本门、`gui/widgets` 懒加载、wslmanw 导入面收敛与镜像行卡延迟渲染、llmw 命令预览延迟与探测结果磁盘缓存 | 已落地（P0–P3） |
 | [0061](0061-portcheck-occupant-detail-and-kill.md) | portcheck：占用进程详情补 exe/命令行 + `k` 子命令按端口+PID 终止（确认闸门 / dry-run） | 提案（待评审） |

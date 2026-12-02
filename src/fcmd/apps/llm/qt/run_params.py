@@ -456,7 +456,19 @@ class RunParamsMixin:
             timer.start()
 
     def _flush_command_preview(self) -> None:
-        """真正构造启动计划并写入预览框（控件值在 GUI 线程现读，保证是最新值）。"""
+        """真正构造启动计划并写入预览框（控件值在 GUI 线程现读，保证是最新值）。
+
+        页面隐藏时不构建：首屏默认不在运行页，构造期的预览会同步跑
+        ``llama-server --help`` 探测（约 120ms）阻塞首帧；延到运行页真正显示
+        时由 :meth:`showEvent` 补算，隐藏期间的编辑仍会在显示时统一刷新。
+        """
+        if not self.isVisible():
+            # 窗口未 show 时 isVisible() 恒为假（测试环境常见）：只有确实是
+            # stack 当前页时才算显示；构造期尚未插入 stack（parent 为 None）
+            # 应跳过，避免首帧同步跑 llama-server --help 探测。
+            stack = self.parentWidget()
+            if stack is None or getattr(stack, "currentWidget", lambda: None)() is not self:
+                return
         try:
             plan = self.build_plan()
         except _owner.ServeError as exc:

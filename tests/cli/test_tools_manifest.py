@@ -121,6 +121,13 @@ def _data() -> Any:
     return _manifest_data
 
 
+def _help() -> Any:
+    """帮助快照单独成模块（ADR 0060 D3），列表数据里不再有 HELP。"""
+    from fcmd.cli import _manifest_help
+
+    return _manifest_help
+
+
 def test_python_entries_match_discovery(tmp_path: Path) -> None:
     """清单 Python 条目与全量发现结果一致（模块路径逐项相同）。"""
     data = _data()
@@ -347,7 +354,7 @@ def test_strict_validation_scans_tree_once(monkeypatch: pytest.MonkeyPatch) -> N
     calls: list[str] = []
     real = _manifest._collect_candidates
 
-    def _counting(root_name: str, scan_root: Path) -> list[tuple[str, Path]]:
+    def _counting(root_name: str, scan_root: str) -> list[tuple[str, str]]:
         calls.append(root_name)
         return real(root_name, scan_root)
 
@@ -387,6 +394,38 @@ def test_list_output_matches_full_discovery(monkeypatch: pytest.MonkeyPatch) -> 
     slow = _capture_listing(FcmdApp([]))
     assert fast == slow
     assert "可用工具" in fast
+
+
+def test_list_snapshot_matches_live_render() -> None:
+    """列表快照与现场 rich 渲染逐字一致（生成期与运行时同一条路径）。"""
+    from fcmd.cli import _manifest
+
+    snapshot = _manifest.list_snapshot()
+    if snapshot is None:  # 快照未随包生成（源码树裁剪）时跳过
+        pytest.skip("列表快照缺失")
+    assert _manifest._render_list_text() == snapshot
+
+
+def test_list_snapshot_missing_falls_back(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """快照文件缺失时回退现场渲染，输出仍与全量发现一致。"""
+    from fcmd.cli import _manifest
+    from fcmd.cli.main import FcmdApp
+
+    monkeypatch.setattr(_manifest, "LIST_SNAPSHOT_NAME", "missing-snapshot.txt")
+    _manifest.clear_cache()
+    try:
+        assert _manifest.list_snapshot() is None
+        assert "可用工具" in _capture_listing(FcmdApp([]))
+    finally:
+        _manifest.clear_cache()
+
+
+def test_list_snapshot_tty_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """终端交互（tty）不走快照，保留 rich 的颜色与宽度自适应。"""
+    from fcmd.cli import _manifest
+
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
+    assert _manifest.list_snapshot() is None
 
 
 def test_missing_manifest_disables_list_fast_path(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -458,9 +497,7 @@ def test_scan_root_skips_missing_root(monkeypatch: pytest.MonkeyPatch, caplog: p
 def test_scan_root_registers_top_level_modules(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr(_discovery.importlib, "import_module", lambda name: SimpleNamespace(__path__=[]))
-    monkeypatch.setattr(
-        _discovery.pkgutil, "iter_modules", lambda path: [(None, "alpha", False), (None, "_private", False)]
-    )
+    monkeypatch.setattr(_discovery, "_iter_modules", lambda pkg: [("alpha", False), ("_private", False)])
     monkeypatch.setattr(
         _discovery, "_register_tool", lambda module_path, tool_name: calls.append((module_path, tool_name))
     )
@@ -488,7 +525,7 @@ def test_discover_domain_skips_import_error(monkeypatch: pytest.MonkeyPatch) -> 
         raise ImportError("optional dependency")
 
     monkeypatch.setattr(_discovery.importlib, "import_module", _raise)
-    monkeypatch.setattr(_discovery.pkgutil, "iter_modules", lambda path: pytest.fail("should not scan"))
+    monkeypatch.setattr(_discovery, "_iter_modules", lambda pkg: pytest.fail("should not scan"))
 
     _discovery._discover_domain("fcmd.tools", "broken")
 
@@ -589,11 +626,11 @@ def _help_payload(**overrides: Any) -> Any:
 
 def test_help_text_matches_runtime(tmp_path: Path) -> None:
     """清单固化帮助与实跑渲染逐字一致（同解释器 / 平台 / 80 列）。"""
-    data = _data()
+    data = _help()
     if sys.platform != data.PLATFORM:
         pytest.skip(f"固化帮助由 {data.PLATFORM} 生成，仅在生成平台启用")
-    if tuple(data.PY_VERSION) != sys.version_info[:2]:
-        pytest.skip(f"固化帮助由 Python {data.PY_VERSION} 生成，仅在该版本启用")
+    if tuple(data.PY_VERSION) > sys.version_info[:2]:
+        pytest.skip(f"固化帮助由 Python {data.PY_VERSION} 生成，需不低于该版本")
 
     proc = _run_py(_HELP_SCRIPT, tmp_path)
     assert proc.returncode == 0, proc.stderr
@@ -678,7 +715,7 @@ def test_help_text_rejects_env_mismatch(monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setattr(sys, "stdout", io.StringIO())
     monkeypatch.setattr(_manifest, "_console_width", lambda: 80)
-    monkeypatch.setattr(_manifest, "_help_data", lambda: _help_payload(python=(3, 7)))
+    monkeypatch.setattr(_manifest, "_help_data", lambda: _help_payload(python=(3, 99)))
     assert _manifest.help_text("stattool", ["--help"]) is None
 
     monkeypatch.setattr(_manifest, "_help_data", lambda: _help_payload(platform="other-os"))
@@ -737,7 +774,7 @@ def test_help_data_returns_none_on_broken_module(monkeypatch: pytest.MonkeyPatch
     """生成文件缺字段 / 不可导入时快照不可用（不抛异常）。"""
     from fcmd.cli import _manifest
 
-    monkeypatch.setitem(sys.modules, "fcmd.cli._manifest_data", None)
+    monkeypatch.setitem(sys.modules, "fcmd.cli._manifest_help", None)
     assert _manifest._help_data() is None
 
 
@@ -772,8 +809,8 @@ def test_fcmd_app_tool_help_writes_manifest_text(
     from fcmd.cli import _discovery, _manifest
     from fcmd.cli.main import FcmdApp
 
-    data = _data()
-    if sys.platform != data.PLATFORM or tuple(data.PY_VERSION) != sys.version_info[:2]:
+    data = _help()
+    if sys.platform != data.PLATFORM or tuple(data.PY_VERSION) > sys.version_info[:2]:
         pytest.skip("固化帮助仅在生成平台/解释器启用")
 
     monkeypatch.setattr(_manifest, "_console_width", lambda: 80)

@@ -1,0 +1,263 @@
+fcmd v0.3.18
+fcmd <tool>  
+
+可用工具
++-----------------------------------------------------------------------------+
+| 命令                | 别名      | 说明                                      |
+|---------------------+-----------+-------------------------------------------|
+| fcmd alarmclock     |           | 数字时钟 + 定时提醒（Qt）：按 HH:MM:SS    |
+|                     |           | 设定闹钟或按分钟快捷延时，到点弹出置顶闪… |
+| fcmd archivex       |           | 解压归档文件                              |
+| fcmd asciitool      |           | 查询字符的 ASCII 码                       |
+| fcmd autofmt        |           | 格式化代码 (ruff format)                  |
+| fcmd bumpversion    |           | 版本号自动管理                            |
+| fcmd calcdate       |           | 日期加减天数                              |
+| fcmd casetool       |           | 转 snake_case                             |
+| fcmd checksum       |           | 校验和计算器窗口版（Qt）：选择            |
+|                     |           | MD5/SHA1/SHA256/SHA384/SHA512/Blake2b/Bl… |
+|                     |           | ~/.fcmd/ui/checksum.json                  |
+| fcmd clr            |           | 清屏（跨平台）                            |
+| fcmd cmderw         |           | 双面板文件管理器窗口版（Qt，Total         |
+|                     |           | Commander                                 |
+|                     |           | 风格）：左右面板独立导航与历史，F5        |
+|                     |           | 复制/F6 移动/F7 新建/F8                   |
+|                     |           | 删除到回收站/Shift+F8 永久删除/F2         |
+|                     |           | 重命名/F3 查看，Num+/Num-                 |
+|                     |           | 按掩码选择，Ctrl+S 快速过滤，Ctrl+M       |
+|                     |           | 多重命名工具，Space                       |
+|                     |           | 统计大小，每面板多标签页（Ctrl+T/Ctrl+W/… |
+|                     |           | 书签，Alt+Down                            |
+|                     |           | 历史跳转，复制/移动进入串行传输队列（逐 … |
+|                     |           | 只读比较与预演式目录同步，Ctrl+Q          |
+|                     |           | 快速查看、Ctrl+F8 目录树、Ctrl+Enter      |
+|                     |           | 命令行、配置→颜色规则，Alt+F5             |
+|                     |           | 打包、Alt+F9                              |
+|                     |           | 解压，搜索结果可直接复制/移动/删除/加入 … |
+|                     |           | archivex/hashing/filesearch               |
+|                     |           | 能力，设置持久化到 ~/.fcmd/ui/cmderw.json |
+| fcmd codetool       |           | Base64 编解码                             |
+| fcmd colortool      |           | HEX 转 RGB                                |
+| fcmd convtool       |           | 长度换算                                  |
+| fcmd cryptool       |           | 生成加密密钥                              |
+| fcmd csvtool        |           | 预览 CSV 前几行                           |
+| fcmd docdiff        |           | 对比两个 doc/docx 文件（Windows +         |
+|                     |           | Microsoft Word + pywin32）：调用 Word 的  |
+|                     |           | CompareDocuments                          |
+|                     |           | 生成带修订标记的对比文档，可设置标题、对… |
+|                     |           | fcmd                                      |
+| fcmd docdiffw       |           | 文档对比工具窗口版（Qt）：选择旧/新       |
+|                     |           | doc/docx 文档，设置标题、original/revise… |
+|                     |           | 对比模式与是否显示修订，调用本机 Word     |
+|                     |           | 生成对比文档；设置持久化到                |
+|                     |           | ~/.fcmd/ui/docdiffw.json，依赖 Windows +  |
+|                     |           | Word + fcmd                               |
+| fcmd dockercmd      |           | Docker 镜像仓库登录工具                   |
+| fcmd dynacalc       |           | 装药密度—尺寸—工艺缺陷→爆轰传递的参数化 … |
+|                     |           | 参数矩阵 + dynacalc-model/1               |
+|                     |           | 模型映射，批量生成 LS-DYNA 关键字         |
+|                     |           | deck，调度求解（支持 dry-run              |
+|                     |           | 与假求解器），回收 glstat/matsum/history  |
+|                     |           | 并做汇总、两工况对比与工程门控；不含任何… |
+| fcmd dynacalcw      |           | dynacalc 的 Qt                            |
+|                     |           | 窗口：选参数/模型、预览清单、生成         |
+|                     |           | deck、dry-run、执行、查看作业与门控       |
+| fcmd envdev         |           | 镜像站点探测 / 指定服务镜像测速与自动选取 |
+| fcmd envw           |           | 环境变量编辑器窗口版（Qt，参考 Rapid      |
+|                     |           | Environment Editor）：用户 / 系统 /       |
+|                     |           | 当前进程三作用域，搜索、新建、编辑、删除… |
+|                     |           | 逐条路径编辑，变量引用展开预览，JSON      |
+|                     |           | 备份与恢复；设置持久化到                  |
+|                     |           | ~/.fcmd/ui/envw.json                      |
+| fcmd filecheck      |           | 文件完整性检查：筛查丢失/损坏的视频剧集 … |
+| fcmd filedate       |           | 添加/更新文件日期前缀                     |
+| fcmd filelevel      |           | 设置文件等级                              |
+| fcmd filerename     |           | 正则替换文件名主干                        |
+| fcmd filescan       |           | 目录敏感内容扫描：关键词/正则与           |
+|                     |           | and·or·not                                |
+|                     |           | 表达式组合判定，按文件聚合命中行，默认打… |
+| fcmd filescanw      |           | 目录敏感内容扫描：规则表达式、并行扫描、… |
+| fcmd filesearch     |           | 按文件名 glob 搜索                        |
+| fcmd filesync       |           | 文件夹比较与同步（参考                    |
+|                     |           | FreeFileSync）：compare                   |
+|                     |           | 按时间/大小/内容比较两侧，sync            |
+|                     |           | 支持双向/镜像/更新三种模式，可用          |
+|                     |           | --preview 预览，冲突项自动跳过            |
+| fcmd filesyncw      |           | 文件夹比较与同步窗口版（Qt）：左右目录对… |
+|                     |           | ~/.fcmd/ui/filesyncw.json                 |
+| fcmd filetime       |           | 读取文件 mtime/atime/ctime                |
+| fcmd folderback     |           | 备份文件夹                                |
+| fcmd folderzip      |           | 压缩当前目录下所有子文件夹为 zip          |
+| fcmd fonttool       |           | 列出可安装字体                            |
+| fcmd gittool        | git, gitt | 初始化子目录 Git 仓库                     |
+| fcmd hashfile       |           | 计算单个文件哈希                          |
+| fcmd hashtool       |           | 计算 MD5 哈希                             |
+| fcmd idtool         |           | 生成 UUID                                 |
+| fcmd imagetool      | imaget    | 调整尺寸                                  |
+| fcmd img2ico        |           | 图像/SVG 转图标文件（支持目录批量）       |
+| fcmd img2icow       |           | 图像转 ICO 转换器窗口版（Qt）：支持       |
+|                     |           | SVG/PNG/JPG/GIF/BMP/WebP/TIFF             |
+|                     |           | 单文件或目录批量转换，自定义多尺寸与质量… |
+|                     |           | ~/.fcmd/ui/img2icow.json                  |
+| fcmd img2pdf        |           | 图片合并为 PDF（支持文件/目录、页面尺寸 … |
+|                     |           | DPI 设置）                                |
+| fcmd img2pdfw       |           | 图片转 PDF                                |
+|                     |           | 转换器窗口版（Qt）：支持图片文件或目录批… |
+|                     |           | DPI 设置、EXIF 方向校正；设置持久化到     |
+|                     |           | ~/.fcmd/ui/img2pdfw.json                  |
+| fcmd inifile        |           | 获取指定 section.key 的值                 |
+| fcmd iptool         |           | 解析 IP 地址                              |
+| fcmd jsontool       | jsont     | 格式化打印 JSON                           |
+| fcmd llmbench       |           | 对 OpenAI 兼容服务实测延迟与 token 吞吐   |
+| fcmd llmchat        |           | 与 OpenAI 兼容服务多轮流式对话（CLI）     |
+| fcmd llmconvert     |           | HF safetensors 目录转                     |
+|                     |           | GGUF（可复用本地源码 zip、可选再量化）    |
+| fcmd llmdoctor      |           | 运行环境体检（GPU / CUDA / 引擎 / 模型 /  |
+|                     |           | 端口 / 磁盘 / VC++）                      |
+| fcmd llmdown        |           | 大模型仓库下载：搜索 / 详情 / 清单 /      |
+|                     |           | 多源测速 / 断点续传下载                   |
+| fcmd llmengine      |           | 列出已安装引擎                            |
+| fcmd llmenv         |           | 显示目录布局与当前生效的模型目录          |
+| fcmd llmmodel       |           | 列出模型目录中的 GGUF 文件                |
+| fcmd llmpaint       |           | 列出本地扩散模型与组件                    |
+| fcmd llmqnt         |           | GGUF 量化：调用 llama-quantize            |
+|                     |           | 批量生成多种量化版本                      |
+| fcmd llmserve       |           | 打印启动计划（命令 + 显存估算），不启动   |
+| fcmd llmw           |           | LLM——本地 LLM                             |
+|                     |           | 服务窗口版（Qt/PySide6，侧边栏分页：概览  |
+|                     |           | / 模型 / 运行 / 对话 / 工作流 /           |
+|                     |           | 设置；模型页含 ModelScope                 |
+|                     |           | 浏览、下载管理、已安装仓库、转换与量化向… |
+|                     |           | / 状态在运行页，由 stable-diffusion.cpp   |
+|                     |           | 的 sd-server                              |
+|                     |           | 出图；工作流页用节点链编排提示词 → LLM /  |
+|                     |           | 出图 →                                    |
+|                     |           | 保存）：列出已配置的可选模型并内置能力标… |
+|                     |           | llama.cpp                                 |
+|                     |           | 服务，查看状态与日志，并在概览页实时采样  |
+|                     |           | /metrics 展示平滑后的 token/s             |
+|                     |           | 与请求队列状态，同时展示 CPU / 内存 /     |
+|                     |           | 交换 / 服务进程等系统负载以及 GPU         |
+|                     |           | 利用率、显存、温度、功耗等关键指标（系统… |
+|                     |           | → 性能测试…」提供短对话 / 长输出 /        |
+|                     |           | 代码补全 / 长上下文 8K / 长上下文 32K /   |
+|                     |           | 并发 4                                    |
+|                     |           | 路等典型场景，可调重复次数、超时与输出上… |
+|                     |           | token                                     |
+|                     |           | 吞吐并按场景汇总聚合吞吐；窗口位置与大小… |
+|                     |           | ~/.fcmd/ui/llmw.json                      |
+| fcmd lscalc         |           | 运行 LS-DYNA SMP 单机计算                 |
+| fcmd mathtool       |           | 求值数学表达式                            |
+| fcmd mirrortool     |           | 镜像站点探测 / 指定服务镜像测速与自动选取 |
+| fcmd mirrortoolw    |           | 镜像搜索与配置窗口版（Qt）：按服务（pip/… |
+|                     |           | MirrorZ                                   |
+|                     |           | 教育网镜像站点；结果支持按镜像名/地址过 … |
+|                     |           | ~/.fcmd/ui/mirrortoolw.json               |
+| fcmd ncmconvertw    |           | NCM                                       |
+|                     |           | 音乐解锁转换器窗口版（Qt）：批量添加/导 … |
+|                     |           | .ncm 文件，后台逐文件解锁为               |
+|                     |           | mp3/flac，进度与失败明细实时回传，设置持… |
+|                     |           | ~/.fcmd/ui/ncmconvertw.json，依赖 fcmd    |
+| fcmd nettool        |           | HTTP GET 请求                             |
+| fcmd packtool       |           | 打包源码                                  |
+| fcmd padtool        |           | 左对齐文本                                |
+| fcmd paramcad       |           | 写入示例模型（虚构占位，用于跑通链路）    |
+| fcmd paramcadw      |           | 参数化建模预览（Qt）：二维截面、轴向剖面… |
+|                     |           | / 壁厚分布曲线；数据可导出为              |
+|                     |           | dynacalc-model/1 模型描述                 |
+| fcmd paramesh       |           | 写入占位模型与配套网格配置（虚构，仅用于… |
+| fcmd parameshw      |           | 二维轴对称网格预览（Qt）：按区域着色线框… |
+| fcmd pathtool       |           | 显示路径各部分信息                        |
+| fcmd pdfcrypt       |           | 批量加密目录中的 PDF 文件                 |
+| fcmd pdfcryptw      |           | PDF                                       |
+|                     |           | 批量加密解密窗口版（Qt）：选择目录、输入… |
+|                     |           | ~/.fcmd/ui/pdfcryptw.json（不含密码）     |
+| fcmd pdfsplit       |           | 分割 PDF（按份数 / 每份页数 / 页码范围）  |
+| fcmd pdfsplitw      |           | PDF 分割窗口版（Qt）：按份数 / 每份页数 … |
+|                     |           | 页码范围三种模式分割或提取页面，进度与日… |
+|                     |           | ~/.fcmd/ui/pdfsplitw.json                 |
+| fcmd pdftool        |           | 合并 PDF                                  |
+| fcmd peview         |           | 查看 PE 文件概览                          |
+| fcmd pevieww        |           | PE 查看器窗口版（Qt）：按分类浏览         |
+|                     |           | DOS/NT/可选头、数据目录、节表、导入导出 … |
+|                     |           | ~/.fcmd/ui/pevieww.json                   |
+| fcmd piptool        | pipt      | 安装包                                    |
+| fcmd portcheck      |           | 检查端口占用                              |
+| fcmd pptmake        |           | PPT                                       |
+|                     |           | 模板生成器：内置二十四种版式与六套风格，… |
+|                     |           | JSON 导入导出，并可直接渲染为 .pptx       |
+|                     |           | 演示文稿                                  |
+| fcmd pptmakew       |           | PPT                                       |
+|                     |           | 模板设计器（Qt）：二十四种布局、六套风格… |
+|                     |           | JSON 与 PPTX 双向导入导出；设置持久化到   |
+|                     |           | ~/.fcmd/ui/pptmakew.json                  |
+| fcmd pymake         | pm        | 推送代码到所有远程仓库                    |
+| fcmd pyprof         |           | 非侵入式 Python 代码性能分析（cProfile    |
+|                     |           | 采集 + HTML 报告）                        |
+| fcmd randtool       |           | 生成强密码                                |
+| fcmd regextool      |           | 匹配正则表达式                            |
+| fcmd regexvalidate  |           | 正则校验（匹配/全匹配/findall/分组与特征… |
+|                     |           | ignorecase/multiline/dotall 标志）        |
+| fcmd regexvalidatew |           | 正则校验器窗口版（Qt）：实时校验正则与文… |
+|                     |           | 20 个典型示例，支持                       |
+|                     |           | ignorecase/multiline/dotall               |
+|                     |           | 标志、历史记录与语法帮助；设置持久化到    |
+|                     |           | ~/.fcmd/ui/regexvalidate.json             |
+| fcmd renamer        |           | 批量重命名（规则流水线）：replace         |
+|                     |           | 正则替换、reorder 捕获组重排、move        |
+|                     |           | 把匹配文本搬到开头/结尾/锚点、insert /    |
+|                     |           | case / sequence；规则用 JSON 或           |
+|                     |           | @文件传入，preview 预览、apply 两阶段执行 |
+| fcmd renamerw       |           | 批量重命名窗口版：目标文件/目录选择、规 … |
+|                     |           | JSON 导入导出；设置持久化到               |
+|                     |           | ~/.fcmd/ui/renamerw.json                  |
+| fcmd reseticoncache |           | 重置 Windows 图标缓存（仅 Windows 生效）  |
+| fcmd reshack        |           | 列出 PE 文件中的资源                      |
+| fcmd reshackw       |           | PE                                        |
+|                     |           | 资源编辑器窗口版（Qt）：侧边栏分页（资源  |
+|                     |           | /                                         |
+|                     |           | 文件），资源行卡平铺展示，行内展开文本/ … |
+|                     |           | PNG/ICO/BMP）、单资源导出（Icon/Bitmap    |
+|                     |           | 自动补 ICO/BMP                            |
+|                     |           | 头）与替换（自动备份）、全部导出；任务日… |
+|                     |           | → 任务日志…」打开；设置持久化到           |
+|                     |           | ~/.fcmd/ui/reshackw.json，依赖 fcmd       |
+| fcmd screenshot     |           | 全屏截图                                  |
+| fcmd setenv         |           | 设置环境变量                              |
+| fcmd sshcopyid      |           | SSH 公钥部署工具（Linux: sshpass          |
+|                     |           | 自动密码，Windows: plink 优先自动密码 /   |
+|                     |           | OpenSSH 需交互）                          |
+| fcmd stattool       |           | 计算算术平均值                            |
+| fcmd sysinfo        |           | 收集并打印系统信息                        |
+| fcmd taskkill       | taskk     | 按名称终止进程（跨平台）                  |
+| fcmd textdiff       |           | 比较两个文本文件                          |
+| fcmd timetool       |           | 显示当前时间                              |
+| fcmd tomltool       |           | 按点路径取值                              |
+| fcmd txttool        |           | 统计行/词/字符/字节数                     |
+| fcmd urlcheck       |           | 检测单个 URL 可访问性与延迟               |
+| fcmd urltool        |           | 解析 URL 各组成部分                       |
+| fcmd videoconv      |           | 视频格式转换（mp4/mkv/avi/mov/wmv/flv/we… |
+|                     |           | ffmpeg                                    |
+| fcmd videoconvw     |           | 视频转换器窗口版（Qt）：文件/输出目录选 … |
+|                     |           | ~/.fcmd/ui/videoconvw.json，依赖系统      |
+|                     |           | ffmpeg                                    |
+| fcmd websave        |           | 保存网页内容（主页及相关子页面，含图片/C… |
+| fcmd which          | wch       | 查找可执行命令路径（跨平台）              |
+| fcmd writefile      |           | 写入文本内容到文件                        |
+| fcmd wslman         |           | 列出已安装的 WSL                          |
+|                     |           | 发行版（只读，不启动发行版）              |
+| fcmd wslmanw        |           | WSL                                       |
+|                     |           | 实例管理的图形界面：列表/详情、打开终端 … |
+| fcmd xmltool        |           | 格式化打印 XML                            |
+| fcmd yamtool        |           | 格式化打印 YAML                           |
+| fcmd zipencrypt     |           | 加密目录下文件为密码保护的 ZIP            |
++-----------------------------------------------------------------------------+
+
+示例:
+  fcmd pymake              # 查看 pymake 子命令
+  fcmd pymake b            # 构建项目
+  fcmd pymake tc           # 类型检查（聚合）
+  fcmd info pymake         # 查看 pymake 元信息
+  fcmd graph pymake tc     # 可视化 DAG（Mermaid）
+  fcmd env                 # 查看环境信息
+  fcmd doctor              # 环境健康诊断
+  fcmd --version           # 查看版本

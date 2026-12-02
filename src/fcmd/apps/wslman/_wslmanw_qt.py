@@ -51,9 +51,8 @@ from PySide6.QtWidgets import (
 
 # ``_install`` / ``_wslui`` 不在首屏导入：前者连带 ``archivex``，后者连带 ``urllib`` /
 # ``ssl``；安装与下载到各自的动作里再按需导入。
-from fcmd.apps.wslman import _files, _images, _initenv, _mirrors, _open
-from fcmd.apps.wslman import wslman as cli
-from fcmd.apps.wslman import wslmanw as w
+from fcmd._lazyload import lazy_getattr
+from fcmd.apps.wslman import _files, _open
 from fcmd.apps.wslman._config import load_config
 from fcmd.apps.wslman._decode import decode_console
 from fcmd.apps.wslman._disk import distro_disk_bytes, distro_export_bytes, format_bytes
@@ -89,8 +88,8 @@ from fcmd.gui.widgets import (
 )
 from fcmd.gui.window import QtMainWindow, restore_geometry
 from fcmd.gui.workers import EventBridge, ProgressBridge, periodic, submit, submit_daemon
-from fcmd.infras.download import SpeedMeter, format_speed
 
+from .qt._lazy import LazyModule
 from .qt.actions import ActionsMixin
 from .qt.distros import DistrosMixin
 from .qt.files import FilesMixin
@@ -106,6 +105,11 @@ if TYPE_CHECKING:
     from typing import Any
 
     from fcmd.apps.wslman._images import ImageEntry
+    from fcmd.apps.wslman.qt.state import _DownloadTask
+
+
+cli: Any = LazyModule("fcmd.apps.wslman.wslman")
+w: Any = LazyModule("fcmd.apps.wslman.wslmanw")
 
 __all__ = ["WslmanQtWindow", "run_qt"]
 
@@ -150,6 +154,13 @@ PAGES: tuple[PageSpec, ...] = (
 任务日志不占分页：从顶部「帮助 → 任务日志…」以非模态窗口打开（见
 :meth:`WslmanQtWindow.show_log`），与 llmw 的服务日志同一形态。
 """
+
+
+def _images_ttl() -> float:
+    """镜像缓存的保鲜秒数；只在构造时问一次，故把 ``_images`` 的导入推迟到这里。"""
+    from fcmd.apps.wslman import _images
+
+    return _images.CACHE_TTL_SECONDS
 
 
 def _images_stamp(fetched_at: float) -> str:
@@ -213,6 +224,7 @@ class WslmanQtWindow(
         self._wslui_catalog: Any = None
         self._image_filter_key = self.settings.image_filter
         self._images_note = ""
+        self._images_render_pending = False
         self._busy = False
         self._refresh_pending = False
         self._reload_pending = False
@@ -236,8 +248,10 @@ class WslmanQtWindow(
         # 镜像下载队列：每项独立取消 / 进度，按设置里的并发上限调度；不占用全局
         # ``_busy``，避免和安装、迁移、刷新等重操作互相误判。
         self._downloads: dict[str, _DownloadTask] = {}
-        self._download_meters: dict[str, SpeedMeter] = {}
-        self._export_meter = SpeedMeter()
+        # 速度表按需创建：``infras.download`` 连带 ``fcmd.tool``（约 20ms），首屏
+        # 不下载时不必付这笔（ADR 0060 D8）。
+        self._download_meters: dict[str, Any] = {}
+        self._export_meter = _speed_meter()
         self._poll: QTimer | None = None
         self._filter_timer: QTimer | None = None
         self._buttons: list[QPushButton] = []
@@ -292,7 +306,7 @@ class WslmanQtWindow(
         # 只有几十 KB），镜像页进入时再按 30 分钟新鲜度决定是否联网刷新。
         self._images_cache_fresh = False
         cache = self._restore_images_cache()
-        self._images_cache_fresh = cache is not None and (time.time() - cache.fetched_at <= _images.CACHE_TTL_SECONDS)
+        self._images_cache_fresh = cache is not None and (time.time() - cache.fetched_at <= _images_ttl())
         self._schedule_poll()
         self.refresh()
         if saved_page in {spec.key for spec in PAGES} and saved_page != "distros":
@@ -422,16 +436,12 @@ _REEXPORTS = (
     QWidget,
     Qt,
     RowListWidget,
-    SpeedMeter,
     StatusTag,
     WslmanError,
     _ensure_running,
     _files,
-    _images,
     _images_note_text,
     _images_stamp,
-    _initenv,
-    _mirrors,
     _open,
     build_command,
     button,
@@ -444,7 +454,6 @@ _REEXPORTS = (
     distro_export_bytes,
     format_bytes,
     format_geometry,
-    format_speed,
     hint_label,
     invalid_argument,
     make_table,
@@ -474,32 +483,50 @@ from PySide6.QtWidgets import (  # noqa: F401, E402
     QVBoxLayout,
 )
 
-from fcmd.apps.wslman import _configadapt, _configfiles, _configio, _sshfiles  # noqa: F401, E402
-from fcmd.gui import icons as _qt_icons  # noqa: F401, E402
-from fcmd.gui.widgets import PathRow, icon_button, set_button_kind  # noqa: F401, E402
-
-from .qt import configfiles as _qt_configfiles  # noqa: E402
-from .qt import initenv as _qt_initenv  # noqa: E402
-from .qt import rows as _qt_rows  # noqa: E402
-from .qt import state as _qt_state  # noqa: E402
-
-_DownloadTask = _qt_state._DownloadTask
-_DistroItemRow = _qt_rows._DistroItemRow
-_DistroDetailView = _qt_rows._DistroDetailView
-_ImageItemRow = _qt_rows._ImageItemRow
-_ImageDetailView = _qt_rows._ImageDetailView
-_InitEnvSection = _qt_initenv._InitEnvSection
-_ConfigMigrateSection = _qt_configfiles._ConfigMigrateSection
-_SshMigrateSection = _qt_configfiles._SshMigrateSection
-
 from fcmd.gui.widgets import ItemRow  # noqa: E402, F401
 
-from .qt.copy_dialog import _CopyDistroDialog  # noqa: E402, F401
-from .qt.dialogs import (  # noqa: E402, F401
-    _DistroConfigDialog,
-    _ImageManagerDialog,
-    _InstallLocalDialog,
-    _OpenerDialog,
-    _ShutdownDialog,
-    _UnregisterDialog,
-)
+# ADR 0060 D8：对话框、行视图、迁移区块与配置模块只在对应动作里用到，改为首次访问再
+# 导入（约 50ms）。``qt`` 子模块顶层会 ``import fcmd.apps.wslman._wslmanw_qt as _owner``，
+# 在这里提前导入就会形成导入环；模块级 ``__getattr__`` 把解析推迟到本模块初始化完成之后。
+_LAZY_EXPORTS: dict[str, tuple[str, str | None]] = {
+    "_ConfigMigrateSection": ("fcmd.apps.wslman.qt.configfiles", "_ConfigMigrateSection"),
+    "_CopyDistroDialog": ("fcmd.apps.wslman.qt.copy_dialog", "_CopyDistroDialog"),
+    "_DistroConfigDialog": ("fcmd.apps.wslman.qt.dialogs", "_DistroConfigDialog"),
+    "_DistroDetailView": ("fcmd.apps.wslman.qt.rows", "_DistroDetailView"),
+    "_DistroItemRow": ("fcmd.apps.wslman.qt.rows", "_DistroItemRow"),
+    "_DownloadTask": ("fcmd.apps.wslman.qt.state", "_DownloadTask"),
+    "_ImageDetailView": ("fcmd.apps.wslman.qt.rows", "_ImageDetailView"),
+    "_ImageItemRow": ("fcmd.apps.wslman.qt.rows", "_ImageItemRow"),
+    "_ImageManagerDialog": ("fcmd.apps.wslman.qt.dialogs", "_ImageManagerDialog"),
+    "_InitEnvSection": ("fcmd.apps.wslman.qt.initenv", "_InitEnvSection"),
+    "_InstallLocalDialog": ("fcmd.apps.wslman.qt.dialogs", "_InstallLocalDialog"),
+    "_OpenerDialog": ("fcmd.apps.wslman.qt.dialogs", "_OpenerDialog"),
+    "_ShutdownDialog": ("fcmd.apps.wslman.qt.dialogs", "_ShutdownDialog"),
+    "_SshMigrateSection": ("fcmd.apps.wslman.qt.configfiles", "_SshMigrateSection"),
+    "_UnregisterDialog": ("fcmd.apps.wslman.qt.dialogs", "_UnregisterDialog"),
+    "_configadapt": ("fcmd.apps.wslman._configadapt", None),
+    "_images": ("fcmd.apps.wslman._images", None),
+    "_initenv": ("fcmd.apps.wslman._initenv", None),
+    "_mirrors": ("fcmd.apps.wslman._mirrors", None),
+    "_configfiles": ("fcmd.apps.wslman._configfiles", None),
+    "_configio": ("fcmd.apps.wslman._configio", None),
+    "_qt_icons": ("fcmd.gui.icons", None),
+    "_sshfiles": ("fcmd.apps.wslman._sshfiles", None),
+    "SpeedMeter": ("fcmd.infras.download", "SpeedMeter"),
+    "format_speed": ("fcmd.apps.wslman.wslmanw", "format_speed"),
+    "icon_button": ("fcmd.gui.widgets", "icon_button"),
+    "PathRow": ("fcmd.gui.widgets", "PathRow"),
+    "set_button_kind": ("fcmd.gui.widgets", "set_button_kind"),
+}
+
+
+def _speed_meter() -> Any:
+    """构造一个速度表；``infras.download`` 在首次下载 / 导出时才导入。"""
+    from fcmd.infras.download import SpeedMeter as _SpeedMeter
+
+    return _SpeedMeter()
+
+
+def __getattr__(name: str) -> Any:
+    """按 ``_LAZY_EXPORTS`` 惰性解析旧名，解析结果回填到模块全局。"""
+    return lazy_getattr(__name__, _LAZY_EXPORTS, name, globals())

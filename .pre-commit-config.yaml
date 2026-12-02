@@ -17,5 +17,7 @@ repos:
       - id: debug-statements
       - id: fix-byte-order-marker
       - id: trailing-whitespace
+        # 列表快照由 rich 渲染生成，usage 行尾的两个空格是与现场渲染逐字一致的一部分
+        exclude: ^src/fcmd/cli/_manifest_list\.txt$
         args: [--markdown-linebreak-ext=md]
       - id: end-of-file-fixer

@@ -37,77 +37,142 @@
 
 from __future__ import annotations
 
-from fcmd.gui.widgets.buttons import (
-    Button,
-    ButtonStateMixin,
-    IconButton,
-    LinkButton,
-    ToggleChip,
-    button,
-    confirm,
-    icon_button,
-    link_button,
-    set_button_icon,
-    set_button_kind,
-    set_button_style_name,
-    set_button_text,
-)
-from fcmd.gui.widgets.cards import (
-    Card,
-    ChoiceCard,
-    ChoiceGroup,
-    Collapsible,
-    PageScroll,
-    fit_dialog_to_content,
-)
-from fcmd.gui.widgets.dialogs import DialogShell, FormDialog, action_row, dialog_footer
-from fcmd.gui.widgets.empty import EmptyState
-from fcmd.gui.widgets.forms import FormGrid, PathField, PathInputMixin, PathRow
-from fcmd.gui.widgets.layouts import FlowLayout
-from fcmd.gui.widgets.log import LogView
-from fcmd.gui.widgets.messages import ask, error, info, warn
-from fcmd.gui.widgets.metrics import (
-    KeyValueGrid,
-    LoadingBar,
-    MetricGrid,
-    ProgressBar,
-    ProgressRow,
-    SegmentBar,
-    segment_band,
-    segment_fill,
-)
-from fcmd.gui.widgets.pickers import pick_dir, pick_file, pick_files, save_file
-from fcmd.gui.widgets.responsive import ContentHeightGuard, ResponsiveLabel, fit_flow_widths
-from fcmd.gui.widgets.rows import ItemRow, RowDetailMixin, RowListWidget, SelectionRow
-from fcmd.gui.widgets.sidebar_list import SidebarActionButton, SidebarEntry, SidebarList
-from fcmd.gui.widgets.splitter import QuietSplitter, apply_splitter_sizes, make_splitter, splitter_sizes
-from fcmd.gui.widgets.storage import (
-    DiskAddTile,
-    DiskGrid,
-    DiskLocation,
-    DiskTile,
-    StorageCard,
-    StoragePairCard,
-    StorageRoots,
-    default_disk_locations,
-)
-from fcmd.gui.widgets.tables import make_table, make_table_item, make_tree, make_tree_item
-from fcmd.gui.widgets.tabs import PillTabBar, badge_text, pill_tabs, tab_widget
-from fcmd.gui.widgets.text import (
-    ElidedLabel,
-    HintLabel,
-    MonoLabel,
-    SectionHeader,
-    SectionTitle,
-    StatusTag,
-    ToneLabelMixin,
-    ValueLabel,
-    hint_label,
-    mono_font,
-    mono_label,
-    value_label,
-)
-from fcmd.gui.widgets.zoom import ImagePreviewLabel, clamp_zoom, fit_zoom, zoom_in, zoom_out
+import importlib
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    # 仅供类型检查器解析；运行期由 __getattr__ 按需导入，避免一次拉起 19 个子模块。
+    from fcmd.gui.widgets.buttons import (
+        Button,
+        ButtonStateMixin,
+        IconButton,
+        LinkButton,
+        ToggleChip,
+        button,
+        confirm,
+        icon_button,
+        link_button,
+        set_button_icon,
+        set_button_kind,
+        set_button_style_name,
+        set_button_text,
+    )
+    from fcmd.gui.widgets.cards import (
+        Card,
+        ChoiceCard,
+        ChoiceGroup,
+        Collapsible,
+        PageScroll,
+        fit_dialog_to_content,
+    )
+    from fcmd.gui.widgets.dialogs import (
+        DialogShell,
+        FormDialog,
+        action_row,
+        dialog_footer,
+    )
+    from fcmd.gui.widgets.empty import (
+        EmptyState,
+    )
+    from fcmd.gui.widgets.forms import (
+        FormGrid,
+        PathField,
+        PathInputMixin,
+        PathRow,
+    )
+    from fcmd.gui.widgets.layouts import (
+        FlowLayout,
+    )
+    from fcmd.gui.widgets.log import (
+        LogView,
+    )
+    from fcmd.gui.widgets.messages import (
+        ask,
+        error,
+        info,
+        warn,
+    )
+    from fcmd.gui.widgets.metrics import (
+        KeyValueGrid,
+        LoadingBar,
+        MetricGrid,
+        ProgressBar,
+        ProgressRow,
+        SegmentBar,
+        segment_band,
+        segment_fill,
+    )
+    from fcmd.gui.widgets.pickers import (
+        pick_dir,
+        pick_file,
+        pick_files,
+        save_file,
+    )
+    from fcmd.gui.widgets.responsive import (
+        ContentHeightGuard,
+        ResponsiveLabel,
+        fit_flow_widths,
+    )
+    from fcmd.gui.widgets.rows import (
+        ItemRow,
+        RowDetailMixin,
+        RowListWidget,
+        SelectionRow,
+    )
+    from fcmd.gui.widgets.sidebar_list import (
+        SidebarActionButton,
+        SidebarEntry,
+        SidebarList,
+    )
+    from fcmd.gui.widgets.splitter import (
+        QuietSplitter,
+        apply_splitter_sizes,
+        make_splitter,
+        splitter_sizes,
+    )
+    from fcmd.gui.widgets.storage import (
+        DiskAddTile,
+        DiskGrid,
+        DiskLocation,
+        DiskTile,
+        StorageCard,
+        StoragePairCard,
+        StorageRoots,
+        default_disk_locations,
+    )
+    from fcmd.gui.widgets.tables import (
+        make_table,
+        make_table_item,
+        make_tree,
+        make_tree_item,
+    )
+    from fcmd.gui.widgets.tabs import (
+        PillTabBar,
+        badge_text,
+        pill_tabs,
+        tab_widget,
+    )
+    from fcmd.gui.widgets.text import (
+        ElidedLabel,
+        HintLabel,
+        MonoLabel,
+        SectionHeader,
+        SectionTitle,
+        StatusTag,
+        ToneLabelMixin,
+        ValueLabel,
+        hint_label,
+        mono_font,
+        mono_label,
+        value_label,
+    )
+    from fcmd.gui.widgets.zoom import (
+        ImagePreviewLabel,
+        clamp_zoom,
+        fit_zoom,
+        zoom_in,
+        zoom_out,
+    )
 
 __all__ = [
     "Button",
@@ -204,3 +269,140 @@ __all__ = [
     "zoom_in",
     "zoom_out",
 ]
+
+#: 符号 → 所属子模块。``from fcmd.gui.widgets import Card`` 只导入 ``cards``。
+_EXPORTS: dict[str, str] = {
+    "Button": "buttons",
+    "ButtonStateMixin": "buttons",
+    "Card": "cards",
+    "ChoiceCard": "cards",
+    "ChoiceGroup": "cards",
+    "Collapsible": "cards",
+    "ContentHeightGuard": "responsive",
+    "DialogShell": "dialogs",
+    "DiskAddTile": "storage",
+    "DiskGrid": "storage",
+    "DiskLocation": "storage",
+    "DiskTile": "storage",
+    "ElidedLabel": "text",
+    "EmptyState": "empty",
+    "FlowLayout": "layouts",
+    "FormDialog": "dialogs",
+    "FormGrid": "forms",
+    "HintLabel": "text",
+    "IconButton": "buttons",
+    "ImagePreviewLabel": "zoom",
+    "ItemRow": "rows",
+    "KeyValueGrid": "metrics",
+    "LinkButton": "buttons",
+    "LoadingBar": "metrics",
+    "LogView": "log",
+    "MetricGrid": "metrics",
+    "MonoLabel": "text",
+    "PageScroll": "cards",
+    "PathField": "forms",
+    "PathInputMixin": "forms",
+    "PathRow": "forms",
+    "PillTabBar": "tabs",
+    "ProgressBar": "metrics",
+    "ProgressRow": "metrics",
+    "QuietSplitter": "splitter",
+    "ResponsiveLabel": "responsive",
+    "RowDetailMixin": "rows",
+    "RowListWidget": "rows",
+    "SectionHeader": "text",
+    "SectionTitle": "text",
+    "SegmentBar": "metrics",
+    "SelectionRow": "rows",
+    "SidebarActionButton": "sidebar_list",
+    "SidebarEntry": "sidebar_list",
+    "SidebarList": "sidebar_list",
+    "StatusTag": "text",
+    "StorageCard": "storage",
+    "StoragePairCard": "storage",
+    "StorageRoots": "storage",
+    "ToggleChip": "buttons",
+    "ToneLabelMixin": "text",
+    "ValueLabel": "text",
+    "action_row": "dialogs",
+    "apply_splitter_sizes": "splitter",
+    "ask": "messages",
+    "badge_text": "tabs",
+    "button": "buttons",
+    "clamp_zoom": "zoom",
+    "confirm": "buttons",
+    "default_disk_locations": "storage",
+    "dialog_footer": "dialogs",
+    "error": "messages",
+    "fit_dialog_to_content": "cards",
+    "fit_flow_widths": "responsive",
+    "fit_zoom": "zoom",
+    "hint_label": "text",
+    "icon_button": "buttons",
+    "info": "messages",
+    "link_button": "buttons",
+    "make_splitter": "splitter",
+    "make_table": "tables",
+    "make_table_item": "tables",
+    "make_tree": "tables",
+    "make_tree_item": "tables",
+    "mono_font": "text",
+    "mono_label": "text",
+    "pick_dir": "pickers",
+    "pick_file": "pickers",
+    "pick_files": "pickers",
+    "pill_tabs": "tabs",
+    "save_file": "pickers",
+    "segment_band": "metrics",
+    "segment_fill": "metrics",
+    "set_button_icon": "buttons",
+    "set_button_kind": "buttons",
+    "set_button_style_name": "buttons",
+    "set_button_text": "buttons",
+    "splitter_sizes": "splitter",
+    "tab_widget": "tabs",
+    "value_label": "text",
+    "warn": "messages",
+    "zoom_in": "zoom",
+    "zoom_out": "zoom",
+}
+
+#: 允许 ``from fcmd.gui.widgets import messages`` 直接拿子模块本身。
+_SUBMODULES = (
+    "buttons",
+    "cards",
+    "dialogs",
+    "empty",
+    "forms",
+    "layouts",
+    "log",
+    "messages",
+    "metrics",
+    "pickers",
+    "responsive",
+    "rows",
+    "sidebar_list",
+    "splitter",
+    "storage",
+    "tables",
+    "tabs",
+    "text",
+    "zoom",
+)
+
+
+def __getattr__(name: str) -> Any:
+    """按需导入子模块并缓存：包导入本身不再拉起全部控件。"""
+    if name in _SUBMODULES:
+        return importlib.import_module(f"{__name__}.{name}")
+    module = _EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(importlib.import_module(f"{__name__}.{module}"), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """``dir()`` 仍列出全部公开控件，便于补全与调试。"""
+    return sorted([*__all__, *_SUBMODULES])

@@ -33,6 +33,11 @@ class ImagesPageMixin:
         用户先看到上一次的清单与更新时间，而不是空白列表；缓存仍在 30 分钟
         新鲜期内则直接当结果用，要强制刷新点「更新列表」。
         """
+        if self._images_render_pending and self.image_entries:
+            # 构造期缓存只写了数据与状态行：行卡渲染推迟到这一刻（ADR 0060 D10）。
+            self._images_render_pending = False
+            self._render_images()
+            self._refresh_distro_images()
         if not self.image_entries:
             cache = self._restore_images_cache()
             self._images_cache_fresh = cache is not None and (

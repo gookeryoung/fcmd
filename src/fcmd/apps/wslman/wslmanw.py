@@ -17,10 +17,13 @@ import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import fcmd
-from fcmd.apps.wslman import _configfiles, _images, _initenv, _mirrors, _open
+from fcmd.apps.wslman import _configfiles, _initenv, _open
+
+if TYPE_CHECKING:  # pragma: no cover - 仅供类型检查
+    from fcmd.apps.wslman import _images
 from fcmd.apps.wslman._config import work_root
 from fcmd.apps.wslman._disk import format_bytes
 from fcmd.apps.wslman._distro import Distro, DistroView, state_label
@@ -28,7 +31,6 @@ from fcmd.apps.wslman._errors import WslmanError
 from fcmd.gui import config as _guiconfig
 from fcmd.gui import geometry as _geometry
 from fcmd.gui.settings import SettingsStore
-from fcmd.infras.download import format_speed
 
 __all__ = [
     "DEFAULT_MAX_DOWNLOADS",
@@ -360,6 +362,8 @@ def settings_to_mapping(settings: WslmanwSettings) -> dict[str, object]:
 
 def settings_from_mapping(raw: Mapping[str, Any]) -> WslmanwSettings:
     # 旧版本写过 manifest_url / download_source / auto_refresh：按未知字段忽略。
+    from fcmd.apps.wslman import _mirrors  # 首屏不导入：连带网络探测层（约 12ms）
+
     mirror = _str(raw, "mirror")
     collapsed = raw.get("sidebar_collapsed")
     openers = raw.get("openers")
@@ -1045,7 +1049,19 @@ def config_path() -> Path:
     return _guiconfig.config_path(SETTINGS_NAME)
 
 
+def format_speed(bytes_per_second: float) -> str:
+    """下载速度文案；转发到 :mod:`fcmd.infras.download`。
+
+    该模块连带 ``fcmd.core.toolkit``（约 20ms），首屏只用本函数，故在调用时才导入
+    （ADR 0060 D8）。``__all__`` 与旧 ``from ... import format_speed`` 的调用方语义不变。
+    """
+    from fcmd.infras.download import format_speed as _format_speed
+
+    return _format_speed(bytes_per_second)
+
+
 def load_settings(path: Path | None = None) -> WslmanwSettings:
+    # 设置文件由 ``fcmd.gui.settings`` 解析，首屏无需整份窗口门面（约 30ms）。
     raw = SettingsStore("wslmanw", path).load()
     if raw is None:
         return WslmanwSettings()
@@ -1342,6 +1358,8 @@ def mirror_sources(entry: _images.ImageEntry, sources: Sequence[Any] = ()) -> tu
         if source_arch is not None and source_arch != arch:
             continue
         add(source.label, source.url)
+    from fcmd.apps.wslman import _mirrors  # 展开镜像页时才需要
+
     for download in official:
         if not download.sha256:
             # 没有摘要就不认镜像：未校验的第三方字节不能当成官方候选。
@@ -1399,8 +1417,29 @@ def image_filename(name: str, download: _images.ImageDownload) -> str:
     return f"{name}-{download.arch}.tar"
 
 
-_ARCHIVE_SUFFIXES: tuple[str, ...] = _images.INSTALL_SUFFIXES
-"""可安装的本地镜像包后缀：tar / wsl / vhdx / zip / 7z / rar / gz / bz2 / xz。"""
+_ARCHIVE_SUFFIXES: tuple[str, ...] = (
+    ".tar",
+    ".tar.gz",
+    ".tgz",
+    ".wsl",
+    ".vhdx",
+    ".tar.bz2",
+    ".tbz",
+    ".tbz2",
+    ".tar.xz",
+    ".txz",
+    ".zip",
+    ".7z",
+    ".rar",
+    ".gz",
+    ".bz2",
+    ".xz",
+)
+"""可安装的本地镜像包后缀，与 :data:`fcmd.apps.wslman._images.INSTALL_SUFFIXES` 同值。
+
+写成字面量是为了首屏不导入 ``_images``（它连带 ``json`` / ``re`` / 缓存层，约 14 ms）；
+``tests/apps/wslman/test_wslmanw_startup.py`` 守住两者一致。
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1544,6 +1583,8 @@ def inspect_archive(path: Path, entries: Sequence[_images.ImageEntry]) -> LocalA
     size = path.stat().st_size
     matched = match_archive(path, entries)
     if matched is None:
+        from fcmd.apps.wslman import _images  # 只在识别未知本地包时读后缀表
+
         lowered = path.name.casefold()
         if lowered.endswith(_images.VHDX_SUFFIXES):
             source = "本地磁盘（vhdx，原地注册）"
@@ -1570,6 +1611,26 @@ def verification_label(expected_sha256: str | None, actual: str | None) -> str:
     if actual is None:
         return "待校验"
     return "sha256 与官方清单一致" if actual == expected_sha256.strip().casefold() else "sha256 与官方清单不一致"
+
+
+#: 首屏不导入的子模块：``_images`` 连带 ``json`` / ``re`` / 缓存层（约 14ms），
+#: ``_mirrors`` 连带网络探测层（约 12ms）。只在真正用到时按需导入。
+_LAZY_SUBMODULES: dict[str, str] = {
+    "_images": "fcmd.apps.wslman._images",
+    "_mirrors": "fcmd.apps.wslman._mirrors",
+}
+
+
+def __getattr__(name: str) -> Any:
+    """按需导入首屏不需要的子模块（ADR 0060 D8）。"""
+    module_name = _LAZY_SUBMODULES.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
+
+    module = import_module(module_name)
+    globals()[name] = module
+    return module
 
 
 def _error_text(exc: BaseException) -> str:

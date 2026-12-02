@@ -49,9 +49,10 @@ class ImagesDownloadMixin:
     def _restore_images_cache(self) -> Any:
         """把上次落盘的镜像清单直接铺到列表上（不等网络），返回命中的缓存。
 
-        行卡渲染与实例页的「镜像 xxx」标注推到首帧之后：二十多个镜像 × 上百个
-        图标位图（SVG 渲染）约 100 ms，直接顶慢首屏；列表先给状态行提示，
-        下一轮事件循环就填满（:meth:`_render_images` 是清空重建，幂等）。
+        行卡渲染与实例页的「镜像 xxx」标注推迟到镜像页真正显示时（ADR 0060
+        D10）：二十多个镜像 × 上百个图标位图（SVG 渲染）约 100 ms，直接顶慢
+        首屏；启动只写数据与状态行，切到镜像页由 :meth:`_open_images_page`
+        补渲染（:meth:`_render_images` 是清空重建，幂等）。
         """
         cache = _owner._images.load_cache()
         if cache is None or not cache.entries:
@@ -67,9 +68,21 @@ class ImagesDownloadMixin:
         return cache
 
     def _fill_cached_images(self) -> None:
-        """首帧后填充缓存行卡：入口可能在切页 / 闭窗后才触发，先把状态看一遍。"""
+        """首帧后填充缓存行卡：入口可能在切页 / 闭窗后才触发，先把状态看一遍。
+
+        行卡渲染要建二十多个 ``_ImageItemRow``（每行带 SVG 图标位图），约 100 ms；
+        只有镜像页真正在显示时才值得付（ADR 0060 D10）。停在实例页 / 文件页时
+        把渲染留给切到镜像页的那次 ``_open_images_page``，实例行的「镜像 xxx」
+        标注也随之一并补上（:meth:`_refresh_distro_images`）。
+        """
         if self._closing or not self.image_entries:
             return
+        if self.current_page() != "images":
+            # 停在其他页：只把状态行改成「已载入 N 个」，行卡等切页再建（D10）。
+            self._images_render_pending = True
+            self.images_status.setText(self._images_ready_status())
+            return
+        self._images_render_pending = False
         self._render_images()
         self._refresh_distro_images()
 
@@ -108,7 +121,13 @@ class ImagesDownloadMixin:
         if self._closing or not entries:
             return
         self.image_entries = entries
-        self._render_images()
+        if self.current_page() == "images":
+            self._images_render_pending = False
+            self._render_images()
+        else:
+            # 状态回扫在非镜像页完成时只更新数据，行卡等切页再建（D10）。
+            self._images_render_pending = True
+            self.images_status.setText(self._images_ready_status())
         self._refresh_distro_images()
 
     def _manual_update_images(self) -> None:
@@ -178,7 +197,13 @@ class ImagesDownloadMixin:
         for warning in getattr(catalog, "warnings", ()):
             self._log(f"[镜像源] {warning}")
         if changed and self.image_entries:
-            self._render_images()
+            if self.current_page() == "images":
+                self._images_render_pending = False
+                self._render_images()
+            else:
+                # 镜像源晚到但用户不在镜像页：只置脏标记，切页时一起重绘（D10）。
+                self._images_render_pending = True
+                self.images_status.setText(self._images_ready_status())
 
     def _images_worker(self, force: bool = False) -> tuple[Any, tuple[ImageEntry, ...]]:
         env = _owner.cli._build_environment()
@@ -232,7 +257,13 @@ class ImagesDownloadMixin:
             self._log(f"[镜像列表] {warning}")
         for warning in getattr(wslui, "warnings", ()):
             self._log(f"[镜像源] {warning}")
-        self._render_images()
+        if self.current_page() == "images":
+            self._images_render_pending = False
+            self._render_images()
+        else:
+            # 后台拉取在非镜像页完成时只更新数据与状态行，行卡等切页再建（D10）。
+            self._images_render_pending = True
+            self.images_status.setText(self._images_ready_status())
         self._refresh_distro_images()
 
     def _mirror_sources(self, entry: ImageEntry) -> tuple[tuple[str, str], ...]:
@@ -255,6 +286,12 @@ class ImagesDownloadMixin:
             return "镜像源：wsl --install（无直链）", "该条目只有系统安装来源，没有可直接下载的镜像源"
         pairs = self._mirror_sources(entry)
         return f"镜像源：{len(pairs)} 个", _owner.w.mirror_lines(pairs)
+
+    def _images_ready_status(self) -> str:
+        """行卡还没建时的状态行：报「已载入 N 个镜像，进镜像页展开」（D10）。"""
+        count = len(self.image_entries)
+        note = f" · {self._images_note}" if self._images_note else ""
+        return f"已载入 {count} 个镜像{note}，进入镜像页查看"
 
     def _render_images(self) -> None:
         filter_key = self._image_filter_key

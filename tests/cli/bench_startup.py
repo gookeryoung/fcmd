@@ -11,7 +11,9 @@
 
 口径（改动前后必须一致，否则数字不可比）：
 
-- 同一台机器、同样的输出重定向：stdout 与 stderr 均指向空设备；
+- 同一台机器、同样的输出重定向：stdout 走管道、stderr 指向空设备。stdout 不能
+  用空设备——Windows 上 ``NUL`` 的 ``isatty()`` 为真，会被 CLI 当成终端而关掉
+  列表快照直出（ADR 0060 D1），量到的是回退渲染的旧路径；
 - ``NO_COLOR=1``、``TERM=dumb``，避免彩色探测与终端宽度影响输出量；
 - 热启动 ``warm``：默认跑 15 次，丢弃前 3 次（首次含文件系统缓存冷启动），
   其余 12 次取中位数；
@@ -20,9 +22,9 @@
 - 中位数相邻两次结果差异超过 20% 说明宿主抖动，建议重跑一次再采信；若整体
   同乘以约 2，属于宿主电源/调度状态切换（本机 ``python -c pass`` 会在 27ms 与
   55ms 之间跳变），不要跨会话直接比较绝对数，用同会话 A/B 或 ``--check``；
-- ``BASELINES`` 是本机慢档下的中位数（最近一轮：内建命令按需导入 + 清单严格
-  校验单次遍历，见 fa9bdb1），与改动前同会话交错 A/B 口径一致；改动前数字见
-  提交信息与本文件 git 历史。
+- ``BASELINES`` 是本机慢档下的中位数。ADR 0060（列表快照直出、帮助文本拆分、
+  清单/发现去 pathlib 与 pkgutil）落地后按同一口径整体重采；改动前数字见提交
+  信息与本文件 git 历史。
 
 ``list`` 场景看什么
 -------------------
@@ -92,29 +94,26 @@ BASELINES: dict[tuple[str, str], float] = {
     # (场景, warm|cold) -> 中位数（毫秒）。本机基线：Windows 11 / Python 3.14，
     # 内建命令按需导入 + 清单严格校验单次遍历落地后按同一口径采集
     # （N=15/5，丢弃 3/1）；改动前后的同位置 A/B 数字见提交信息。
-    ("env", "warm"): 291.2,
-    ("env", "cold"): 704.9,
-    ("env-json", "warm"): 276.3,
-    ("env-json", "cold"): 657.5,
-    ("graph-tree", "warm"): 285.7,
-    ("graph-tree", "cold"): 733.4,
-    ("graph-mermaid", "warm"): 285.4,
-    ("graph-mermaid", "cold"): 740.6,
-    ("graph-layers", "warm"): 286.1,
-    ("graph-layers", "cold"): 737.9,
-    ("tool-help", "warm"): 278.6,
-    ("tool-help", "cold"): 727.8,
-    ("tool-exe-help", "warm"): 272.1,
-    ("tool-exe-help", "cold"): 712.1,
-    # list 场景补测时宿主处于快档（warm 140.0 / cold 408.2），其余基线是慢档；
-    # 按同会话跨档比值折算到慢档（warm 用 env 291.2/134.0≈2.17，cold 用
-    # version 233.5/142.5≈1.64），保持与其余条目同口径。
-    ("list", "warm"): 304.0,
-    ("list", "cold"): 670.0,
-    ("version", "warm"): 113.6,
-    ("version", "cold"): 233.5,
-    ("python-floor", "warm"): 55.3,
-    ("python-floor", "cold"): 71.0,
+    ("env", "warm"): 137.7,
+    ("env", "cold"): 480.6,
+    ("env-json", "warm"): 126.1,
+    ("env-json", "cold"): 441.4,
+    ("graph-tree", "warm"): 138.1,
+    ("graph-tree", "cold"): 530.7,
+    ("graph-mermaid", "warm"): 137.4,
+    ("graph-mermaid", "cold"): 530.3,
+    ("graph-layers", "warm"): 137.7,
+    ("graph-layers", "cold"): 530.9,
+    ("tool-help", "warm"): 64.1,
+    ("tool-help", "cold"): 156.3,
+    ("tool-exe-help", "warm"): 69.3,
+    ("tool-exe-help", "cold"): 182.0,
+    ("list", "warm"): 63.7,
+    ("list", "cold"): 152.7,
+    ("version", "warm"): 44.5,
+    ("version", "cold"): 77.7,
+    ("python-floor", "warm"): 28.0,
+    ("python-floor", "cold"): 39.0,
 }
 
 _MODE_LABELS = {"warm": "热启动", "cold": "冷启动"}
@@ -198,7 +197,9 @@ def _run_once(argv: tuple[str, ...], env: dict[str, str]) -> float:
         argv,
         env=env,
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
+        # 必须走管道：Windows 的 NUL 设备 isatty() 为真，会被当成终端而关掉
+        # 列表快照直出（ADR 0060 D1），量到的是回退渲染的旧路径。
+        stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         check=False,
     )
@@ -333,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"仓库：{_ROOT}  解释器：{sys.executable}")
         print(
-            f"口径：NO_COLOR=1、stdout/stderr→空设备；"
+            f"口径：NO_COLOR=1、stdout→管道、stderr→空设备；"
             f"热启动 N={args.warm_runs} 丢弃 {args.warm_discard}；"
             f"冷启动 N={args.cold_runs} 丢弃 {args.cold_discard}\n"
         )

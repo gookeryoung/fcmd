@@ -596,6 +596,7 @@ def test_wslui_catalog_lands_after_image_list(home: Path, monkeypatch: pytest.Mo
     try:
         _wait_idle(window)
         entry = _image_entry("Ubuntu-24.04")
+        window.show_page("images")  # 行卡只在镜像页渲染（ADR 0060 D10）
         window._apply_images((_catalog((entry,)), (entry,)))
         assert _image_row(window, 0).mirror_label.fullText() == "镜像源：1 个"
 
@@ -1165,8 +1166,8 @@ def test_instance_toolbar_opens_ide_at_default_cwd(home: Path, monkeypatch: pyte
         window.deleteLater()
 
 
-def test_images_cache_render_waits_for_first_frame(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """缓存回显只写数据与提示，行卡渲染推到首帧之后（不让 SVG 图标顶慢首屏）。"""
+def test_images_cache_render_waits_for_images_page(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """缓存回显只写数据与提示，行卡渲染推到进入镜像页时（ADR 0060 D10）。"""
     from fcmd.apps.wslman import _images
 
     _images.save_cache((_image_entry("Ubuntu"), _image_entry("Debian")), time.time())
@@ -1180,10 +1181,16 @@ def test_images_cache_render_waits_for_first_frame(home: Path, monkeypatch: pyte
         assert len(window.image_entries) == 2
         assert rendered == []
         assert "正在载入本地缓存" in window.images_status.fullText()
-        # 让 0 ms 定时器触发（等价首帧之后的下一轮事件循环）；
-        # 不用 QTest.qWait：PySide2 的 QtTest 没有该方法（3.10 CI 会 AttributeError）。
+        # 首帧后停在实例页：只把状态行改成「已载入 N 个」，仍不建行卡。
         QApplication.processEvents()
+        assert rendered == []
+        assert window.current_page() == "distros"
+        assert window._images_render_pending is True
+        assert "已载入 2 个镜像" in window.images_status.fullText()
+        # 切到镜像页才付渲染成本；渲染一次后标记清掉。
+        window.show_page("images")
         assert rendered == [1]
+        assert window._images_render_pending is False
     finally:
         window._poll.stop()  # type: ignore[union-attr]
         window.deleteLater()
@@ -2011,6 +2018,7 @@ def test_image_row_actions_follow_state(home: Path, monkeypatch: pytest.MonkeyPa
         monkeypatch.setattr(_wslmanw_qt.WslmanQtWindow, "_download_entry", lambda self, name: downloads.append(name))
         monkeypatch.setattr(_wslmanw_qt.WslmanQtWindow, "_install_entry", lambda self, name: installs.append(name))
         entries = (plain, downloaded, installed)
+        window.show_page("images")  # 行卡只在镜像页渲染（ADR 0060 D10）
         window._apply_images((_catalog(entries), entries))
 
         rows = {_image_row(window, index).entry.name: _image_row(window, index) for index in range(3)}
@@ -2153,6 +2161,7 @@ def test_heavy_task_does_not_turn_download_rows_into_cancel(home: Path, monkeypa
     try:
         _wait_idle(window)
         entry = _image_entry("Ubuntu")
+        window.show_page("images")  # 行卡只在镜像页渲染（ADR 0060 D10）
         window._apply_images((_catalog((entry,)), (entry,)))
         window._busy = True
         window._set_buttons(False)
@@ -4756,6 +4765,7 @@ def test_image_row_tags_explain_installed_and_backed_up(home: Path, monkeypatch:
     try:
         _wait_idle(window)
         entry = replace(_image_entry("Ubuntu"), installed=True, backed_up=True)
+        window.show_page("images")  # 行卡只在镜像页渲染（ADR 0060 D10）
         window._apply_images((_catalog((entry,)), (entry,)))
         row = _image_row(window, 0)
         tags = [tag for tag in row.header.findChildren(_wslmanw_qt.StatusTag) if tag.isVisibleTo(row)]

@@ -142,10 +142,22 @@ class FcmdApp:
     def _list_tools(self) -> None:
         """列出所有可用工具。
 
-        优先走清单快路径（:func:`fcmd.cli._discovery.list_tool_rows`）：名字 /
-        别名 / 描述都是生成期固化的静态元数据，不需要导入工具模块。清单
-        不可用 / 过期时回退全量发现。
+        优先走快照直出（:func:`fcmd.cli._manifest.list_snapshot`）：清单生成期
+        已用同一条 rich 路径渲染好整页文本，命中时直接写出，既不导入 rich 也
+        不导入工具模块。快照缺失 / 清单过期 / 终端交互时回退现场渲染。
+
+        现场渲染优先走清单快路径（:func:`fcmd.cli._discovery.list_tool_rows`）：
+        名字 / 别名 / 描述都是生成期固化的静态元数据，不需要导入工具模块。
+        清单不可用 / 过期时回退全量发现。
         """
+        from fcmd.cli._manifest import list_snapshot
+
+        snapshot = list_snapshot()
+        if snapshot is not None:
+            sys.stdout.write(snapshot)
+            sys.stdout.flush()
+            return
+
         from fcmd.cli._discovery import list_tool_rows
         from fcmd.console import Table, get_console
 

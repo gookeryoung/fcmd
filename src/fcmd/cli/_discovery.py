@@ -22,14 +22,14 @@ import contextlib
 import importlib
 import importlib.util
 import os
-import pkgutil
 import sys
 from collections.abc import Mapping
-from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING
 
 from fcmd._lazyload import timed_import
 from fcmd._lazylog import LazyLogger
+from fcmd.cli import _ospath
 
 if TYPE_CHECKING:
     from fcmd.cli._manifest import ToolEntry
@@ -116,12 +116,15 @@ def _alias_running_main_module() -> None:
     main_file = getattr(main_mod, "__file__", None)
     if main_mod is None or not main_file:
         return
-    root = Path(__file__).resolve().parents[1]
+    root = _ospath.dirname(_ospath.dirname(_ospath.abspath(__file__)))
     try:
-        relative = Path(main_file).resolve().relative_to(root)
+        relative = os.path.relpath(_ospath.abspath(main_file), root)
     except (OSError, ValueError):
         return
-    parts = list(relative.with_suffix("").parts)
+    if relative.startswith(".."):
+        return
+    stem, _suffix = _ospath.splitext(relative)
+    parts = stem.replace(os.sep, "/").split("/")
     if parts and parts[-1] == "__init__":
         parts.pop()
     if not parts:
@@ -176,7 +179,7 @@ def _scan_root(root: str) -> None:
     except ImportError as exc:
         logger.warning("工具根包 %s 不可用，已跳过: %s", root, exc)
         return
-    for _finder, name, ispkg in pkgutil.iter_modules(root_pkg.__path__):
+    for name, ispkg in _iter_modules(root_pkg):
         # 排除入口模块、私有模块/包（_builtins 等）
         if name.startswith("_") or name == "main":
             continue
@@ -189,6 +192,19 @@ def _scan_root(root: str) -> None:
                 _discover_domain(root, name)
         else:
             _register_tool(f"{root}.{name}", name)
+
+
+def _iter_modules(pkg: ModuleType) -> list[tuple[str, bool]]:
+    """列出包内模块：``(名字, 是否子包)``。
+
+    ``pkgutil`` 的导入链（``importlib.machinery`` / ``inspect`` / ``tokenize``
+    等）在暖进程下约 2ms，而全量发现本身就要导入几十个工具模块；把它下沉到
+    发现函数内部，让不触发发现的快路径（列表 / 单工具路由）完全不付这份成本。
+    """
+    import pkgutil
+
+    path: list[str] = pkg.__path__  # type: ignore[attr-defined]
+    return [(name, ispkg) for _finder, name, ispkg in pkgutil.iter_modules(path)]
 
 
 def _register_app(module_path: str) -> None:
@@ -216,7 +232,7 @@ def _register_app(module_path: str) -> None:
         else:
             _register_tool(entry, tool_name)
         return
-    for _finder, name, ispkg in pkgutil.iter_modules(pkg.__path__):
+    for name, ispkg in _iter_modules(pkg):
         if ispkg or name.startswith("_") or name == "main":
             continue
         _register_tool(f"{module_path}.{name}", name)
@@ -231,7 +247,7 @@ def _discover_domain(root: str, domain: str) -> None:
         domain_pkg = importlib.import_module(f"{root}.{domain}")
     except ImportError:
         return
-    for _finder, name, ispkg in pkgutil.iter_modules(domain_pkg.__path__):
+    for name, ispkg in _iter_modules(domain_pkg):
         # 域内不允许嵌套子包，私有模块不算工具
         if ispkg or name.startswith("_"):
             continue
@@ -303,9 +319,9 @@ def _seed_main_module_alias(module_path: str) -> None:
 def _same_file(left: str, right: str) -> bool:
     """比较两个源码路径（``samefile`` 失败时回退规范化字符串）。"""
     try:
-        return Path(left).samefile(Path(right))
+        return _ospath.samefile(left, right)
     except OSError:
-        return os.path.normcase(str(Path(left).resolve())) == os.path.normcase(str(Path(right).resolve()))
+        return os.path.normcase(_ospath.abspath(left)) == os.path.normcase(_ospath.abspath(right))
 
 
 def resolve_tool(name: str) -> str | None:

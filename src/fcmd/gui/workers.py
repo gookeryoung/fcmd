@@ -32,8 +32,6 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from fcmd.shared.pool import default_pool
-
 if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import Any
@@ -134,6 +132,8 @@ def submit(
     if on_error is not None:
         task.signals.failed.connect(on_error)
     task.signals.finished.connect(_cleanup)
+    from fcmd.shared.pool import default_pool  # 线程池连带 concurrent.futures（约 5ms），首次投递才需要
+
     task.future = default_pool().submit(task.run)
     return task
 

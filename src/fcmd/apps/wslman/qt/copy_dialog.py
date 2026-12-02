@@ -12,10 +12,11 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QLineEdit
 
-from fcmd.apps.wslman import wslmanw as w
 from fcmd.apps.wslman._disk import format_bytes
 from fcmd.apps.wslman._distro import Distro
 from fcmd.gui.widgets import FormDialog, button, messages, pick_dir
+
+from ._compat import w
 
 if TYPE_CHECKING:
     from fcmd.apps.wslman._wslmanw_qt import WslmanQtWindow

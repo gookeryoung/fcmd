@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPaintEvent, QPen
+from PySide6.QtGui import QColor, QPaintEvent, QPen, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -564,6 +564,11 @@ class RunPage(
         self._paint_watch_timer.timeout.connect(self._watch_paint)
         self._paint_watch_timer.start()
         self._detect_platform_async()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """页面显示时才构建命令预览：隐藏页不跑 llama-server --help 探测。"""
+        super().showEvent(event)
+        self._refresh_command_preview()
 
     # ------------------------------------------------------------------ #
     # 构建

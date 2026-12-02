@@ -20,12 +20,11 @@ from PySide6.QtWidgets import (
 )
 
 import fcmd.apps.wslman._wslmanw_qt as _owner
-from fcmd.apps.wslman import wslman as cli
-from fcmd.apps.wslman import wslmanw as w
 from fcmd.apps.wslman._distro import Distro
 from fcmd.gui.widgets import PageScroll, button, fit_dialog_to_content, hint_label
 
 from .._wslmanw_qt import WslmanQtWindow, _ConfigMigrateSection, _InitEnvSection
+from ._compat import cli, w
 
 
 class _DistroConfigDialog(QDialog):  # pragma: no cover - 模态对话框

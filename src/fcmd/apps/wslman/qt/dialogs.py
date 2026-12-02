@@ -26,7 +26,6 @@ from PySide6.QtWidgets import (
 
 import fcmd.apps.wslman._wslmanw_qt as _owner
 from fcmd.apps.wslman import _images, _open
-from fcmd.apps.wslman import wslmanw as w
 from fcmd.apps.wslman._disk import format_bytes
 from fcmd.apps.wslman._distro import Distro
 from fcmd.apps.wslman._errors import WslmanError
@@ -46,6 +45,7 @@ from fcmd.gui.widgets import (
 )
 
 from .._wslmanw_qt import WslmanQtWindow
+from ._compat import w
 from .config_dialog import _DistroConfigDialog  # noqa: F401 - 对外保持旧导入路径
 
 

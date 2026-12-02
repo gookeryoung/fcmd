@@ -1960,8 +1960,20 @@ def test_run_page_model_combo_keeps_full_long_name(window: Any) -> None:
     assert "…" not in text
 
 
+def test_command_preview_deferred_until_run_page_shown(window: Any) -> None:
+    """隐藏的运行页不在构造期构建命令预览（避免 --help 探测阻塞首帧）。"""
+    run = window.run_page
+    # 窗口首屏是 overview，run 页隐藏：构造期排队的预览刷新应被 gate 跳过
+    assert run.command_preview.toPlainText() == ""
+    # 切到运行页后，showEvent 触发刷新，预览才有内容
+    window.show_page("run")
+    QApplication.processEvents()
+    assert run.command_preview.toPlainText() != ""
+
+
 def test_run_page_form_defaults(window: Any, tmp_path: Path) -> None:
     run = window.run_page
+    window.show_page("run")  # 使运行页成为 stack 当前页，预览才会构建
     assert run.mode_choice.key() == "balanced"
     assert run.kv_choice.key() == ""
     assert not hasattr(run, "profile_choice")
@@ -2004,6 +2016,7 @@ def test_run_page_form_overrides_filled_custom_args(window: Any, tmp_path: Path)
     window.state.models = [ModelEntry(root=tmp_path, path=model_file, size=64, profiles=("balanced",), tags=("对话",))]
     window.state.models_root = tmp_path
     run = window.run_page
+    window.show_page("run")  # 使运行页成为 stack 当前页，预览才会构建
     run.on_models_changed()
     run._fill_params()
     assert "--host 127.0.0.1" in run.extra_args_edit.toPlainText()

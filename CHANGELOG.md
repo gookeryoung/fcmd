@@ -6,6 +6,7 @@
 ## [未发布]
 
 ### 变更
+- CLI / GUI 启动耗时优化（ADR 0060，P0–P3）：`fcmd` 列表与工具 `--help` 走预渲染快照直出（不再导入 rich），清单顶层去 `pathlib` / `pkgutil`、帮助文本拆到独立模块并修正版本门；`fcmd.gui.widgets` 改懒加载包，`wslmanw` 收敛顶层导入面并把镜像行卡渲染推到镜像页；`llmw` 的运行页命令预览推迟到页面显示时才构建，flash-attn 风格探测结果跨进程缓存到 `~/.fcmd/cache`。本机热启动中位数：`fcmd` 列表 122–136 → 67 ms、`stattool --help` 129 → 67 ms、`wslmanw` 端到端 483 → 333 ms、`llmw` 首帧 252 → 27 ms。
 
 - `gitt a` / `gitt i` / `gitt isub` 的暂存步骤默认跳过办公文档临时产物：
   `~$*`（Word/Excel/PowerPoint 打开文档时生成的锁文件）、`.~lock.*#`

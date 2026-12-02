@@ -15,6 +15,12 @@ from fcmd.apps.wslman._distro import Distro
 from fcmd.apps.wslman._images import ImageEntry
 from fcmd.gui.widgets import ItemRow
 
+from ._lazy import LazyModule
+
+cli: Any = LazyModule("fcmd.apps.wslman.wslman")
+#: ``fcmd.apps.wslman.wslmanw``（设置 / 归档门面）的惰性句柄。
+w: Any = LazyModule("fcmd.apps.wslman.wslmanw")
+
 __all__ = [
     "Any",
     "Distro",
@@ -31,5 +37,7 @@ __all__ = [
     "_files",
     "_initenv",
     "_open",
+    "cli",
     "threading",
+    "w",
 ]
