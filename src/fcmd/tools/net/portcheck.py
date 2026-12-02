@@ -8,6 +8,8 @@
     fcmd portcheck c 8080                 # 检查 8080 端口
     fcmd portcheck c 8080 --host 0.0.0.0  # 检查指定主机
     fcmd portcheck s 8000 8100            # 扫描 8000-8100 范围
+    fcmd portcheck k 8080 --dry-run       # 预演终止占用进程
+    fcmd portcheck k 8080 --pid 12345 --confirm  # 按 PID 终止（需确认）
 """
 
 from __future__ import annotations
@@ -24,6 +26,9 @@ __all__ = [
     "is_port_in_use",
     "scan_ports",
 ]
+
+# occupant 查询失败的统一提示：文本与 JSON 共用，避免两种渲染漂移
+_OCCUPANT_QUERY_NOTE = "未查到占用进程详情（可能权限不足 / 监听在其它主机族如 IPv6 ::1 / 进程已退出），可加 --host 指定"
 
 
 def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
@@ -64,15 +69,40 @@ def _occupant_row(conn: Any) -> dict[str, str]:
         "proto": "TCP",
         "addr": f"{laddr.ip}:{laddr.port}" if laddr is not None else "-",
         "state": conn.status or "-",
+        "exe": "<unknown>",
+        "cmdline": "<unknown>",
     }
     try:
         proc = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return row
+    except psutil.AccessDenied:
+        row["user"] = "<需要更高权限>"
+        row["exe"] = "<拒绝访问>"
+        row["cmdline"] = "<拒绝访问>"
+        return row
+
+    try:
         row["name"] = proc.name()
         row["user"] = proc.username()
     except psutil.NoSuchProcess:
-        pass
+        return row
     except psutil.AccessDenied:
         row["user"] = "<需要更高权限>"
+
+    try:
+        row["exe"] = proc.exe() or "<unknown>"
+    except psutil.AccessDenied:
+        row["exe"] = "<拒绝访问>"
+    except psutil.NoSuchProcess:
+        pass
+    try:
+        cmdline = proc.cmdline()
+        row["cmdline"] = " ".join(cmdline) if cmdline else "<unknown>"
+    except psutil.AccessDenied:
+        row["cmdline"] = "<拒绝访问>"
+    except psutil.NoSuchProcess:
+        pass
     return row
 
 
@@ -88,7 +118,7 @@ def get_port_occupant(port: int) -> list[dict[str, str]]:
     -------
     list[dict[str, str]]
         每个占用进程一个字典，包含 ``pid``/``name``/``user``/``proto``/
-        ``addr``/``state`` 字段；同一 PID 只出现一次。
+        ``addr``/``state``/``exe``/``cmdline`` 字段；同一 PID 只出现一次。
         无匹配、psutil 未安装或权限不足时返回空列表。
     """
     try:
@@ -130,8 +160,10 @@ def check_port(port: int, host: str = "127.0.0.1") -> None:
         return
     if is_port_in_use(port, host):
         print(f"端口 {host}:{port} -> 占用")
-        # 查询占用详情；查询失败不抛错，仅静默跳过
-        for occ in get_port_occupant(port):
+        occupants = get_port_occupant(port)
+        if not occupants:
+            print(f"  {_OCCUPANT_QUERY_NOTE}")
+        for occ in occupants:
             pid = occ.get("pid", "?")
             name = occ.get("name", "?")
             state = occ.get("state", "?")
@@ -139,6 +171,7 @@ def check_port(port: int, host: str = "127.0.0.1") -> None:
             detail = f"  PID={pid}  名称={name}  状态={state}"
             if user:
                 detail += f"  用户={user}"
+            detail += f"  exe={occ.get('exe', '?')}  命令行={occ.get('cmdline', '?')}"
             print(detail)
     else:
         print(f"端口 {host}:{port} -> 空闲")
@@ -195,16 +228,16 @@ def check_port_cmd(port: int, host: str = "127.0.0.1", json_output: bool = False
             )
             return
         in_use = is_port_in_use(port, host)
-        emit_result(
-            "portcheck",
-            "c",
-            {
-                "host": host,
-                "port": port,
-                "in_use": in_use,
-                "occupants": get_port_occupant(port) if in_use else [],
-            },
-        )
+        occupants = get_port_occupant(port) if in_use else []
+        data: dict[str, Any] = {
+            "host": host,
+            "port": port,
+            "in_use": in_use,
+            "occupants": occupants,
+        }
+        if in_use and not occupants:
+            data["detail_note"] = _OCCUPANT_QUERY_NOTE
+        emit_result("portcheck", "c", data)
         return
     check_port(port, host)
 
@@ -242,6 +275,147 @@ def scan_ports_cmd(start: int, end: int, host: str = "127.0.0.1", json_output: b
         )
         return
     scan_ports(start, end, host)
+
+
+@fcmd.tool(
+    "portcheck",
+    subcommand="k",
+    help="终止占用指定端口的进程（需显式 --confirm 或 --dry-run 预览）",
+    requires_confirmation=True,
+    param_help={
+        "port": "目标端口号（1-65535）",
+        "pid": "要终止的进程 PID；省略时只列出候选进程，不终止任何进程",
+        "host": "目标主机（默认 127.0.0.1）",
+        "dry_run": "仅预演，打印将终止的进程但不实际执行",
+    },
+    examples=[
+        "fcmd portcheck k 5173 --dry-run",
+        "fcmd portcheck k 5173 --pid 12345 --confirm",
+    ],
+)
+def kill_port_cmd(  # noqa: PLR0912 - 各失败路径需给出明确的错误码/回显
+    port: int,
+    pid: int | None = None,
+    host: str = "127.0.0.1",
+    json_output: bool = False,
+    dry_run: bool = False,
+) -> None:
+    """按端口 + PID 终止占用进程（先复核 PID 是否仍占用该端口）。
+
+    Parameters
+    ----------
+    port:
+        目标端口号（1-65535）
+    pid:
+        要终止的进程 PID；省略时只列候选，不终止
+    host:
+        目标主机（默认 ``127.0.0.1``）
+    json_output:
+        以 ``fcmd-result/1`` 信封输出结果
+    dry_run:
+        仅打印将终止的进程，不实际调用 terminate
+    """
+    if not 1 <= port <= 65535:
+        report_error(
+            "portcheck",
+            "k",
+            code="INVALID_ARGUMENT",
+            message=f"端口号无效: {port} (应在 1-65535 范围内)",
+            field="port",
+            expected="1-65535 之间的整数",
+            json_output=json_output,
+        )
+        return
+    if not is_port_in_use(port, host):
+        report_error(
+            "portcheck",
+            "k",
+            code="NOT_FOUND",
+            message=f"端口 {host}:{port} 未被占用",
+            field="port",
+            json_output=json_output,
+        )
+        return
+    occupants = get_port_occupant(port)
+    if not occupants:
+        report_error(
+            "portcheck",
+            "k",
+            code="RUNTIME_ERROR",
+            message=f"端口 {host}:{port} 已占用但未查到进程详情（可能权限不足 / 监听在其它主机族 / 进程已退出）",
+            hint="先用 portcheck c 加 --host 指定监听主机族再试",
+            json_output=json_output,
+        )
+        return
+    if pid is None:
+        if json_output:
+            emit_result(
+                "portcheck",
+                "k",
+                {
+                    "host": host,
+                    "port": port,
+                    "action": "list_candidates",
+                    "occupants": occupants,
+                    "hint": "请用 --pid 指定要终止的进程 PID",
+                },
+            )
+        else:
+            print(f"端口 {host}:{port} 的占用进程候选（未执行终止，请用 --pid 指定）：")
+            for occ in occupants:
+                print(
+                    f"  PID={occ['pid']}  名称={occ['name']}  exe={occ.get('exe', '?')}  状态={occ.get('state', '?')}"
+                )
+        return
+    target = next((occ for occ in occupants if occ["pid"] == str(pid)), None)
+    if target is None:
+        report_error(
+            "portcheck",
+            "k",
+            code="INVALID_ARGUMENT",
+            message=f"PID {pid} 未占用端口 {host}:{port}",
+            field="pid",
+            expected="占用进程列表中的 PID（可先不带 --pid 查看候选）",
+            json_output=json_output,
+        )
+        return
+    label = f"PID={pid} 名称={target['name']}（{target.get('exe', '?')}）"
+    if dry_run:
+        if json_output:
+            emit_result(
+                "portcheck",
+                "k",
+                {
+                    "host": host,
+                    "port": port,
+                    "pid": pid,
+                    "action": "dry_run",
+                    "would_terminate": label,
+                    "occupant": target,
+                },
+            )
+        else:
+            print(f"[dry-run] 将终止 {label}，未实际执行（去掉 --dry-run 并加 --confirm 才会终止）")
+        return
+    from fcmd.infras.system import kill_process_by_pid
+
+    result = kill_process_by_pid(pid)
+    if json_output:
+        emit_result(
+            "portcheck",
+            "k",
+            {
+                "host": host,
+                "port": port,
+                "pid": pid,
+                "action": "terminate",
+                "result": result,
+                "occupant": target,
+            },
+        )
+    else:
+        print(f"终止端口 {host}:{port} 占用进程 {label}")
+        print(f"  {result}")
 
 
 @fcmd.main("portcheck")

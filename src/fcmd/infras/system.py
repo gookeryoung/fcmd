@@ -19,6 +19,7 @@ __all__ = [
     "collect_system_info",
     "fcmd_home",
     "format_bytes",
+    "kill_process_by_pid",
     "kill_processes",
     "locate_commands",
     "persist_env",
@@ -66,6 +67,44 @@ def kill_processes(names: list[str]) -> list[str]:
             else:
                 messages.append(f"  PID={proc.pid} 已强制终止")
     return messages
+    return messages
+
+
+def kill_process_by_pid(pid: int) -> str:  # noqa: PLR0911 - 每类异常对应一条明确的回显消息
+    """按 PID 终止单个进程（跨平台，基于 psutil），返回一句回显消息。
+
+    先 ``terminate()`` 给进程优雅退出机会，等待 3 秒仍未退出则 ``kill()``。
+    ``NoSuchProcess``（进程已消失）视为成功；``AccessDenied`` 明确报错，
+    不伪装成功。一次只处理一个 PID，不做批量/通配。
+    """
+    import psutil  # 延迟导入：仅终止进程场景需要（冷启动导入税）
+
+    try:
+        proc = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return f"PID={pid} 已退出"
+    except psutil.AccessDenied:
+        return f"PID={pid} 权限不足，无法访问进程"
+
+    try:
+        proc.terminate()
+    except psutil.NoSuchProcess:
+        return f"PID={pid} 已退出"
+    except psutil.AccessDenied:
+        return f"PID={pid} 权限不足，无法终止"
+
+    _gone, alive = psutil.wait_procs([proc], timeout=3)
+    if not alive:
+        return f"PID={pid} 已终止"
+
+    for survivor in alive:
+        try:
+            survivor.kill()
+        except psutil.NoSuchProcess:
+            return f"PID={pid} 已退出"
+        except psutil.AccessDenied:
+            return f"PID={pid} 权限不足，无法强制终止"
+    return f"PID={pid} 已强制终止"
 
 
 def locate_commands(commands: list[str]) -> list[tuple[str, str | None]]:

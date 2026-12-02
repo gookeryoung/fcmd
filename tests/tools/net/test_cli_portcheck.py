@@ -37,11 +37,23 @@ def _conn(port: int | None, pid: int | None, *, ip: str = "127.0.0.1", status: s
     return SimpleNamespace(laddr=laddr, pid=pid, status=status)
 
 
-def _fake_proc(name: str = "python", user: str = "zhou") -> Any:
+def _fake_proc(
+    name: str = "python",
+    user: str = "zhou",
+    exe: str = "/usr/bin/python",
+    cmdline: list[str] | None = None,
+) -> Any:
     """构造 psutil.Process 替身工厂。"""
+    argv = cmdline if cmdline is not None else ["python", "-m", "server"]
 
     def factory(pid: int) -> Any:
-        return SimpleNamespace(pid=pid, name=lambda: name, username=lambda: user)
+        return SimpleNamespace(
+            pid=pid,
+            name=lambda: name,
+            username=lambda: user,
+            exe=lambda: exe,
+            cmdline=lambda: list(argv),
+        )
 
     return factory
 
@@ -73,10 +85,11 @@ class TestToolsRegistration:
     """portcheck 工具的注册验证。"""
 
     def test_portcheck_subcommands(self) -> None:
-        """portcheck 应有 c / s 子命令。"""
+        """portcheck 应有 c / s / k 子命令。"""
         subs = fx.list_subcommands("portcheck")
         assert "c" in subs
         assert "s" in subs
+        assert "k" in subs
 
 
 # ---------------------------------------------------------------------- #
@@ -203,6 +216,8 @@ class TestGetPortOccupant:
         assert occ["proto"] == "TCP"
         assert occ["addr"] == "127.0.0.1:5173"
         assert occ["state"] == "LISTEN"
+        assert occ["exe"] == "/usr/bin/python"
+        assert occ["cmdline"] == "python -m server"
 
     def test_filters_other_ports(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """其他端口的连接被过滤。"""
@@ -332,3 +347,168 @@ class TestCheckPortWithDetail:
         out = capsys.readouterr().out
         assert "空闲" in out
         assert "PID=" not in out
+
+
+# ---------------------------------------------------------------------- #
+# portcheck k 终止占用进程
+# ---------------------------------------------------------------------- #
+class TestKillPort:
+    """``portcheck k`` 子命令测试（确认闸门 / dry-run / 复核 PID）。"""
+
+    def _occupied_port(self) -> Any:
+        """上下文管理器：占用一个本机端口。"""
+        return socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+
+    def test_k_requires_confirm(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """未加 --confirm / --dry-run 时拒绝执行，退出 2。"""
+        with self._occupied_port() as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            port = srv.getsockname()[1]
+            _patch_psutil(monkeypatch, [_conn(port, 99999)], factory=_fake_proc())
+            assert run_tool("portcheck", ["k", str(port), "--pid", "99999"]) == 2
+
+    def test_k_requires_confirm_json(self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+        """--json 下缺确认写 CONFIRM_REQUIRED 错误信封。"""
+        import json
+
+        with self._occupied_port() as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            port = srv.getsockname()[1]
+            _patch_psutil(monkeypatch, [_conn(port, 99999)], factory=_fake_proc())
+            assert run_tool("portcheck", ["k", str(port), "--pid", "99999", "--json"]) == 2
+            payload = json.loads(capsys.readouterr().err)
+            assert payload["schema"] == "fcmd-error/1"
+            assert payload["code"] == "CONFIRM_REQUIRED"
+            assert payload["exit_code"] == 2
+
+    def test_k_dry_run_does_not_terminate(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """--dry-run 打印将终止的 PID，不实际终止。"""
+        killed: list[int] = []
+        from fcmd.infras import system
+
+        def fake_kill(pid: int) -> str:
+            killed.append(pid)
+            return "已终止"
+
+        monkeypatch.setattr(system, "kill_process_by_pid", fake_kill)
+        with self._occupied_port() as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            port = srv.getsockname()[1]
+            _patch_psutil(monkeypatch, [_conn(port, 99999)], factory=_fake_proc())
+            assert run_tool("portcheck", ["k", str(port), "--pid", "99999", "--dry-run"]) == 0
+            out = capsys.readouterr().out
+            assert "99999" in out
+            assert "dry-run" in out
+            assert killed == []
+
+    def test_k_lists_candidates_without_pid(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """不带 --pid 时只列候选，不终止任何进程。"""
+        killed: list[int] = []
+        from fcmd.infras import system
+
+        monkeypatch.setattr(system, "kill_process_by_pid", lambda pid: killed.append(pid) or "已终止")
+        with self._occupied_port() as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            port = srv.getsockname()[1]
+            _patch_psutil(monkeypatch, [_conn(port, 99999)], factory=_fake_proc())
+            assert run_tool("portcheck", ["k", str(port), "--dry-run"]) == 0
+            out = capsys.readouterr().out
+            assert "99999" in out
+            assert "候选" in out
+            assert killed == []
+
+    def test_k_rejects_pid_not_on_port(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """PID 未占用指定端口时报错，不终止。"""
+        killed: list[int] = []
+        from fcmd.infras import system
+
+        monkeypatch.setattr(system, "kill_process_by_pid", lambda pid: killed.append(pid) or "已终止")
+        with self._occupied_port() as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            port = srv.getsockname()[1]
+            _patch_psutil(monkeypatch, [_conn(port, 99999)], factory=_fake_proc())
+            assert run_tool("portcheck", ["k", str(port), "--pid", "11111", "--dry-run"]) == 3
+            out = capsys.readouterr().out
+            assert "11111" in out
+            assert killed == []
+
+    def test_k_terminates_with_confirm(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """--confirm 时按 PID 终止占用进程。"""
+        killed: list[int] = []
+
+        def fake_kill(pid: int) -> str:
+            killed.append(pid)
+            return f"PID={pid} 已终止"
+
+        from fcmd.infras import system
+
+        monkeypatch.setattr(system, "kill_process_by_pid", fake_kill)
+        with self._occupied_port() as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            port = srv.getsockname()[1]
+            _patch_psutil(monkeypatch, [_conn(port, 99999)], factory=_fake_proc())
+            assert run_tool("portcheck", ["k", str(port), "--pid", "99999", "--confirm"]) == 0
+            out = capsys.readouterr().out
+            assert "99999" in out
+            assert killed == [99999]
+
+    def test_k_not_in_use_errors(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """端口空闲时报错 NOT_FOUND。"""
+        _patch_psutil(monkeypatch, [])
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            free_port = s.getsockname()[1]
+        assert run_tool("portcheck", ["k", str(free_port), "--pid", "99999", "--dry-run"]) == 4
+        out = capsys.readouterr().out
+        assert "未被占用" in out
+
+    def test_k_invalid_port(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """无效端口报错。"""
+        assert run_tool("portcheck", ["k", "0", "--pid", "1", "--dry-run"]) == 3
+        out = capsys.readouterr().out
+        assert "无效" in out
+
+    def test_k_json_output(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """--json 下 dry-run 输出 fcmd-result/1 信封。"""
+        import json
+
+        with self._occupied_port() as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            port = srv.getsockname()[1]
+            _patch_psutil(monkeypatch, [_conn(port, 99999)], factory=_fake_proc())
+            assert run_tool("portcheck", ["k", str(port), "--pid", "99999", "--dry-run", "--json"]) == 0
+            payload = json.loads(capsys.readouterr().out)
+            assert payload["schema"] == "fcmd-result/1"
+            assert payload["data"]["action"] == "dry_run"
+            assert payload["data"]["pid"] == 99999
