@@ -429,6 +429,31 @@ class TestKillPort:
             assert "候选" in out
             assert killed == []
 
+    def test_k_filters_pid_zero_time_wait_candidates(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """候选列表排除 pid=0 的 TIME_WAIT 内核残留记录（D8）。"""
+        port = 5173
+        monkeypatch.setattr(
+            fcmd.tools.net.portcheck,
+            "is_port_in_use",
+            lambda p, h="127.0.0.1": False,
+        )
+        _patch_psutil(
+            monkeypatch,
+            [
+                _conn(port, 0, status="TIME_WAIT"),
+                _conn(port, 31384, ip="0.0.0.0", status="LISTEN"),
+            ],
+            factory=_fake_proc(name="node"),
+        )
+        assert run_tool("portcheck", ["k", str(port), "--dry-run"]) == 0
+        out = capsys.readouterr().out
+        assert "31384" in out
+        assert "System Idle" not in out and "PID=0 " not in out
+
     def test_k_rejects_pid_not_on_port(
         self,
         monkeypatch: pytest.MonkeyPatch,

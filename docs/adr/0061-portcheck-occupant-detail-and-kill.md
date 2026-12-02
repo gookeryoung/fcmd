@@ -76,7 +76,7 @@
 - P1 `get_port_occupant` 增 `exe`/`cmdline` + `check_port` 空详情提示：已完成；`_occupant_row` 对 `Process(pid)` 失败与字段读取分别降级，查不到详情时文本/JSON 均给明确提示（不含 `PID=` 字样，兼容既有静默用例断言）。
 - P2 `infras/system.py` 增 `kill_process_by_pid` + `portcheck k` 子命令：已完成；`k` 先复核 PID 占用再终止，`requires_confirmation=True`，函数自声明 `dry_run` 自行输出预演（框架不代做跳过）；不传 `--pid` 只列候选；JSON 用 `fcmd-result/1` / `fcmd-error/1`。单测覆盖确认闸门、dry-run、PID 复核、JSON、terminate→kill 链与权限异常。
 - P3 README 工具表已更新；门禁待跑 `make flow`。
-- P4（上线后修复）：`k` 占用闸门改用 psutil 有效 PID 判定（D8），修复 Windows 上 `0.0.0.0` 监听导致 bind 探测误报「空闲」、无法终止的问题；新增回归用例 1 条。相关 58 测试绿、ruff 绿。
+- P4（上线后修复）：`k` 占用闸门改用 psutil 有效 PID 判定（D8），修复 Windows 上 `0.0.0.0` 监听导致 bind 探测误报「空闲」、无法终止的问题；候选列表与 PID 复核统一用有效 PID 集合，排除 pid=0 的 TIME_WAIT 内核残留记录（无候选时提示「未查到可终止的占用进程」）。新增回归用例 2 条。相关 38 测试绿、ruff 绿。
 - 状态仍为「提案（待评审）」：实现按评审前草案落地，待人工复核方案后收口。
 
 ## 交接

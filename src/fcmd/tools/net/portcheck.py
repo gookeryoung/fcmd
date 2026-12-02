@@ -293,7 +293,7 @@ def scan_ports_cmd(start: int, end: int, host: str = "127.0.0.1", json_output: b
         "fcmd portcheck k 5173 --pid 12345 --confirm",
     ],
 )
-def kill_port_cmd(
+def kill_port_cmd(  # noqa: PLR0912 - 多分支给出各失败路径的明确错误码/回显
     port: int,
     pid: int | None = None,
     host: str = "127.0.0.1",
@@ -342,6 +342,23 @@ def kill_port_cmd(
         )
         return
     if pid is None:
+        if not live_occupants:
+            note = "未查到可终止的占用进程（可能权限不足 / 监听在其它主机族 / 仅有内核残留记录）"
+            if json_output:
+                emit_result(
+                    "portcheck",
+                    "k",
+                    {
+                        "host": host,
+                        "port": port,
+                        "action": "list_candidates",
+                        "occupants": [],
+                        "detail_note": note,
+                    },
+                )
+            else:
+                print(f"端口 {host}:{port}：{note}")
+            return
         if json_output:
             emit_result(
                 "portcheck",
@@ -350,18 +367,18 @@ def kill_port_cmd(
                     "host": host,
                     "port": port,
                     "action": "list_candidates",
-                    "occupants": occupants,
+                    "occupants": live_occupants,
                     "hint": "请用 --pid 指定要终止的进程 PID",
                 },
             )
         else:
             print(f"端口 {host}:{port} 的占用进程候选（未执行终止，请用 --pid 指定）：")
-            for occ in occupants:
+            for occ in live_occupants:
                 print(
                     f"  PID={occ['pid']}  名称={occ['name']}  exe={occ.get('exe', '?')}  状态={occ.get('state', '?')}"
                 )
         return
-    target = next((occ for occ in occupants if occ["pid"] == str(pid)), None)
+    target = next((occ for occ in live_occupants if occ["pid"] == str(pid)), None)
     if target is None:
         report_error(
             "portcheck",
