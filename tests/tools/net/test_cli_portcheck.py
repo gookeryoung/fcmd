@@ -488,6 +488,25 @@ class TestKillPort:
         out = capsys.readouterr().out
         assert "未被占用" in out
 
+    def test_k_allows_wildcard_listener_bind_probe_mismatch(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Windows 上 0.0.0.0 监听时 bind 探测报空闲，仍应能终止占用进程（D8）。"""
+        port = 5173
+        monkeypatch.setattr(
+            fcmd.tools.net.portcheck,
+            "is_port_in_use",
+            lambda p, h="127.0.0.1": False,
+        )
+        _patch_psutil(monkeypatch, [_conn(port, 31384, ip="0.0.0.0")], factory=_fake_proc(name="node"))
+        killed: list[int] = []
+        monkeypatch.setattr("fcmd.infras.system.kill_process_by_pid", lambda pid: killed.append(pid) or "ok")
+        assert run_tool("portcheck", ["k", str(port), "--pid", "31384", "--confirm"]) == 0
+        assert killed == [31384]
+        assert "终止" in capsys.readouterr().out
+
     def test_k_invalid_port(self, capsys: pytest.CaptureFixture[str]) -> None:
         """无效端口报错。"""
         assert run_tool("portcheck", ["k", "0", "--pid", "1", "--dry-run"]) == 3

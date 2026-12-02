@@ -293,7 +293,7 @@ def scan_ports_cmd(start: int, end: int, host: str = "127.0.0.1", json_output: b
         "fcmd portcheck k 5173 --pid 12345 --confirm",
     ],
 )
-def kill_port_cmd(  # noqa: PLR0912 - 各失败路径需给出明确的错误码/回显
+def kill_port_cmd(
     port: int,
     pid: int | None = None,
     host: str = "127.0.0.1",
@@ -326,24 +326,18 @@ def kill_port_cmd(  # noqa: PLR0912 - 各失败路径需给出明确的错误码
             json_output=json_output,
         )
         return
-    if not is_port_in_use(port, host):
+    occupants = get_port_occupant(port)
+    # psutil 的监听表比 bind 探测可靠：Windows 上服务以 0.0.0.0 监听时，
+    # 对 127.0.0.1:<port> 的 bind 仍会成功，bind 探测会误报"空闲"（0061 D8）。
+    # pid=0 的 TIME_WAIT 记录没有可终止的进程，不算占用。
+    live_occupants = [occ for occ in occupants if occ["pid"] not in {"0", "-1"}]
+    if not is_port_in_use(port, host) and not live_occupants:
         report_error(
             "portcheck",
             "k",
             code="NOT_FOUND",
             message=f"端口 {host}:{port} 未被占用",
             field="port",
-            json_output=json_output,
-        )
-        return
-    occupants = get_port_occupant(port)
-    if not occupants:
-        report_error(
-            "portcheck",
-            "k",
-            code="RUNTIME_ERROR",
-            message=f"端口 {host}:{port} 已占用但未查到进程详情（可能权限不足 / 监听在其它主机族 / 进程已退出）",
-            hint="先用 portcheck c 加 --host 指定监听主机族再试",
             json_output=json_output,
         )
         return

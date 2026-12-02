@@ -29,6 +29,7 @@
 | D5 | `k` 设 `requires_confirmation=True`：未带 `--confirm` / `--dry-run` 时由框架返回 CONFIRM_REQUIRED（退出 2）；`--dry-run` 打印「将终止 PID xxx 名称 yyy（exe）」但不调用 terminate | 不加闸门（终止进程不可逆，违反团队协作准则「高风险变更需确认」）；自行实现确认提示（重复造框架已有的轮子） | `tools/net/portcheck.py`、`core/toolkit/routing.py` |
 | D6 | 按 PID 终止下沉 `infras/system.py` 新函数 `kill_process_by_pid(pid) -> str`：`Process(pid).terminate()` → `wait(timeout=3)` → 超时 `kill()`；`NoSuchProcess` 视为已消失（成功回显），`AccessDenied` 明确报错不伪装成功 | 在 tools 层直接调 psutil（违反分层，进程终止原语应归 infras）；复用 `kill_processes(names)`（按名终止不满足 C4） | `infras/system.py` |
 | D7 | `k` 与 `c` 共用同一套 host 参数与 occupant 查询，复用现有 `_conn` / `_fake_proc` / `_patch_psutil` 测试替身；不新增 GUI / MCP 入口 | 同步加 GUI 按钮或 MCP 工具（扩大面，本次需求只涉及 CLI；MCP 白名单按 0037 另走） | `tests/tools/net/test_cli_portcheck.py` |
+| D8 | `k` 的占用闸门以 `get_port_occupant` 的**有效 PID**（排除 pid=0 的 TIME_WAIT）为准，bind 探测 `is_port_in_use` 为 False 但有真实 LISTEN 进程时仍允许终止 | 只用 bind 探测：Windows 上服务以 `0.0.0.0:<port>` 监听时，对 `127.0.0.1:<port>` 的 bind 仍成功，探测误报「空闲」（实测 5173 被 node.exe 监听却报空闲）；改 `is_port_in_use` 本身（属 C1 禁区，且会影响 llm 等共用方） | `tools/net/portcheck.py` `kill_port_cmd` |
 
 ## 口径（C1..Cn → 落点）
 
@@ -36,7 +37,7 @@
 |---|---|---|
 | C1 | `c` 判定与退出码不变、探测口径不改 | D1；现有 `tests/tools/net/test_cli_portcheck.py` + 新增 `c` 两态用例 |
 | C2 | 文本/JSON 都展示 PID/名称/状态/用户/exe/命令行；查不到给明确提示 | D2 / D3；`_occupant_row` 增字段、`check_port` 增 `detail_note`；替身单测覆盖有/无详情 |
-| C3 | `portcheck k <port> --pid <pid>` 复核 PID 占用、不传 `--pid` 只列候选、确认闸门、dry-run | D4 / D5；新增 `k` 的工具函数与 5 类用例 |
+| C3 | `portcheck k <port> --pid <pid>` 复核 PID 占用、不传 `--pid` 只列候选、确认闸门、dry-run | D4 / D5 / D8；新增 `k` 的工具函数与 6 类用例（含 bind 探测与 psutil 不一致） |
 | C4 | 按 PID 终止：terminate → wait(3) → kill；不存在/拒绝访问/超时各自回显 | D6；`infras/system.py` 新函数 + 4 条路径单测 |
 | C5 | 不破坏 c/s 与注册，帮助/README 同步 | D7；`make check-docs` + README 工具表 + 帮助文本 |
 
@@ -75,6 +76,7 @@
 - P1 `get_port_occupant` 增 `exe`/`cmdline` + `check_port` 空详情提示：已完成；`_occupant_row` 对 `Process(pid)` 失败与字段读取分别降级，查不到详情时文本/JSON 均给明确提示（不含 `PID=` 字样，兼容既有静默用例断言）。
 - P2 `infras/system.py` 增 `kill_process_by_pid` + `portcheck k` 子命令：已完成；`k` 先复核 PID 占用再终止，`requires_confirmation=True`，函数自声明 `dry_run` 自行输出预演（框架不代做跳过）；不传 `--pid` 只列候选；JSON 用 `fcmd-result/1` / `fcmd-error/1`。单测覆盖确认闸门、dry-run、PID 复核、JSON、terminate→kill 链与权限异常。
 - P3 README 工具表已更新；门禁待跑 `make flow`。
+- P4（上线后修复）：`k` 占用闸门改用 psutil 有效 PID 判定（D8），修复 Windows 上 `0.0.0.0` 监听导致 bind 探测误报「空闲」、无法终止的问题；新增回归用例 1 条。相关 58 测试绿、ruff 绿。
 - 状态仍为「提案（待评审）」：实现按评审前草案落地，待人工复核方案后收口。
 
 ## 交接
