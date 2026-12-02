@@ -273,7 +273,7 @@ Windows / macOS / Linux 下 Qt 直接使用系统字体；需要额外字体时�
 | `envw` | - | 环境变量编辑器窗口版（Qt，参考 Rapid Environment Editor：用户/系统/当前进程作用域、搜索、新建/编辑/删除/重命名、PATH 逐条路径编辑、变量引用展开预览、JSON 备份恢复，设置持久化到 `~/.fcmd/ui/envw.json`） |
 | `fonttool` | - | 推荐字体按需安装与管理（list/status/install/remove）：默认 Cascadia Code + Noto Sans SC，下载后校验 SHA256 并保存 OFL 许可证，安装到当前用户字体目录，不内置进发行包 |
 | `sysinfo` | - | 系统信息收集（Python/平台/内存/磁盘/CPU，psutil） |
-| `portcheck` | - | 端口占用检查（`c`）、扫描（`s`）与按 PID 终止占用进程（`k`，需 `--confirm`，支持 `--dry-run` 预演）；socket 探测 + psutil 查询占用进程 PID/名称/用户/exe/命令行，不传 PID 时只列候选，跨平台 |
+| `portcheck` | - | 端口占用检查（`c`）、扫描（`s`）与终止占用进程（`k`，需 `--force` 才执行；不带 `--pid` 则终止该端口全部有效占用进程，带 `--pid` 只终止指定进程，不带 `--force` 只列候选/预演，支持 `--dry-run`）；socket 探测 + psutil 查询占用进程 PID/名称/用户/exe/命令行，跨平台 |
 | `taskkill` | `taskk` | 按名称终止进程（psutil terminate → kill）；与系统命令同名，仅 `taskk` 生成全局脚本 |
 | `which` | `wch` | 查找可执行命令路径；与系统命令同名，仅 `wch` 生成全局脚本 |
 | `clr` | - | 跨平台清屏 |

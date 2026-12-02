@@ -8,8 +8,10 @@
     fcmd portcheck c 8080                 # 检查 8080 端口
     fcmd portcheck c 8080 --host 0.0.0.0  # 检查指定主机
     fcmd portcheck s 8000 8100            # 扫描 8000-8100 范围
-    fcmd portcheck k 8080 --dry-run       # 预演终止占用进程
-    fcmd portcheck k 8080 --pid 12345 --confirm  # 按 PID 终止（需确认）
+    fcmd portcheck k 8080                     # 只列候选，不终止
+    fcmd portcheck k 8080 --force             # 终止该端口全部有效占用进程
+    fcmd portcheck k 8080 --pid 12345 --force  # 只终止指定 PID
+    fcmd portcheck k 8080 --force --dry-run   # 预演将终止的进程
 """
 
 from __future__ import annotations
@@ -280,40 +282,45 @@ def scan_ports_cmd(start: int, end: int, host: str = "127.0.0.1", json_output: b
 @fcmd.tool(
     "portcheck",
     subcommand="k",
-    help="终止占用指定端口的进程（需显式 --confirm 或 --dry-run 预览）",
-    requires_confirmation=True,
+    help="终止占用指定端口的进程（需 --force 才执行；--pid 可只终止指定进程）",
     param_help={
         "port": "目标端口号（1-65535）",
-        "pid": "要终止的进程 PID；省略时只列出候选进程，不终止任何进程",
+        "pid": "要终止的进程 PID；省略时配合 --force 终止该端口全部有效占用进程",
         "host": "目标主机（默认 127.0.0.1）",
         "dry_run": "仅预演，打印将终止的进程但不实际执行",
+        "force": "执行闸门：不带此开关时只列候选/预演，绝不终止进程",
     },
     examples=[
-        "fcmd portcheck k 5173 --dry-run",
-        "fcmd portcheck k 5173 --pid 12345 --confirm",
+        "fcmd portcheck k 5173                     # 只列候选，不终止",
+        "fcmd portcheck k 5173 --force             # 终止该端口全部有效占用进程",
+        "fcmd portcheck k 5173 --pid 12345 --force  # 只终止指定 PID",
+        "fcmd portcheck k 5173 --force --dry-run   # 预演将终止的进程",
     ],
 )
-def kill_port_cmd(  # noqa: PLR0912 - 多分支给出各失败路径的明确错误码/回显
+def kill_port_cmd(  # noqa: PLR0911, PLR0912, PLR0913, PLR0917 - CLI 入口参数多、失败路径多
     port: int,
     pid: int | None = None,
     host: str = "127.0.0.1",
     json_output: bool = False,
     dry_run: bool = False,
+    force: bool = False,
 ) -> None:
-    """按端口 + PID 终止占用进程（先复核 PID 是否仍占用该端口）。
+    """按端口终止占用进程；``--force`` 为执行闸门，``--pid`` 可收窄到指定进程。
 
     Parameters
     ----------
     port:
         目标端口号（1-65535）
     pid:
-        要终止的进程 PID；省略时只列候选，不终止
+        要终止的进程 PID；省略时配合 ``force`` 终止该端口全部有效占用进程
     host:
         目标主机（默认 ``127.0.0.1``）
     json_output:
         以 ``fcmd-result/1`` 信封输出结果
     dry_run:
         仅打印将终止的进程，不实际调用 terminate
+    force:
+        执行闸门；为 False 时只列候选/预演，绝不终止任何进程
     """
     if not 1 <= port <= 65535:
         report_error(
@@ -341,7 +348,46 @@ def kill_port_cmd(  # noqa: PLR0912 - 多分支给出各失败路径的明确错
             json_output=json_output,
         )
         return
-    if pid is None:
+
+    def _label(occ: dict[str, str]) -> str:
+        return f"PID={occ['pid']} 名称={occ['name']}（{occ.get('exe', '?')}）"
+
+    if pid is not None:
+        target = next((occ for occ in live_occupants if occ["pid"] == str(pid)), None)
+        if target is None:
+            report_error(
+                "portcheck",
+                "k",
+                code="INVALID_ARGUMENT",
+                message=f"PID {pid} 未占用端口 {host}:{port}",
+                field="pid",
+                expected="占用进程列表中的 PID（可先不带 --pid 查看候选）",
+                json_output=json_output,
+            )
+            return
+        targets = [target]
+    else:
+        targets = live_occupants
+
+    labels = [_label(occ) for occ in targets]
+    if not force:
+        if dry_run:
+            if json_output:
+                emit_result(
+                    "portcheck",
+                    "k",
+                    {
+                        "host": host,
+                        "port": port,
+                        "action": "dry_run",
+                        "would_terminate": labels,
+                        "force_required": True,
+                        "pid": pid,
+                    },
+                )
+            else:
+                print(f"[dry-run] 若加 --force 将终止：{'、'.join(labels)}（未实际执行）")
+            return
         if not live_occupants:
             note = "未查到可终止的占用进程（可能权限不足 / 监听在其它主机族 / 仅有内核残留记录）"
             if json_output:
@@ -368,29 +414,20 @@ def kill_port_cmd(  # noqa: PLR0912 - 多分支给出各失败路径的明确错
                     "port": port,
                     "action": "list_candidates",
                     "occupants": live_occupants,
-                    "hint": "请用 --pid 指定要终止的进程 PID",
+                    "hint": "请用 --force 终止；加 --pid 可只终止指定进程",
                 },
             )
         else:
-            print(f"端口 {host}:{port} 的占用进程候选（未执行终止，请用 --pid 指定）：")
+            print(
+                f"端口 {host}:{port} 的占用进程候选（未加 --force，未执行终止；"
+                "用 --force 终止全部，--pid 可只终止指定进程）："
+            )
             for occ in live_occupants:
                 print(
                     f"  PID={occ['pid']}  名称={occ['name']}  exe={occ.get('exe', '?')}  状态={occ.get('state', '?')}"
                 )
         return
-    target = next((occ for occ in live_occupants if occ["pid"] == str(pid)), None)
-    if target is None:
-        report_error(
-            "portcheck",
-            "k",
-            code="INVALID_ARGUMENT",
-            message=f"PID {pid} 未占用端口 {host}:{port}",
-            field="pid",
-            expected="占用进程列表中的 PID（可先不带 --pid 查看候选）",
-            json_output=json_output,
-        )
-        return
-    label = f"PID={pid} 名称={target['name']}（{target.get('exe', '?')}）"
+
     if dry_run:
         if json_output:
             emit_result(
@@ -399,18 +436,23 @@ def kill_port_cmd(  # noqa: PLR0912 - 多分支给出各失败路径的明确错
                 {
                     "host": host,
                     "port": port,
-                    "pid": pid,
                     "action": "dry_run",
-                    "would_terminate": label,
-                    "occupant": target,
+                    "would_terminate": labels,
+                    "pid": pid,
+                    "occupants": targets,
                 },
             )
         else:
-            print(f"[dry-run] 将终止 {label}，未实际执行（去掉 --dry-run 并加 --confirm 才会终止）")
+            print(f"[dry-run] 将终止 {'、'.join(labels)}，未实际执行（去掉 --dry-run 即真正终止）")
         return
+
     from fcmd.infras.system import kill_process_by_pid
 
-    result = kill_process_by_pid(pid)
+    results: list[dict[str, str]] = []
+    for occ in targets:
+        pid_value = int(occ["pid"])
+        result = kill_process_by_pid(pid_value)
+        results.append({"pid": str(pid_value), "occupant": occ, "result": result})
     if json_output:
         emit_result(
             "portcheck",
@@ -418,15 +460,14 @@ def kill_port_cmd(  # noqa: PLR0912 - 多分支给出各失败路径的明确错
             {
                 "host": host,
                 "port": port,
-                "pid": pid,
                 "action": "terminate",
-                "result": result,
-                "occupant": target,
+                "results": results,
             },
         )
     else:
-        print(f"终止端口 {host}:{port} 占用进程 {label}")
-        print(f"  {result}")
+        for item in results:
+            print(f"终止端口 {host}:{port} 占用进程 {_label(item['occupant'])}")
+            print(f"  {item['result']}")
 
 
 @fcmd.main("portcheck")
