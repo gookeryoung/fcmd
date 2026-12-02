@@ -144,6 +144,7 @@ def test_env_status_and_opener_paths_cache_roundtrip() -> None:
         uv="0.5.14",
         node="22.11.0",
         nvm="yes",
+        pnpm="9.15.0",
         bun="1.2.0",
         rust="1.80.0",
         pip_index="https://pypi.tuna.tsinghua.edu.cn/simple",

@@ -17,6 +17,7 @@ linuxmirrors，pip / uv / npm / bun / cargo 走国内镜像），但这里通过
   （不走 astral.sh / GitHub），uv 的 Python 下载走 npmmirror 的 python-build-standalone；
 - Node.js：nvm 源码走 gitee 镜像、node 二进制走 npmmirror 的 node 镜像，不再用
   apt 里那个版本很老的 ``nodejs``；
+- pnpm：走 ``npm i -g pnpm``（从 npmmirror 分发），缺 Node.js 时先用 nvm 装好；
 - Bun：走 ``npm i -g bun``（二进制随 ``@oven/bun-linux-x64`` 从 npmmirror 分发），
   不走 bun.sh 的 GitHub Releases；
 - Rust：rustup 与 cargo 都走 rsproxy.cn；
@@ -261,6 +262,29 @@ def _node_script() -> str:
             f"npm config set registry {_NPM_REGISTRY} >/dev/null",
             *_rc_lines(),
             'echo "Node.js $(node --version)（nvm）已就绪"',
+        )
+    )
+
+
+def _pnpm_script() -> str:
+    """pnpm：走 npm 包（从 npmmirror 分发），缺 Node.js 时先用 nvm 装好。
+
+    与 Bun 同一套引导：先确保 nvm + Node.js LTS 就绪，再 ``npm i -g pnpm``；
+    已装则不重装，并把 pnpm / pnpx 软链到 ``~/.local/bin`` 供 ``bash -lc`` 使用。
+    """
+    return "\n".join(
+        (
+            "set -e",
+            *_nvm_lines(),
+            'if [ ! -x "$node_bin/pnpm" ]; then',
+            '    echo "安装 pnpm（npm 包 + npmmirror）…"',
+            f"    npm install -g pnpm --registry {_NPM_REGISTRY} --no-fund --no-audit",
+            "fi",
+            f"npm config set registry {_NPM_REGISTRY} >/dev/null",
+            'if [ -x "$node_bin/pnpm" ]; then ln -sf "$node_bin/pnpm" "$HOME/.local/bin/pnpm"; fi',
+            'if [ -x "$node_bin/pnpx" ]; then ln -sf "$node_bin/pnpx" "$HOME/.local/bin/pnpx"; fi',
+            *_rc_lines(),
+            'echo "pnpm $(pnpm --version 2>/dev/null) 已就绪"',
         )
     )
 
@@ -590,6 +614,16 @@ TASKS: tuple[InitTask, ...] = (
         ),
     ),
     InitTask(
+        "pnpm",
+        "安装 pnpm",
+        "通过 npm 包安装 pnpm（从 npmmirror 分发，不走 GitHub Releases），npm registry 指向 "
+        "npmmirror；缺 Node.js 时先用 nvm 装好，已装则不重装。",
+        (
+            InitStep("安装 Node.js 依赖", _apt_script("curl", "git", "ca-certificates"), root=True),
+            InitStep("安装 pnpm", _pnpm_script()),
+        ),
+    ),
+    InitTask(
         "bun",
         "安装 Bun",
         "通过 npm 包安装 Bun（二进制随 @oven/bun-linux-x64 从 npmmirror 分发，不走 GitHub "
@@ -641,6 +675,7 @@ _TASK_SHORT: dict[str, str] = {
     "uv": "uv",
     "auto_uv_env": "auto-uv-env",
     "node": "Node.js",
+    "pnpm": "pnpm",
     "bun": "Bun",
     "rust": "Rust",
     "docker": "Docker",

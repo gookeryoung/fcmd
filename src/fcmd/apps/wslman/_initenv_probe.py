@@ -66,6 +66,7 @@ class EnvStatus:
     node_win: str = ""
     """Windows 侧（``/mnt``）的 Node.js 版本；仅用于提示「不算实例内已装」。"""
     nvm: str = ""
+    pnpm: str = ""
     bun: str = ""
     rust: str = ""
     docker: str = ""
@@ -133,6 +134,9 @@ def probe_script() -> str:
             # 「只是 /mnt 里有，装 pi 会落到 Windows」，而不是静默显示未安装。
             f'printf "WSLMAN_NODE_WIN=%s\\n" "$([ -z "$node_bin" ] && PATH="${{{WINDOWS_PATH_VAR}}}" node --version 2>/dev/null | sed \'s/^v//\')"',
             'printf "WSLMAN_NVM=%s\\n" "$([ -s "$HOME/.nvm/nvm.sh" ] && echo yes)"',
+            'pnpm_bin="$(command -v pnpm 2>/dev/null)"',
+            '[ -z "$pnpm_bin" ] && [ -x "$HOME/.local/bin/pnpm" ] && pnpm_bin="$HOME/.local/bin/pnpm"',
+            'printf "WSLMAN_PNPM=%s\\n" "$([ -n "$pnpm_bin" ] && "$pnpm_bin" --version 2>/dev/null)"',
             'bun_bin="$(command -v bun 2>/dev/null)"',
             '[ -z "$bun_bin" ] && [ -x "$HOME/.local/bin/bun" ] && bun_bin="$HOME/.local/bin/bun"',
             'printf "WSLMAN_BUN=%s\\n" "$([ -n "$bun_bin" ] && "$bun_bin" --version 2>/dev/null)"',
@@ -191,6 +195,7 @@ def parse_status(text: str) -> EnvStatus:
         node=values.get("NODE", ""),
         node_win=values.get("NODE_WIN", ""),
         nvm=values.get("NVM", ""),
+        pnpm=values.get("PNPM", ""),
         bun=values.get("BUN", ""),
         rust=values.get("RUST", ""),
         docker=values.get("DOCKER", ""),
@@ -219,6 +224,7 @@ _STATUS_FIELDS: tuple[str, ...] = (
     "node",
     "node_win",
     "nvm",
+    "pnpm",
     "bun",
     "rust",
     "docker",
@@ -251,7 +257,7 @@ def status_from_mapping(raw: object) -> EnvStatus | None:
     return EnvStatus(**{name: value.strip() if isinstance(value, str) else "" for name, value in values.items()})
 
 
-def present(key: str, status: EnvStatus, package_mirror: str = PACKAGE_MIRROR_AUTO) -> bool:  # noqa: PLR0911 - 每个初始化项目独立判定，扁平分支最直观
+def present(key: str, status: EnvStatus, package_mirror: str = PACKAGE_MIRROR_AUTO) -> bool:  # noqa: PLR0911, PLR0912 - 每个初始化项目独立判定，扁平分支最直观
     """判断某个初始化项目是否已就绪。
 
     每个项目只看自己那个工具：Python 已经有 python3 就算就绪（Kali / Ubuntu 这类
@@ -277,6 +283,8 @@ def present(key: str, status: EnvStatus, package_mirror: str = PACKAGE_MIRROR_AU
         return bool(status.auto_uv_env)
     if key == "node":
         return bool(status.node) and status.nvm == "yes"
+    if key == "pnpm":
+        return bool(status.pnpm)
     if key == "bun":
         return bool(status.bun)
     if key == "rust":
@@ -347,6 +355,7 @@ def status_rows(status: EnvStatus) -> tuple[tuple[str, str, bool], ...]:
         ("uv", status.uv or "未安装", bool(status.uv)),
         ("auto-uv-env", status.auto_uv_env or "未安装", bool(status.auto_uv_env)),
         ("Node.js（nvm）", node_value, node_ready),
+        ("pnpm", status.pnpm or "未安装", bool(status.pnpm)),
         ("Bun", status.bun or "未安装", bool(status.bun)),
         ("Rust", status.rust or "未安装", bool(status.rust)),
         ("Docker", _docker_value(status), bool(status.docker) and status.docker_daemon == "yes"),
@@ -370,7 +379,12 @@ def summary_text(status: EnvStatus) -> str:
     python = f"{status.python} / uv {status.uv}" if status.python and status.uv else (status.python or "✗")
     if status.auto_uv_env:
         python = f"{python} / auto-uv-env {status.auto_uv_env}"
-    node = f"{status.node} / bun {status.bun}" if status.node and status.bun else (status.node or "✗")
+    node_tools = [status.node] if status.node else []
+    if status.pnpm:
+        node_tools.append(f"pnpm {status.pnpm}")
+    if status.bun:
+        node_tools.append(f"bun {status.bun}")
+    node = " / ".join(node_tools) or "✗"
     parts = [
         f"镜像源 {'✓' if status.mirror else '✗'}",
         f"SSH {'✓' if status.ssh_ready else '✗'}",

@@ -2406,6 +2406,7 @@ def test_init_env_section_defaults_status_copy_and_execute(home: Path, monkeypat
                 auto_uv_env="1.1.5",
                 node="20.11.0",
                 nvm="yes",
+                pnpm="9.15.0",
                 bun="1.2.0",
                 rust="1.80.0",
                 docker="27.3.1",
@@ -2463,7 +2464,7 @@ def test_init_env_section_defaults_status_copy_and_execute(home: Path, monkeypat
         assert section.status_tags["python"].isHidden() is False
         assert section.status_tags["python"].text() == "已初始化"
         assert section.status_tags["python"].tone() == "success"
-        for key in ("mirror", "ssh", "uv", "auto_uv_env", "node", "bun", "rust", "docker", "docker_mirror"):
+        for key in ("mirror", "ssh", "uv", "auto_uv_env", "node", "pnpm", "bun", "rust", "docker", "docker_mirror"):
             assert section.checks[key].isEnabled() is True
             assert section.checks[key].isChecked() is True
             assert section.status_tags[key].isHidden() is False
@@ -2473,7 +2474,7 @@ def test_init_env_section_defaults_status_copy_and_execute(home: Path, monkeypat
         assert section.checks["python"].isChecked() is True
         assert not any(
             section.checks[key].isChecked()
-            for key in ("mirror", "ssh", "uv", "auto_uv_env", "node", "bun", "rust", "docker", "docker_mirror")
+            for key in ("mirror", "ssh", "uv", "auto_uv_env", "node", "pnpm", "bun", "rust", "docker", "docker_mirror")
         )
 
         section._apply_status(_initenv.EnvStatus())
@@ -2875,6 +2876,7 @@ def test_init_env_package_mirror_mismatch_reruns_config_only(home: Path, monkeyp
                 auto_uv_env="1.1.5",
                 node="20.11.0",
                 nvm="yes",
+                pnpm="9.15.0",
                 bun="1.2.0",
                 rust="1.80.0",
                 docker="27.3.1",
@@ -2929,6 +2931,7 @@ def test_init_env_package_mirror_change_reruns_system_source(home: Path, monkeyp
                 auto_uv_env="1.1.5",
                 node="20.11.0",
                 nvm="yes",
+                pnpm="9.15.0",
                 bun="1.2.0",
                 rust="1.80.0",
                 docker="27.3.1",
