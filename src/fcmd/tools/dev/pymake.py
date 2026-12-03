@@ -18,6 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import fcmd as fx
+from fcmd.shared.proc import decode_output
 
 # 工具别名：fcmd pm <args> 等价于 fcmd pymake <args>
 __tool_aliases__: list[str] = ["pm"]
@@ -36,7 +37,7 @@ def _push_all_remotes() -> None:
     """
     import subprocess as sp
 
-    remotes = sp.check_output(["git", "remote"], text=True).split()
+    remotes = decode_output(sp.check_output(["git", "remote"])).split()
     if not remotes:
         raise RuntimeError("未检测到 git remote，无法推送")
     for remote in remotes:

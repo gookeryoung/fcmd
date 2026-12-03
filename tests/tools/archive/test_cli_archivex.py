@@ -15,10 +15,10 @@ import bz2
 import gzip
 import io
 import lzma
+import subprocess
 import tarfile
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Literal
 
 import pytest
@@ -212,11 +212,11 @@ class TestExtractArchive:
         monkeypatch.setattr("fcmd.tools.archive.archivex.shutil.which", lambda cmd: "/usr/bin/" + cmd)
         calls: list[list[str]] = []
 
-        def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
             calls.append(cmd)
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
 
-        monkeypatch.setattr("fcmd.tools.archive.archivex.subprocess.run", fake_run)
+        monkeypatch.setattr("fcmd.tools.archive.archivex.run_decoded", fake_run)
         extract_archive(archive, out)
         assert calls and calls[0][0] == "7z"
         assert "x" in calls[0]
@@ -230,11 +230,11 @@ class TestExtractArchive:
         monkeypatch.setattr("fcmd.tools.archive.archivex.shutil.which", lambda cmd: "/usr/bin/" + cmd)
         calls: list[list[str]] = []
 
-        def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
             calls.append(cmd)
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
 
-        monkeypatch.setattr("fcmd.tools.archive.archivex.subprocess.run", fake_run)
+        monkeypatch.setattr("fcmd.tools.archive.archivex.run_decoded", fake_run)
         extract_archive(archive, out)
         assert calls and calls[0][0] == "unrar"
 
@@ -252,10 +252,10 @@ class TestExtractArchive:
         archive.write_bytes(b"fake")
         monkeypatch.setattr("fcmd.tools.archive.archivex.shutil.which", lambda cmd: "/usr/bin/" + cmd)
 
-        def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
-            return SimpleNamespace(returncode=1, stdout="", stderr="corrupt archive")
+        def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, 1, "", "corrupt archive")
 
-        monkeypatch.setattr("fcmd.tools.archive.archivex.subprocess.run", fake_run)
+        monkeypatch.setattr("fcmd.tools.archive.archivex.run_decoded", fake_run)
         with pytest.raises(RuntimeError, match="解压失败"):
             extract_archive(archive, tmp_path / "out")
 
@@ -294,10 +294,10 @@ class TestListArchive:
         archive.write_bytes(b"fake")
         monkeypatch.setattr("fcmd.tools.archive.archivex.shutil.which", lambda cmd: "/usr/bin/" + cmd)
 
-        def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
-            return SimpleNamespace(returncode=0, stdout="line1\nline2\n\n", stderr="")
+        def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, 0, "line1\nline2\n\n", "")
 
-        monkeypatch.setattr("fcmd.tools.archive.archivex.subprocess.run", fake_run)
+        monkeypatch.setattr("fcmd.tools.archive.archivex.run_decoded", fake_run)
         names = list_archive(archive)
         assert names == ["line1", "line2"]
 
@@ -322,10 +322,10 @@ class TestListArchive:
         archive.write_bytes(b"fake")
         monkeypatch.setattr("fcmd.tools.archive.archivex.shutil.which", lambda cmd: "/usr/bin/" + cmd)
 
-        def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
-            return SimpleNamespace(returncode=1, stdout="", stderr="corrupt archive")
+        def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, 1, "", "corrupt archive")
 
-        monkeypatch.setattr("fcmd.tools.archive.archivex.subprocess.run", fake_run)
+        monkeypatch.setattr("fcmd.tools.archive.archivex.run_decoded", fake_run)
         with pytest.raises(RuntimeError, match="列出失败"):
             list_archive(archive)
 
@@ -336,11 +336,11 @@ class TestListArchive:
         monkeypatch.setattr("fcmd.tools.archive.archivex.shutil.which", lambda cmd: "/usr/bin/" + cmd)
         calls: list[list[str]] = []
 
-        def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
             calls.append(cmd)
-            return SimpleNamespace(returncode=0, stdout="file1.txt\nfile2.txt\n", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, "file1.txt\nfile2.txt\n", "")
 
-        monkeypatch.setattr("fcmd.tools.archive.archivex.subprocess.run", fake_run)
+        monkeypatch.setattr("fcmd.tools.archive.archivex.run_decoded", fake_run)
         names = list_archive(archive)
         assert calls and calls[0][0] == "unrar"
         assert "l" in calls[0]
@@ -678,10 +678,10 @@ class TestCLISubcommands:
         archive.write_bytes(b"fake")
         monkeypatch.setattr("fcmd.tools.archive.archivex.shutil.which", lambda cmd: "/usr/bin/" + cmd)
 
-        def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
-            return SimpleNamespace(returncode=1, stdout="", stderr="corrupt")
+        def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, 1, "", "corrupt")
 
-        monkeypatch.setattr("fcmd.tools.archive.archivex.subprocess.run", fake_run)
+        monkeypatch.setattr("fcmd.tools.archive.archivex.run_decoded", fake_run)
         code = run_tool("archivex", ["extract", str(archive)])
         assert code == 0
         captured = capsys.readouterr()

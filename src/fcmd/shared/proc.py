@@ -9,7 +9,8 @@ NoneType 没有 strip」三条混在一起。
 
 本模块改为「捕获字节，再统一解码」：
 
-- 先按 UTF-8 解（``git`` 等工具的默认输出）；
+- 先看 BOM：UTF-16 / UTF-32 输出（PowerShell、``wsl.exe`` 等）按 BOM 解码；
+- 再按 UTF-8 解（``git`` 等工具的默认输出）；
 - 失败再按 GB18030 解（简体中文 Windows 原生工具）；
 - 都不匹配时按 ``errors="replace"`` 收敛，宁可显示 ``�`` 也不丢整段输出。
 
@@ -19,6 +20,7 @@ NoneType 没有 strip」三条混在一起。
 
 from __future__ import annotations
 
+import codecs
 import subprocess
 from collections.abc import Sequence
 from typing import Any
@@ -28,8 +30,17 @@ __all__ = ["decode_output", "run_decoded"]
 _OUTPUT_ENCODINGS: tuple[str, ...] = ("utf-8", "gb18030")
 """候选解码顺序：管道输出多为 UTF-8，其次才是简体中文 Windows 本地编码的父集。"""
 
+_BOMS: tuple[tuple[bytes, str], ...] = (
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF8, "utf-8-sig"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+)
+"""带 BOM 的输出按 BOM 解码；UTF-32 LE 必须排在 UTF-16 LE 之前（``FF FE 00 00``）。"""
 
-def decode_output(data: bytes | str | None) -> str:
+
+def decode_output(data: bytes | bytearray | str | None) -> str:
     """把子进程输出解码为文本；``None``（未捕获）归一为空串。
 
     已经是文本时原样返回，方便测试替身（mock）继续返回 ``str``。
@@ -38,10 +49,13 @@ def decode_output(data: bytes | str | None) -> str:
         return ""
     if isinstance(data, str):
         return data
+    for bom, encoding in _BOMS:
+        if data.startswith(bom):
+            return data.decode(encoding, errors="replace")
     for encoding in _OUTPUT_ENCODINGS:
         try:
             return data.decode(encoding)
-        except UnicodeDecodeError:
+        except (UnicodeDecodeError, LookupError):
             continue
     return data.decode("utf-8", errors="replace")
 
@@ -62,7 +76,7 @@ def run_decoded(
     if not capture:
         return result
     return subprocess.CompletedProcess(
-        args=result.args,
+        args=getattr(result, "args", cmd),
         returncode=result.returncode,
         stdout=decode_output(result.stdout),
         stderr=decode_output(result.stderr),

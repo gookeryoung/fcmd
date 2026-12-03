@@ -19,7 +19,6 @@ import bz2
 import gzip
 import lzma
 import shutil
-import subprocess
 import tarfile
 import zipfile
 from pathlib import Path
@@ -28,6 +27,7 @@ from typing import Any, Literal
 import fcmd
 from fcmd.core.result import emit_result, report_error
 from fcmd.infras.filefilter import DEFAULT_IGNORE_EXTS, DEFAULT_IGNORE_SPEC, IgnoreSpec, should_skip_parts
+from fcmd.shared.proc import run_decoded
 
 __all__ = [
     "create_archive",
@@ -166,7 +166,7 @@ def _extract_with_external(filepath: Path, output: Path, tool: str) -> None:
         cmd: list[str] = [tool, "x", str(filepath), f"-o{output}", "-y"]
     else:  # unrar
         cmd = [tool, "x", str(filepath), str(output).rstrip("/\\") + "/", "-y"]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    result = run_decoded(cmd)
     if result.returncode != 0:
         raise RuntimeError(f"{tool} 解压失败: {result.stderr.strip()}")
 
@@ -243,7 +243,7 @@ def _list_with_external(filepath: Path, tool: str) -> list[str]:
     if not shutil.which(tool):
         raise FileNotFoundError(f"未找到解压命令: {tool}（请安装 7-Zip 或 WinRAR）")
     cmd = [tool, "l", str(filepath)]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    result = run_decoded(cmd)
     if result.returncode != 0:
         raise RuntimeError(f"{tool} 列出失败: {result.stderr.strip()}")
     return [line for line in result.stdout.splitlines() if line.strip()]

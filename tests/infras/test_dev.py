@@ -30,7 +30,7 @@ def _clear_probe_caches() -> Any:
         func.cache_clear()
 
 
-def _completed(returncode: int = 0, stdout: str = "", stderr: str = "") -> SimpleNamespace:
+def _completed(returncode: int = 0, stdout: str | bytes = "", stderr: str = "") -> SimpleNamespace:
     return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
 
 
@@ -58,6 +58,11 @@ class TestPipInstalledPackages:
         monkeypatch.setattr(dev.subprocess, "run", lambda *_args, **_kwargs: _completed(2, stderr=" boom "))
         with pytest.raises(RuntimeError, match="pip list 失败（退出码 2）: boom"):
             dev.pip_installed_packages()
+
+    def test_parses_utf8_bytes_output(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """``pip list`` 输出 UTF-8 字节时仍能解析（不再依赖本地编码）。"""
+        monkeypatch.setattr(dev.subprocess, "run", lambda *_a, **_k: _completed(stdout=b"flask==3.0.1\n"))
+        assert dev.pip_installed_packages() == ["flask"]
 
     def test_expand_reuses_single_pip_probe(self, monkeypatch: pytest.MonkeyPatch) -> None:
         calls: list[bool] = []

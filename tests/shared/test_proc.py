@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -75,3 +76,87 @@ def test_run_decoded_check_true_raises() -> None:
     """``check=True`` 原样透传给 ``subprocess.run``。"""
     with pytest.raises(subprocess.CalledProcessError):
         run_decoded([sys.executable, "-c", "import sys; sys.exit(1)"], check=True)
+
+
+# ============================================================================ #
+# 边界：空 / bytearray / 四字节 GB18030 / 未知编码 / 混合字节
+# ============================================================================ #
+def test_decode_output_empty_bytes() -> None:
+    """空输出解码为空串（不是 ``None``）。"""
+    assert decode_output(b"") == ""
+
+
+def test_decode_output_bytearray() -> None:
+    """bytearray 也走同一解码路径。"""
+    assert decode_output(bytearray("中".encode("gb18030"))) == "中"
+
+
+def test_decode_output_gb18030_four_byte_char() -> None:
+    """GB18030 四字节字符（``\x95\x32\x82\x36``）不是合法 UTF-8，仍能回退解码。"""
+    data = "\U00020000".encode("gb18030")
+    with pytest.raises(UnicodeDecodeError):
+        data.decode("utf-8")
+    assert decode_output(data) == "\U00020000"
+
+
+def test_decode_output_unknown_codec_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """候选编码不存在（``LookupError``）时继续往后回退，不向外抛。"""
+    monkeypatch.setattr("fcmd.shared.proc._OUTPUT_ENCODINGS", ("no-such-codec",))
+    assert decode_output(b"hi") == "hi"
+
+
+def test_decode_output_mixed_bytes_never_raises() -> None:
+    """UTF-8 与非法字节混排时用替换符收敛，不抛异常。"""
+    assert decode_output(b"ok \xff\xfe tail").startswith("ok ")
+
+
+# ============================================================================ #
+# 边界：run_decoded 的 check / 找不到命令 / cwd+env 透传
+# ============================================================================ #
+def test_run_decoded_check_without_capture_raises() -> None:
+    """``capture=False`` + ``check=True`` 失败时仍抛 ``CalledProcessError``。"""
+    with pytest.raises(subprocess.CalledProcessError):
+        run_decoded([sys.executable, "-c", "import sys; sys.exit(2)"], capture=False, check=True)
+
+
+def test_run_decoded_file_not_found() -> None:
+    """命令不存在时原样抛 ``FileNotFoundError``（由调用方包装）。"""
+    with pytest.raises(FileNotFoundError):
+        run_decoded(["this_command_does_not_exist_xyz"])
+
+
+def test_run_decoded_passes_cwd_and_env(tmp_path: Path) -> None:
+    """``cwd`` / ``env`` 原样透传，输出仍能解码。"""
+    code = "import os; print(os.getcwd()); print(os.environ['FCMD_PROC_TEST'])"
+    result = run_decoded([sys.executable, "-c", code], cwd=tmp_path, env={"FCMD_PROC_TEST": "hello", "PATH": ""})
+    assert "hello" in result.stdout
+
+
+# ============================================================================ #
+# 边界：BOM（UTF-8 / UTF-16 / UTF-32）
+# ============================================================================ #
+def test_decode_output_utf8_bom_stripped() -> None:
+    """UTF-8 BOM 被剥离，不把 U+FEFF 混进正文（PowerShell 7 常见）。"""
+    assert decode_output(b"\xef\xbb\xbfhi") == "hi"
+
+
+def test_decode_output_utf16_bom() -> None:
+    """UTF-16（含 BOM）按 BOM 解码，不落到 GB18030 乱码。"""
+    assert decode_output("中文".encode("utf-16")) == "中文"
+
+
+def test_decode_output_utf16_be_bom() -> None:
+    """UTF-16 BE（含 BOM）按 BOM 解码。"""
+    assert decode_output(b"\xfe\xff" + "hi".encode("utf-16-be")) == "hi"
+
+
+def test_decode_output_utf32_bom_precedes_utf16() -> None:
+    """UTF-32 LE（``FF FE 00 00``）必须先于 UTF-16 LE（``FF FE``）判定。"""
+    assert decode_output("中".encode("utf-32")) == "中"
+
+
+def test_run_decoded_utf16_output() -> None:
+    """子进程直接写 UTF-16 字节时仍得到原文（``wsl.exe`` / PowerShell 风格）。"""
+    code = "import sys; sys.stdout.buffer.write('\u4e2d\u6587'.encode('utf-16'))"
+    result = run_decoded([sys.executable, "-c", code])
+    assert result.stdout == "\u4e2d\u6587"

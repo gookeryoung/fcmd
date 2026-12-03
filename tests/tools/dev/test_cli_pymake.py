@@ -388,6 +388,16 @@ class TestPushAllRemotes:
         with pytest.raises(RuntimeError, match="未检测到 git remote"):
             fcmd.tools.dev.pymake._push_all_remotes()
 
+    def test_remote_output_as_bytes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """``git remote`` 返回 UTF-8 字节时仍能解析（不再依赖本地编码）。"""
+        calls: list[list[str]] = []
+        monkeypatch.setattr("subprocess.check_output", lambda *args, **kwargs: b"origin\n")
+        monkeypatch.setattr("subprocess.run", lambda cmd, check=False: calls.append(cmd))
+
+        fcmd.tools.dev.pymake._push_all_remotes()
+
+        assert calls[0] == ["git", "push", "origin"]
+
     def test_pushes_each_remote(self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
         calls: list[list[str]] = []
         monkeypatch.setattr("subprocess.check_output", lambda *args, **kwargs: "origin codeup\n")

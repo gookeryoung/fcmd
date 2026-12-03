@@ -6,7 +6,7 @@
 ## [未发布]
 
 ### 修复
-- 修复中文 Windows（`cp936` 本地编码）下 `gittool c` / `gitt a` 等命令在含中文 / emoji 文件名的仓库里报编码错误：子进程输出原按本地编码解码，`git` 的 UTF-8 输出被判非法后读取线程抛 `UnicodeDecodeError`、`stdout` 变成 `None`，随后 `.strip()` 报 `NoneType` 属性错误（控制台同时出现 threading 线程栈）。新增 `fcmd.shared.proc`（`decode_output` / `run_decoded`，UTF-8 → GB18030 → 替换符）接管 cmd 任务执行、`infras.command` 与 `gittool` 的子进程解码，输出不再丢失、也不再崩溃。
+- 修复中文 Windows（`cp936` 本地编码）下 `gittool c` / `gitt a` 等命令在含中文 / emoji 文件名的仓库里报编码错误：子进程输出原按本地编码解码，`git` 的 UTF-8 输出被判非法后读取线程抛 `UnicodeDecodeError`、`stdout` 变成 `None`，随后 `.strip()` 报 `NoneType` 属性错误（控制台同时出现 threading 线程栈）。新增 `fcmd.shared.proc`（`decode_output` / `run_decoded`，BOM → UTF-8 → GB18030 → 替换符）接管 cmd 任务执行、`infras.command`、`infras.dev` 的 pip / `where` 探测、`gittool`、`archivex` 外部解压命令与 `pymake push` 的 `git remote` 解码，输出不再丢失、也不再崩溃；带 BOM 的 UTF-16 / UTF-32 输出（PowerShell / `wsl.exe`）同样按 BOM 正确解码。
 
 ### 变更
 - 清理死代码与脆弱测试：删除无引用的私有/兼容符号（`_SORT_KEYS` / `_ALL_SERIES` / `_MODEL_COLUMNS`、`_FINDER`、`_CONTROL_PAD_X_*`、`_save_ssh_status` / `_ssh_status_cache`、`_cancel_task` / `_install_directory` / `_show_count`、cmder 未接线的动作方法等）和 2 个未使用的测试 helper；把 Makefile 内联的 gitkeep / adr 校验抽成 `scripts/`（preflight 改为直接调 `sys.executable`，不再嵌套 `uv run` 争用缓存锁）；修掉 2 个环境耦合测试（WSL 路径硬编码 `/mnt/c`、Windows 无符号链接权限时未 skip）与 6 处失效文档链接。

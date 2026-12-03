@@ -13,6 +13,8 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+from fcmd.shared.proc import run_decoded
+
 __all__ = [
     "PROTECTED_PACKAGES",
     "expand_packages",
@@ -30,7 +32,7 @@ PROTECTED_PACKAGES: frozenset[str] = frozenset({"fcmd"})
 
 def pip_installed_packages() -> list[str]:
     """获取当前环境已安装包名列表（``pip list --format=freeze`` 输出解析）。"""
-    result = subprocess.run(["pip", "list", "--format=freeze"], check=False, capture_output=True, text=True)
+    result = run_decoded(["pip", "list", "--format=freeze"], check=False)
     if result.returncode != 0:
         raise RuntimeError(f"pip list 失败（退出码 {result.returncode}）: {result.stderr.strip()}")
     return [line.split("==")[0].strip() for line in result.stdout.splitlines() if "==" in line]
@@ -86,11 +88,9 @@ def resolve_windows_openssh() -> str | None:
             candidates.append(path)
 
     try:
-        proc = subprocess.run(
+        proc = run_decoded(
             ["where", "ssh"],
-            capture_output=True,
             check=False,
-            text=True,
             timeout=5,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
@@ -106,11 +106,9 @@ def resolve_windows_openssh() -> str | None:
         if not ssh_path.is_file():
             continue
         try:
-            result = subprocess.run(
+            result = run_decoded(
                 [str(ssh_path), "-V"],
-                capture_output=True,
                 check=False,
-                text=True,
                 timeout=3,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
@@ -136,11 +134,9 @@ def resolve_windows_plink() -> str | None:
     candidates: list[Path] = []
 
     try:
-        proc = subprocess.run(
+        proc = run_decoded(
             ["where", "plink"],
-            capture_output=True,
             check=False,
-            text=True,
             timeout=5,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
@@ -156,11 +152,9 @@ def resolve_windows_plink() -> str | None:
         if not plink_path.is_file():
             continue
         try:
-            result = subprocess.run(
+            result = run_decoded(
                 [str(plink_path), "-V"],
-                capture_output=True,
                 check=False,
-                text=True,
                 timeout=3,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
