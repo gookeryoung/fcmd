@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from fcmd.core.task import TaskSpec
+from fcmd.shared.proc import run_decoded
 
 __all__ = ["run_command"]
 
@@ -42,6 +43,10 @@ def _run_subprocess_command(cmd: str | list[str], spec: TaskSpec[Any]) -> None:
     ``cwd`` / ``env`` 通过 subprocess 参数隔离。``passthrough=True`` 时不
     捕获 stdout/stderr（透传到终端，供交互式命令使用）；此形态下 stdout/
     stderr 为 ``None``，结果处理按缺失安全跳过。
+
+    捕获时用 :func:`fcmd.shared.proc.run_decoded` 解码：本地编码解不了的
+    UTF-8 输出（如 ``git``）不再让读取线程抛 ``UnicodeDecodeError``、把
+    ``stdout`` 变成 ``None``。
     """
     verbose = spec.verbose
     passthrough = spec.passthrough
@@ -72,14 +77,13 @@ def _run_subprocess_command(cmd: str | list[str], spec: TaskSpec[Any]) -> None:
         run_env.update(spec.env)
 
     try:
-        result = subprocess.run(
+        result = run_decoded(
             cast(str | list[str], cmd),
+            capture=not (verbose or passthrough),
             shell=not is_list,
             cwd=cwd,
             env=run_env,
             timeout=timeout,
-            capture_output=not (verbose or passthrough),
-            text=True,
             check=False,
         )
     except FileNotFoundError:

@@ -298,3 +298,19 @@ def test_run_command_verbose_keeps_capture_disabled(monkeypatch: pytest.MonkeyPa
     spec = TaskSpec(name="x", cmd=["echo", "hi"], verbose=True, passthrough=True)
     spec.effective_fn()
     assert seen["capture_output"] is False
+
+
+# ---------------------------------------------------------------------- #
+# 输出解码（回归：本地编码解不了的 UTF-8 输出不再丢 stdout）
+# ---------------------------------------------------------------------- #
+def test_run_command_non_locale_stdout_is_decoded(capsys: pytest.CaptureFixture[str]) -> None:
+    """子进程输出本地编码解不了的字节时仍透传文本（不丢读取线程）。
+
+    回归：``text=True`` 在 Windows 由读取线程按 ``cp936`` 解码，遇到 UTF-8
+    文件名 / emoji 时抛 ``UnicodeDecodeError``，``stdout`` 变 ``None``。
+    """
+    code = "import sys; sys.stdout.buffer.write(bytes([255, 254, 255]))"
+    spec = TaskSpec(name="x", cmd=[sys.executable, "-c", code])
+    spec.effective_fn()
+    captured = capsys.readouterr()
+    assert "\ufffd" in captured.out

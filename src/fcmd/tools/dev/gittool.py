@@ -30,6 +30,7 @@ import subprocess
 from pathlib import Path
 
 import fcmd as fx
+from fcmd.shared.proc import run_decoded
 
 __all__ = ["git_init_sub_dirs"]
 
@@ -58,8 +59,14 @@ _ADD_CMD = (
 
 
 def _run_git(cmd: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    """执行一条 git 命令（不抛错，由调用方按返回码决定后续）。"""
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+    """执行一条 git 命令（不抛错，由调用方按返回码决定后续）。
+
+    解码走 :func:`fcmd.shared.proc.run_decoded`：``git`` 在管道里输出 UTF-8，
+    直接 ``text=True`` 会按本地 ``cp936`` 解码，遇到中文 / emoji 文件名时读取
+    线程抛 ``UnicodeDecodeError``，``stdout`` 变成 ``None``，随后 ``.strip()``
+    报 ``AttributeError``。
+    """
+    return run_decoded(cmd, cwd=cwd)
 
 
 def _failure_detail(result: subprocess.CompletedProcess[str]) -> str:

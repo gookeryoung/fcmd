@@ -80,3 +80,13 @@ class TestRunCommand:
             capture=True,
         )
         assert "err" in result.stderr
+
+
+def test_non_locale_output_decoded() -> None:
+    """本地编码解不了的子进程输出仍按 UTF-8 / GB18030 解码（不返回空串）。"""
+    result = run_command(
+        ["python", "-c", "import sys; sys.stdout.buffer.write(bytes([255, 254, 255]))"],
+        capture=True,
+    )
+    assert result.succeeded
+    assert "\ufffd" in result.stdout

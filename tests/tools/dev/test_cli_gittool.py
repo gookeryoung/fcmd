@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import inspect
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -390,3 +391,28 @@ class TestGittoolIsub:
             fcmd.tools.dev.gittool.git_init_sub_dirs()
         captured = capsys.readouterr()
         assert "已初始化: bad_proj" not in captured.out
+
+
+# ---------------------------------------------------------------------- #
+# 输出解码（回归：git 的 UTF-8 输出被 cp936 解码失败后 stdout 为 None）
+# ---------------------------------------------------------------------- #
+def test_run_git_decodes_non_locale_output() -> None:
+    """``_run_git`` 不因本地编码解不了输出而返回 ``stdout=None``。
+
+    回归：``git status`` 含中文 / emoji 文件名时，``text=True`` 的读取线程
+    抛 ``UnicodeDecodeError``，``_repo_root`` 随后 ``None.strip()`` 崩溃。
+    """
+    from fcmd.tools.dev.gittool import _run_git
+
+    result = _run_git([sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes([255, 254, 255]))"])
+    assert result.stdout is not None
+    assert "\ufffd" in result.stdout
+
+
+def test_run_git_decodes_utf8_output() -> None:
+    """UTF-8 输出（git 管道默认编码）按原文解码。"""
+    from fcmd.tools.dev.gittool import _run_git
+
+    code = "import sys; sys.stdout.buffer.write('中文😀'.encode())"
+    result = _run_git([sys.executable, "-c", code])
+    assert result.stdout == "中文😀"

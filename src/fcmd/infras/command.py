@@ -13,8 +13,9 @@
 
 from __future__ import annotations
 
-import subprocess
 from dataclasses import dataclass
+
+from fcmd.shared.proc import run_decoded
 
 __all__ = ["CommandResult", "run_command"]
 
@@ -71,12 +72,7 @@ def run_command(cmd: list[str], *, capture: bool = False, check: bool = False) -
         命令可执行文件不存在时抛出，消息形如 ``"命令未找到: git"``。
     """
     try:
-        result = subprocess.run(
-            cmd,
-            check=check,
-            capture_output=capture,
-            text=True,
-        )
+        result = run_decoded(cmd, capture=capture, check=check)
     except FileNotFoundError as exc:
         label = cmd[0] if cmd else "<空命令>"
         raise RuntimeError(f"命令未找到: {label}") from exc
