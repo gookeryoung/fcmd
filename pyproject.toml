@@ -169,9 +169,7 @@ color = [ "coloraide>=2.9" ]
 crypto = [ "cryptography>=43" ]
 dev = [
     "fcmd[lint,test,full]",
-    "prek>=0.4.5",
-    "tox-uv>=1.13.1",
-    "tox>=4.25.0"
+    "prek>=0.4.5"
 ]
 filecheck = [ "puremagic>=1.28" ]
 full = [ "fcmd[pdf,ocr,svg,crypto,archive,filecheck,color,pe,ppt,win32]" ]

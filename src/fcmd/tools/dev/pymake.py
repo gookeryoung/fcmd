@@ -232,16 +232,6 @@ def test_slow(cwd: Path = Path()) -> None:
 
 @fx.tool(
     "pymake",
-    subcommand="tox",
-    help="多版本测试 (tox -p auto)",
-    cmd=["uvx", "tox", "-p", "auto"],
-)
-def tox(cwd: Path = Path()) -> None:
-    """多版本测试。"""
-
-
-@fx.tool(
-    "pymake",
     subcommand="sync",
     help="同步开发依赖 (uv sync --extra dev)",
     cmd=["uv", "sync", "--extra", "dev"],

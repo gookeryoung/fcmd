@@ -41,7 +41,7 @@
 | [0033](0033-qt-gui-migration.md) | locllmw 迁移到 Qt：GUI 基座（主题 / 导航 / 窗口 / 控件 / 后台任务）、五页与模型下载 / 转换 / 量化向导重构；Qt 绑定选择见 0036 | 生效（已全部落地，Tk 实现已删除） |
 | [0034](0034-qt-full-gui-migration.md) | 全量 GUI 迁移到 Qt：共享层（应用入口 / 单页窗口 / 主题菜单 / 布局纯函数）、布局与高 DPI 规范、B0–B7 分批 | 已落地（全部窗口 Qt 化，Tk 代码已删除） |
 | [0035](0035-cmder-filesync-compare-unify.md) | 目录比较 / 同步引擎统一：cmderw 与 filesync 共用 filesync `_core`，分 P0–P3 独立实施 | 设计中（独立阶段，未实施） |
-| [0036](0036-python310-pyside2.md) | Python 3.10 支持与 PySide2 兼容：按版本选择 Qt 绑定、运行时兼容层与 CI/tox 矩阵 | 已落地 |
+| [0036](0036-python310-pyside2.md) | Python 3.10 支持与 PySide2 兼容：按版本选择 Qt 绑定、运行时兼容层与 CI 矩阵 | 已落地 |
 | [0037](0037-unified-result-envelope.md) | 统一结果信封（`--json`）：框架用法错误机读化、MCP 白名单对齐、只读工具分期接入 | P0 / P1 已落地（P2 / P3 待办） |
 | [0038](0038-shared-qt-widget-boundaries.md) | Qt 共享控件的抽象边界：可展开行卡骨架 `ItemRow`、不做 TaskDialog，ChoiceCard / StatusTag / LogDialog / ProgressRow / messages / pickers / DialogShell / EmptyState / make_tree / zoom 的适用范围 | 生效（边界已确定） |
 | [0040](0040-llmw-paint-in-chat.md) | llmw 画图并入对话：取消独立画图页，对话页「画图」开关 + 画图配置合并进对话配置窗口，画图引擎安装 / 状态移到运行页 | 已落地 |

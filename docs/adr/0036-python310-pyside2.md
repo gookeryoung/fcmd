@@ -12,7 +12,7 @@
 - `pyproject.toml` 版本下限、依赖标记与分类器；
 - 3.11/3.12 才有的标准库 API；
 - PySide6 与 PySide2 的 Qt5 / Qt6 API 差异；
-- CI、tox、release 文档与类型检查目标版本。
+- CI、release 文档与类型检查目标版本。
 
 ## 决策
 
@@ -23,7 +23,7 @@
 | D3 | 业务代码继续导入 `PySide6`；3.10 上由轻量 meta path finder 映射到 PySide2，不预加载 Qt | `fcmd.gui.compat.install()`，在 `fcmd/__init__.py` 注册 |
 | D4 | Qt5/Qt6 差异在兼容层补齐：`QAction` 模块位置、`exec` / `QAction.menu()` 生命周期、`QTimer.singleShot` 调用形态、`QFontDatabase.families`、`QWheelEvent.position` | `compat` + 少量调用点改写成两版通用写法 |
 | D5 | 3.11/3.12 标准库 API 用项目内垫片或条件导入：`tomllib`→`tomli`、`StrEnum`→`str+Enum`、`datetime.UTC`→`timezone.utc`、`itertools.batched`、`typing.override`、`Path.is_junction` | `fcmd._compat`、`fcmd.infras._toml` |
-| D6 | 门禁目标版本同步到 3.10：ruff / pyrefly / tox | `ruff.toml`、`pyrefly.toml`、`tox.ini` |
+| D6 | 门禁目标版本同步到 3.10：ruff / pyrefly | `ruff.toml`、`pyrefly.toml` |
 | D7 | CI 测试矩阵为 3.10 / 3.13 / 3.14；3.10 job 实际安装 PySide2 | `.github/workflows/ci.yml` |
 
 ## 兼容层边界
@@ -46,4 +46,4 @@
 - PySide2 已停止维护，Qt5 与 Qt6 的长期行为会继续分化；应锁定 `5.15.2.1` 并保持
   Qt 兼容层集中，不在业务代码里写版本分支。
 - Python 3.10 于 2026-10 结束维护；到期后删除 PySide2 依赖与 `compat` 映射，
-  `requires-python` 回到 ≥3.11，并同步移除 3.10 CI / tox 环境。
+  `requires-python` 回到 ≥3.11，并同步移除 3.10 CI 环境的 3.10 解释器。

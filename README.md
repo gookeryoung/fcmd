@@ -40,7 +40,7 @@ pip install fcmd          # 或 uv add fcmd
 | `full` | `pip install fcmd[full]` | office + win32 + crypto + archive + filecheck + color + pe |
 | `lint` | `pip install fcmd[lint]` | 开发用：ruff + pyrefly |
 | `test` | `pip install fcmd[test]` | 开发用：pytest + cov + xdist |
-| `dev` | `pip install fcmd[dev]` | lint + test + full + prek + tox |
+| `dev` | `pip install fcmd[dev]` | lint + test + full + prek |
 
 要求 Python ≥ 3.10（Python 3.10 使用 PySide2，3.11+ 使用 PySide6）。
 
@@ -536,7 +536,7 @@ def build() -> None:
 ```bash
 git clone <repo-url>
 cd fcmd
-pip install -e ".[dev]"         # 安装开发依赖（lint + test + full + prek + tox）
+pip install -e ".[dev]"         # 安装开发依赖（lint + test + full + prek）
 
 fcmd pymake tc                # 类型检查（pyrefly + ruff）
 fcmd pymake t                 # 运行测试

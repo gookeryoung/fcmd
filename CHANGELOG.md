@@ -6,6 +6,12 @@
 ## [未发布]
 
 ### 变更
+- 清理 Trae 专用配置：删除 `.trae/`（`rules/tk.md` 描述的 Tk 窗口规则已随 Qt 迁移（ADR 0033/0034）全部失效，且与 AGENTS / CONSTRAINTS 重复；`settings.json` 只是编辑器 TOML 格式化偏好）。AI 规则只保留 `AGENTS.md` 单一来源。
+
+- 精简冗余配置与文档：移除 `tox.ini` / `make tox` / `fcmd pymake tox` 与 dev extra 的 tox 依赖（多版本矩阵只保留 CI 一套，`uv.lock` 减 314 行）；覆盖率阈值只在 `.coveragerc` 维护（删 `COV_THRESHOLD`、`make cov` 与 CI 的重复 `--cov-fail-under`）；删除未使用的 `PACKAGE`／`make pub`（发布走 release.yml OIDC）；AGENTS 与 AI_DRIVEN_DEV_FLOW 去重（实现细节只留一处，红线改引用台账）；删除已废弃的 locllmw Tk 审计文档并修掉指向不存在文档的注释。
+
+- 开发流与 CI 优化（参考 CNDB 的分级门禁）：新增 `make preflight`（开工体检）/ `make go`（F0 + 定向测试）/ `make verify-changed` / `make retest` / `make adr-find`，以及硬约束台账 `docs/CONSTRAINTS.md`（`make constraint-check` 校验编号 / ADR 与 make 引用 / H# 无悬空）；AGENTS 与 AI_DRIVEN_DEV_FLOW 重构为「唯一来源 + S/L/F 分级」；CI 新增 `changes` 域分流与 `docs` job（改 ADR / AGENTS / 台账也会校验），3.14 job 连 slow 一起跑作全量裁判。
+
 - 修复列表快照的两处失效：快照不再内嵌版本号（升级后不再直出旧版本）、非终端列表排版宽度跨平台统一（Windows / Linux 不再差 1 列），快照与现场渲染恢复逐字一致。
 
 - CLI / GUI 启动耗时优化（ADR 0060，P0–P3）：`fcmd` 列表与工具 `--help` 走预渲染快照直出（不再导入 rich），清单顶层去 `pathlib` / `pkgutil`、帮助文本拆到独立模块并修正版本门；`fcmd.gui.widgets` 改懒加载包，`wslmanw` 收敛顶层导入面并把镜像行卡渲染推到镜像页；`llmw` 的运行页命令预览推迟到页面显示时才构建，flash-attn 风格探测结果跨进程缓存到 `~/.fcmd/cache`。本机热启动中位数：`fcmd` 列表 122–136 → 67 ms、`stattool --help` 129 → 67 ms、`wslmanw` 端到端 483 → 333 ms、`llmw` 首帧 252 → 27 ms。

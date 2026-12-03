@@ -2,7 +2,7 @@
 
 验证 ``pymake`` 工具的子命令集合（脚本子命令在
 ``src/fcmd/tools/dev/pymake.py`` 中声明）：
-- 单 cmd 任务（b/sync/c/t/tf/ts/lint/bumpmi/bumpma/tox）
+- 单 cmd 任务（b/sync/c/t/tf/ts/lint/bumpmi/bumpma）
 - cmd + needs 混合任务（cov/bump）
 - 聚合任务（chk/tc）
 - 内部 hidden job（fmt/fmtc/pyrefly_check/upload）
@@ -64,7 +64,6 @@ class TestPymakeRegistration:
             "bumpmi",
             "bumpma",
             "bump",
-            "tox",
             "push",
         ):
             assert name in subs, f"可见子命令应包含 {name!r}"
@@ -113,7 +112,6 @@ class TestPymakeCmdTasks:
             ("fmtc", "ruff"),
             ("bumpmi", "bump-my-version"),
             ("bumpma", "bump-my-version"),
-            ("tox", "tox"),
             ("upload", "twine"),
         ],
     )
@@ -202,13 +200,6 @@ class TestPymakeCmdTasks:
         spec = get_tool("pymake", "bumpma")
         assert spec.cmd is not None
         assert "major" in spec.cmd
-
-    def test_tox_cmd_uses_uvx(self) -> None:
-        """tox 应通过 uvx 调用。"""
-        spec = get_tool("pymake", "tox")
-        assert spec.cmd is not None
-        assert "uvx" in spec.cmd
-        assert "tox" in spec.cmd
 
 
 # ---------------------------------------------------------------------- #

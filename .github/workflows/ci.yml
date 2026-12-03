@@ -3,10 +3,13 @@ name: CI
 on:
   push:
     branches: [main, develop]
-    # Skip CI for changes that cannot affect lint/test results (e.g. docs)
+    # 路径过滤：&ci_paths 锚点供 pull_request 复用，避免两份列表漂移。
+    # 文档与治理文件也要触发（否则改 AGENTS / CONSTRAINTS / ADR 完全没有 CI）：
+    # 这些路径由 changes job 判定为「非代码」，只跑轻量的 docs job，不陪跑 lint / test。
     paths: &ci_paths
       - 'src/**'
       - 'tests/**'
+      - 'scripts/**'
       - 'pyproject.toml'
       - 'uv.lock'
       - 'pyrefly.toml'
@@ -15,11 +18,16 @@ on:
       - '.coveragerc'
       - '.pre-commit-config.yaml'
       - 'Makefile'
+      - 'AGENTS.md'
+      - 'docs/adr/**'
+      - 'docs/requirements/**'
+      - 'docs/CONSTRAINTS.md'
+      - 'docs/AI_DRIVEN_DEV_FLOW.md'
       - '.github/workflows/ci.yml'
   pull_request:
     branches: [main, develop]
     paths: *ci_paths
-  # Allow manual full runs (bypasses the paths filter)
+  # 手动触发可绕过 paths 过滤跑全量（changes job 无 base 时按 fail-safe 全量处理）
   workflow_dispatch:
 
 # Least privilege: CI only needs read access to the repository
@@ -31,8 +39,70 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 判定改动是否触及代码：只有代码 / 工具链 / CI 改动才需要 lint + 测试；
+  # 纯文档 / ADR / 治理台账只跑 docs job。首次推送 / 手动触发 / base 不在历史时按全量（fail-safe）。
+  changes:
+    name: Detect change scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 需要与 base commit 做 diff：PR 对比 base.sha，push 对比 before，浅克隆拿不到
+          fetch-depth: 0
+
+      - name: Detect change scope
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          code_re='^(src/|tests/|scripts/|pyproject\.toml$|uv\.lock$|pyrefly\.toml$|pytest\.ini$|ruff\.toml$|\.coveragerc$|\.pre-commit-config\.yaml$|Makefile$|\.github/workflows/)'
+          if [ -z "${BASE_SHA}" ] || [ "${BASE_SHA}" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "no usable base (first push / dispatch / force push) -> full run"
+            exit 0
+          fi
+          changed="$(git diff --name-only "${BASE_SHA}" "${HEAD_SHA}")"
+          echo "changed files:"
+          printf '%s\n' "${changed}"
+          if [ -z "${changed}" ]; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if printf '%s\n' "${changed}" | grep -qE "${code_re}"; then code=true; else code=false; fi
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+
+  # 文档 / 台账门禁：gitkeep + ADR 索引 + 硬约束台账，任一改动都要跑（很便宜）。
+  docs:
+    name: Docs & constraints
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+          cache-suffix: lint
+
+      - name: Sync dependencies
+        env:
+          UV_DEFAULT_INDEX: https://pypi.org/simple
+        run: uv sync --frozen --extra lint
+
+      - name: Docs gate (gitkeep + ADR index + constraints)
+        run: make check-docs
+
   lint:
     name: Lint & Typecheck
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -77,6 +147,8 @@ jobs:
 
   test:
     name: Test (Python 3.10 / 3.13 / 3.14)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -87,17 +159,22 @@ jobs:
           # search_models 打桩。保留 faulthandler 看门狗诊断（独立 C 线程计时）。
           - python-version: "3.10"
             pytest_args: "-n auto -o faulthandler_timeout=120"
-            # 覆盖率门禁由 3.13 / 3.14 保证；3.10 只跑测试，省掉 coverage 追踪开销。
+            # 3.10 / 3.13 只跑快用例；slow（性能基准 / 子进程 / 超时等待）由 3.14 兜底。
+            mark_expr: '-m "not slow"'
+            # 覆盖率门禁由 3.14 保证；3.10 只跑测试，省掉 coverage 追踪开销。
             cov_args: ""
           - python-version: "3.13"
             pytest_args: "-n auto"
+            mark_expr: '-m "not slow"'
             # coverage 7.16 在 3.13 只能走 C tracer（sys.monitoring 不支持分支测量，
             # 设 COVERAGE_CORE=sysmon 会告警回退）。实测占测试时间 ~43%（本地 n2：
             # 53s → 76s），而 3.14 走 sysmon 只占 ~12%。门禁由 3.14 保证，3.13 只跑测试。
             cov_args: ""
           - python-version: "3.14"
             pytest_args: "-n auto"
-            cov_args: "--cov=fcmd --cov-fail-under=95 --cov-report=term-missing"
+            # 3.14 是唯一全量裁判：连 slow 一起跑（与本地 make cov 同口径，慢用例仅 ~6s）。
+            mark_expr: ""
+            cov_args: "--cov --cov-report=term-missing"
     steps:
       - uses: actions/checkout@v7
 
@@ -164,5 +241,5 @@ jobs:
           # 所有 Qt 测试统一走离屏平台，runner 没有 X/Wayland 显示
           QT_QPA_PLATFORM: offscreen
         # xdist 并行（worksteal 动态派发，见 pytest.ini）；打印最慢 25 个用例，
-        # 便于后续定位还能压缩的测试。
-        run: uv run pytest ${{ matrix.pytest_args }} -m "not slow" --durations=25 ${{ matrix.cov_args }}
+        # 便于后续定位还能压缩的测试。slow 由 3.14 job 全跑（mark_expr 为空）。
+        run: uv run pytest ${{ matrix.pytest_args }} ${{ matrix.mark_expr }} --durations=25 ${{ matrix.cov_args }}
