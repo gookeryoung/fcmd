@@ -159,6 +159,7 @@ class FcmdApp:
             return
 
         from fcmd.cli._discovery import list_tool_rows
+        from fcmd.cli._manifest import _list_render_console
         from fcmd.console import Table, get_console
 
         rows = list_tool_rows()
@@ -172,28 +173,30 @@ class FcmdApp:
             ]
 
         console = get_console()
-        console.print(f"[bold cyan]fcmd v{__version__}[/bold cyan]")
-        console.print("[dim]fcmd <tool> [command] [options][/dim]\n")
+        # 非终端时钉死排版宽度，确保与快照、与其它平台逐字一致（见 _list_render_console）
+        with _list_render_console():
+            console.print(f"[bold cyan]fcmd v{__version__}[/bold cyan]")
+            console.print("[dim]fcmd <tool> [command] [options][/dim]\n")
 
-        table = Table(title="可用工具", show_header=True, header_style="bold", show_lines=False)
-        table.add_column("命令", style="cyan", no_wrap=True)
-        table.add_column("别名", style="dim", no_wrap=True)
-        table.add_column("说明")
+            table = Table(title="可用工具", show_header=True, header_style="bold", show_lines=False)
+            table.add_column("命令", style="cyan", no_wrap=True)
+            table.add_column("别名", style="dim", no_wrap=True)
+            table.add_column("说明")
 
-        for tool_name, aliases, description in rows:
-            table.add_row(f"fcmd {tool_name}", ", ".join(aliases), description)
+            for tool_name, aliases, description in rows:
+                table.add_row(f"fcmd {tool_name}", ", ".join(aliases), description)
 
-        console.print(table)
+            console.print(table)
 
-        console.print("\n[bold]示例:[/bold]")
-        console.print("  [cyan]fcmd pymake[/cyan]              # 查看 pymake 子命令")
-        console.print("  [cyan]fcmd pymake b[/cyan]            # 构建项目")
-        console.print("  [cyan]fcmd pymake tc[/cyan]           # 类型检查（聚合）")
-        console.print("  [cyan]fcmd info pymake[/cyan]         # 查看 pymake 元信息")
-        console.print("  [cyan]fcmd graph pymake tc[/cyan]     # 可视化 DAG（Mermaid）")
-        console.print("  [cyan]fcmd env[/cyan]                 # 查看环境信息")
-        console.print("  [cyan]fcmd doctor[/cyan]              # 环境健康诊断")
-        console.print("  [cyan]fcmd --version[/cyan]           # 查看版本")
+            console.print("\n[bold]示例:[/bold]")
+            console.print("  [cyan]fcmd pymake[/cyan]              # 查看 pymake 子命令")
+            console.print("  [cyan]fcmd pymake b[/cyan]            # 构建项目")
+            console.print("  [cyan]fcmd pymake tc[/cyan]           # 类型检查（聚合）")
+            console.print("  [cyan]fcmd info pymake[/cyan]         # 查看 pymake 元信息")
+            console.print("  [cyan]fcmd graph pymake tc[/cyan]     # 可视化 DAG（Mermaid）")
+            console.print("  [cyan]fcmd env[/cyan]                 # 查看环境信息")
+            console.print("  [cyan]fcmd doctor[/cyan]              # 环境健康诊断")
+            console.print("  [cyan]fcmd --version[/cyan]           # 查看版本")
 
     def _run_tool(self, tool_name: str, argv: list[str]) -> int:
         """运行工具：导入模块触发 @tool 注册，再调 run_tool。"""

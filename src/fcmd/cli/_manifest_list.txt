@@ -1,4 +1,3 @@
-fcmd v0.3.18
 fcmd <tool>  
 
 可用工具

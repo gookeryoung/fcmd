@@ -30,7 +30,7 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Sequence
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from fcmd._lazylog import LazyLogger
 from fcmd.cli import _ospath
@@ -334,12 +334,10 @@ def _build_help() -> _HelpPayload | None:
 
 
 def _console_width() -> int:
-    """计算 rich 现场渲染时的表格宽度（``COLUMNS`` 或 80）。
+    """计算现场渲染时的终端宽度（``COLUMNS`` 或 80）。
 
-    rich 在非终端流上会把可用宽度再减 1（给光标留位），因此「``COLUMNS`` /
-    终端宽度为 80」的现场渲染实际按 79 列排版。固化快照必须在同一口径下
-    生成，所以这里直接按 :data:`HELP_WIDTH` 减 1 返回：只要 ``COLUMNS`` /
-    终端宽度为 80，现场渲染就与快照逐字一致。
+    快照必须在「``COLUMNS`` / 终端宽度为 80」这一口径下生成；具体排版宽度
+    另由 :func:`_render_width` 换算（rich 在 Windows 上会再减 1，见该函数）。
     """
     width = 0
     streams = (1, 2) if sys.platform == "win32" else (0, 1, 2)
@@ -356,7 +354,13 @@ def _console_width() -> int:
 
 
 def _render_width() -> int:
-    """非终端输出时 rich 实际使用的表格宽度（``_console_width() - 1``）。"""
+    """非终端输出时列表页统一使用的排版宽度（``_console_width() - 1``）。
+
+    rich 在 Windows legacy 控制台下会把宽度再减 1（非终端场景下 legacy 几乎
+    总为真），Linux 不减；两边分别按「终端宽度」与「终端宽度 - 1」排版，同
+    一份快照无法逐字一致。所以列表页统一钉在 ``_console_width() - 1``，
+    与 :func:`_list_render_console` 同口径。
+    """
     return _console_width() - 1
 
 
@@ -426,9 +430,12 @@ def list_snapshot() -> str | None:
     """返回 ``fcmd`` 列表的固化输出；不可用时返回 ``None``。
 
     快照由 :func:`regenerate` 用与运行时完全相同的 rich 渲染路径（非终端、
-    宽度 :data:`HELP_WIDTH`）生成，因此命中时逐字等同现场渲染。只在「输出
-    重定向到非终端、宽度 80、清单严格校验通过」时可用；终端交互（需要颜色
-    与宽度自适应）或快照缺失 / 损坏时返回 ``None``，调用方回退 rich 渲染。
+    宽度固定为 ``HELP_WIDTH - 1``）生成，因此命中时逐字等同现场渲染。只在
+    「输出重定向到非终端、宽度 80、清单严格校验通过」时可用；终端交互（需要
+    颜色与宽度自适应）或快照缺失 / 损坏时返回 ``None``，调用方回退 rich 渲染。
+
+    快照文件不存首行版本号（``fcmd v<version>``）：版本随 bumpversion 变化，
+    写死会让升级后继续直出旧版本号；这里用当前 ``__version__`` 现拼首行。
     """
     if _list_rendering or sys.stdout.isatty() or _render_width() != HELP_WIDTH - 1:
         return None
@@ -444,7 +451,11 @@ def list_snapshot() -> str | None:
         except OSError as exc:
             logger.debug("列表快照不可用，回退现场渲染: %s", exc)
             _list_cache = None
-    return _list_cache
+    if _list_cache is None:
+        return None
+    from fcmd import __version__
+
+    return f"fcmd v{__version__}\n{_list_cache}"
 
 
 def lookup(name: str) -> ToolEntry | None:
@@ -539,11 +550,42 @@ def _help_lines(help_texts: dict[str, str]) -> list[str]:
     ]
 
 
+def _list_render_console() -> Any:
+    """列表页排版上下文：非终端时把 rich 宽度钉在 :func:`_render_width`。
+
+    rich 非终端下的宽度是「``COLUMNS`` / 终端宽度 - ``legacy_windows``」，而
+    ``legacy_windows`` 只在 Windows 上为真：不钉宽度时同一份列表在 Windows
+    与 Linux 上表格宽度差 1 列，快照无法跨平台逐字一致。终端交互（tty）保留
+    宽度自适应与颜色，不钉宽度。
+    """
+    import contextlib
+
+    from fcmd.console import get_console
+
+    @contextlib.contextmanager
+    def _pinned() -> Any:
+        console = get_console().rich
+        file = console.file
+        if file is not None and file.isatty():
+            yield console
+            return
+        # setter 的值会再减 legacy_windows，加回去才能让最终宽度稳定为 _render_width()
+        saved = console.size
+        try:
+            console.size = (_render_width() + console.legacy_windows, saved.height)
+            yield console
+        finally:
+            console.size = (saved.width + console.legacy_windows, saved.height)
+
+    return _pinned()
+
+
 def _render_list_text() -> str:
     """用运行时同一条 rich 渲染路径生成列表页文本（非终端、固定宽度）。
 
     直接调用 :meth:`fcmd.cli.main.FcmdApp._list_tools`，保证快照与现场渲染
-    逐字一致；``redirect_stdout`` 让 rich 按非终端处理（剥离样式）。
+    逐字一致；``redirect_stdout`` 让 rich 按非终端处理（剥离样式），
+    :func:`_list_render_console` 把排版宽度钉成与快照同一口径。
     """
     import contextlib
     import io
@@ -554,7 +596,7 @@ def _render_list_text() -> str:
     buffer = io.StringIO()
     _list_rendering = True
     try:
-        with contextlib.redirect_stdout(buffer):
+        with contextlib.redirect_stdout(buffer), _list_render_console():
             FcmdApp([])._list_tools()  # 与运行时同一条渲染路径
     finally:
         _list_rendering = False
@@ -575,9 +617,14 @@ def _write_list_snapshot(path: str) -> None:
             os.environ.pop("COLUMNS", None)
         else:
             os.environ["COLUMNS"] = saved
+    # 首行是 fcmd v<version>，版本随 bumpversion 变化，不入快照
+    _header, newline, body = text.partition("\n")
+    if not newline:  # pragma: no cover - 渲染异常兜底
+        logger.warning("列表快照缺少首行版本号，保留旧快照")
+        return
     try:
         with open(path, "w", encoding="utf-8", newline="") as stream:  # noqa: PTH123
-            stream.write(text)
+            stream.write(body)
     except OSError as exc:  # pragma: no cover - 磁盘不可写
         logger.warning("列表快照写入失败: %s", exc)
 

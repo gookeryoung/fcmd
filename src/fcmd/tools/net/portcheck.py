@@ -448,7 +448,7 @@ def kill_port_cmd(  # noqa: PLR0911, PLR0912, PLR0913, PLR0917 - CLI 入口参�
 
     from fcmd.infras.system import kill_process_by_pid
 
-    results: list[dict[str, str]] = []
+    results: list[dict[str, Any]] = []
     for occ in targets:
         pid_value = int(occ["pid"])
         result = kill_process_by_pid(pid_value)

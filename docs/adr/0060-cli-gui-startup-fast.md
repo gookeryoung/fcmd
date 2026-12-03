@@ -50,7 +50,7 @@ CLI 与 GUI 的启动耗时已被同一份「导入固定成本」压平。本�
 | 编号 | 决策 | 落点 |
 |---|---|---|
 | D1 | 列表路径改为「快照直出」：`_manifest.regenerate()` 同时生成列表文本快照（与 rich 渲染结果逐字一致），`_list_tools()` 命中清单 + 快照且 `stdout` 非 tty 时直接 `sys.stdout.write`，不导入 `fcmd.console`。终端交互（tty）、清单缺失 / 过期 / 快照缺失时回退现有 rich 渲染 | `cli/main.py`、`cli/_manifest.py` |
-| D2 | 快照存为随包分发的**文本文件** `_manifest_list.txt`（由 `regenerate()` 写盘），不塞进 `_manifest_data.py`：文本文件不进字节码缓存、不撑大 Python 模块，缺失即回退 | `cli/_manifest.py`、`pyproject.toml` 打包项 |
+| D2 | 快照存为随包分发的**文本文件** `_manifest_list.txt`（由 `regenerate()` 写盘），不塞进 `_manifest_data.py`：文本文件不进字节码缓存、不撑大 Python 模块，缺失即回退；首行版本号 `fcmd v<version>` **不入快照**，运行期用当前 `__version__` 现拼，版本升级不必重生成快照 | `cli/_manifest.py`、`pyproject.toml` 打包项 |
 | D3 | 清单数据按用途拆分：`_manifest_data.py` 只留 `TOOLS/ALIASES/DESCRIPTIONS/LAYOUT/DIGEST/SCHEMA`（17.8 KB），工具帮助文本 `HELP`（50.8 KB）移到 `_manifest_help.py`，只在 `help_text()` 命中时才 import | `cli/_manifest.py`、生成脚本 |
 | D4 | 帮助快照的版本门从「解释器版本必须相等」改为「`sys.version_info[:2] >= PY_VERSION` 且平台 / 宽度一致」；生成期版本取 CI 最低支持版本 3.10，并在 CI 的 3.10 / 3.13 / 3.14 三个 job 上断言快照文本一致 | `cli/_manifest.py`、`.github/workflows/ci.yml` |
 | D5 | `cli/_manifest.py` 顶层去掉 `pathlib`：`_PACKAGE_ROOT` 改用 `os.path.dirname(os.path.dirname(__file__))`，`regenerate()` 里的 `Path` 用法改到函数内局部导入；`hashlib` 也下沉到 `tool_digest()` 函数内 | `cli/_manifest.py` |
@@ -102,7 +102,7 @@ CLI 与 GUI 的启动耗时已被同一份「导入固定成本」压平。本�
 测试：
 
 - 列表快照与 rich 渲染逐字一致（扩展现有 `test_list_output_matches_full_discovery`，
-  并新增「快照缺失 → 回退渲染」用例）。
+  并新增「快照缺失 → 回退渲染」用例）；生成期与运行期固定同一排版宽度，快照跨平台逐字一致。
 - 帮助快照在 `sys.version_info[:2] > PY_VERSION` 时仍命中、平台不符时不命中。
 - `gui/widgets` 懒加载：`from fcmd.gui.widgets import Card` 后 `sys.modules` 里
   不含未用子模块；`dir()` / `__all__` 仍列出全部公开符号。
@@ -111,7 +111,7 @@ CLI 与 GUI 的启动耗时已被同一份「导入固定成本」压平。本�
 
 ## 边界
 
-- 快照只覆盖「`stdout` 非 tty、宽度 80」的机器可读场景；终端交互仍走 rich，颜色与宽度自适应不变。
+- 快照只覆盖「`stdout` 非 tty、宽度 80」的机器可读场景；终端交互仍走 rich，颜色与宽度自适应不变。非终端时列表页排版宽度统一钉在 `_console_width() - 1`（`_list_render_console`）：rich 只在 Windows 上按「宽度 - `legacy_windows`」排版，不钉死的话同一份快照在 Windows / Linux 上表格差 1 列。
 - 列表输出是**生成期**的工具集快照，与帮助快照同源同校验（SCHEMA + 布局 + 指纹），
   工具增删后必须 `regenerate()`，否则指纹校验失败自动回退。
 - D7 的 `__getattr__` 只处理公开符号；子模块之间的直接 import 与 `qt/_compat.py` 的
