@@ -44,12 +44,6 @@ HERO_CONTROL_HEIGHT_EXTRA = 14
 """主行动按钮（Hero）比常规控件额外加高的像素数，用于扫描页这种单一大按钮。"""
 
 
-_CONTROL_PAD_X_BUTTON = _guitheme.METRICS.button_pad_x
-
-
-_CONTROL_PAD_X_INPUT = _guitheme.METRICS.input_pad_x
-
-
 def runtime_control_height(app: Any) -> int:
     """返回 :func:`apply_theme` 实际写进样式表的单行控件高度（逻辑像素）。
 

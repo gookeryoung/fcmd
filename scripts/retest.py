@@ -57,14 +57,14 @@ def main(argv: list[str]) -> int:
             print(f"  - {node}", flush=True)
         if len(failed) > MAX_LIST:
             print(f"  ... 其余 {len(failed) - MAX_LIST} 个", flush=True)
-        cmd = ["uv", "run", "pytest", "--lf", "-n", jobs, *extra]
+        cmd = [sys.executable, "-m", "pytest", "--lf", "-n", jobs, *extra]
     else:
         print(
             "[retest] lastfailed 为空（没有失败记录或缓存已清）；`--lf` 在这里会静默跑全量，"
             "改为显式跑全量 -m 'not slow'。",
             flush=True,
         )
-        cmd = ["uv", "run", "pytest", "-m", "not slow", "-n", jobs, *extra]
+        cmd = [sys.executable, "-m", "pytest", "-m", "not slow", "-n", jobs, *extra]
 
     print(f"[retest] running: {' '.join(cmd)}", flush=True)
     return subprocess.call(cmd, cwd=ROOT)

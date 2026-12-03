@@ -44,11 +44,6 @@ def _exe_name(argv: Any) -> str:
     return first.replace("/", "\\").rsplit("\\", 1)[-1].casefold()
 
 
-def _is_wsl_call(argv: Any) -> bool:
-    """判断 argv 是否真的会调用 ``wsl.exe``；测试里不允许落盘到本机 WSL。"""
-    return _exe_name(argv) in {"wsl", "wsl.exe"}
-
-
 def _launch_is_harmless(argv: Any) -> bool:
     """放行两种「真启动也不会有副作用」的情况。
 

@@ -80,16 +80,7 @@ _SOURCE_KEYS: dict[str, Literal["modelscope", "hf-mirror", "auto"]] = {
     "hf-mirror": "hf-mirror",
     "自动测速": "auto",
 }
-_SORT_LABELS = {
-    "default": "默认排序",
-    "downloads": "下载最多",
-    "stars": "星标最多",
-    "created": "最新发布",
-    "modified": "最近更新",
-}
-_SORT_KEYS = {label: key for key, label in _SORT_LABELS.items()}
 _ALL_TASKS = "全部类别"
-_ALL_SERIES = "全部系列"
 
 #: 浏览页顶部筛选：(key, 显示名, 服务端搜索关键字)；关键字为空表示浏览全部。
 #:
@@ -231,13 +222,6 @@ _PAINT_TASKS = frozenset(
 _AUDIO_TASK_HINTS = ("语音", "音频", "音乐")
 _VISION_TASK_HINTS = ("图像理解", "图片理解", "视觉", "图文", "看图", "ocr")
 _VIDEO_TASK_HINTS = ("视频生成", "生成视频", "视频编辑", "视频生视频", "文生视频", "图生视频")
-_MODEL_COLUMNS: dict[str, tuple[str, int, Literal["center", "e", "n", "ne", "nw", "s", "se", "sw", "w"]]] = {
-    "repo": ("模型", 180, "w"),
-    "series": ("系列", 112, "w"),
-    "tasks": ("任务", 108, "w"),
-    "downloads": ("下载", 78, "e"),
-    "size": ("体积", 70, "e"),
-}
 
 
 @dataclass

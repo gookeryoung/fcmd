@@ -26,7 +26,6 @@ from fcmd.gui.widgets import (
     button,
     fit_dialog_to_content,
     hint_label,
-    pick_dir,
     pick_files,
 )
 from fcmd.gui.workers import ProgressBridge, submit_daemon
@@ -316,15 +315,6 @@ class PaintEngineDialog(QDialog):  # pragma: no cover - Qt 控件
         label = paths[0].name if len(paths) == 1 else f"{paths[0].name} 等 {len(paths)} 个包"
         self._set_status(f"正在导入 {label}…")
         self._start_install(None, archives=paths)
-
-    def _install_directory(self) -> None:
-        if self._installing:
-            return
-        chosen = pick_dir(self, "选择 sd.cpp 引擎目录")
-        if not chosen:
-            return
-        self._set_status(f"正在注册引擎目录 {Path(chosen).name}…")
-        self._start_install(None, path=Path(chosen))
 
     def _start_install(self, tag: str | None, **kwargs: Any) -> None:
         """后台安装：``tag`` 为空时按本地文件名推断；成功即设为默认引擎。"""

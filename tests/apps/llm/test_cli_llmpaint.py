@@ -95,14 +95,6 @@ def _make_zip(path: Path, entries: dict[str, bytes]) -> Path:
     return path
 
 
-def _fake_sd_engine(home: Path, tag: str) -> Path:
-    """在 sd.cpp 引擎目录里放一个最小可解析的引擎（sd-server.exe）。"""
-    directory = home / "engines" / "sd.cpp" / tag
-    directory.mkdir(parents=True)
-    (directory / "sd-server.exe").write_bytes(b"exe")
-    return directory
-
-
 def _sd_payload() -> list[Any]:
     """构造 stable-diffusion.cpp 的 GitHub releases 替身（含需过滤的条目）。"""
 

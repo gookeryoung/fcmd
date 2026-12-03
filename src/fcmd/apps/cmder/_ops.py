@@ -700,17 +700,6 @@ class TransferQueue:
                 return task
         return None
 
-    def unfinished(self) -> list[QueueTask]:
-        """尚未结束的任务（排队中或进行中）。"""
-        return [task for task in self.tasks if task.status in (QUEUE_PENDING, QUEUE_RUNNING)]
-
-    def pending_task(self) -> QueueTask | None:
-        """下一个待执行任务（FIFO）。"""
-        for task in self.tasks:
-            if task.status == QUEUE_PENDING:
-                return task
-        return None
-
     # -------------------------------------------------------------- #
     # 执行状态迁移
     # -------------------------------------------------------------- #

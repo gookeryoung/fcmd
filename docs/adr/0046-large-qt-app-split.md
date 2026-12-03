@@ -4,7 +4,7 @@
 - 日期：2026-11-26
 - 关联：[0003](0003-package-layout.md)（布局不变量）、[0034](0034-qt-full-gui-migration.md)（Qt 迁移）、
   [0038](0038-shared-qt-widget-boundaries.md)（共享控件边界）、[0042](0042-shared-gui-shell-and-theme.md)（窗口外壳 / 页面基类）
-- 需求卡片：[docs/requirements/0046](../../requirements/0046-large-qt-app-split.md)
+- 需求卡片：[docs/requirements/0046](../requirements/0046-large-qt-app-split.md)
 
 ## 背景
 

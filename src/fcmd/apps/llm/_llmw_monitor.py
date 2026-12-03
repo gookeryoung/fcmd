@@ -18,7 +18,6 @@ from fcmd.apps.llm.llmbase import human_size
 _FIT_OK = "可用"
 _FIT_BUSY = "需释放显存"
 _FIT_UNSUPPORTED = "硬件不足"
-_FIT_RUNNING = "运行中"
 
 
 #: token 速率平滑窗口（秒）：窗口内累计 token 数 ÷ 经过时间，避免逐秒差值剧烈跳变

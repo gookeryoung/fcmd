@@ -3,6 +3,7 @@
 - 状态：S0–S3 与 M6 补漏已落地
 - 日期：2026-11-15
 - 需求卡片：[0055](../requirements/0055-pptmake-editing-experience.md)
+- 相关文档：[pptmake 后续路线图](../analysis/2026-11-25-pptmake-roadmap.md)（P5–P8 计划与已拍板取舍）
 
 ## 背景
 

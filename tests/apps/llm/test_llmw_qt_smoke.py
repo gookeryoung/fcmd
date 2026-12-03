@@ -187,7 +187,7 @@ def test_vllm_mode_lists_hf_models_and_builds_wsl_plan(
     # wsl_path 只转换 Windows 盘符路径；Linux runner 没有 C:，路径原样透传
     # （wsl.exe 分支只会在 Windows 运行时出现）。
     if os.name == "nt":
-        assert model_arg.startswith("/mnt/c/")
+        assert model_arg.startswith(f"/mnt/{model_dir.drive[0].lower()}/")
     else:
         assert model_arg == str(model_dir)
     assert argv.count("--max-model-len") == 1

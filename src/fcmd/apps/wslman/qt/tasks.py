@@ -266,12 +266,6 @@ class TasksMixin:
             brief = f"导出 {_owner.format_bytes(done)} · {_owner.format_speed(speed)}"
         self.show_progress(brief, done, total_bytes)
 
-    def _cancel_task(self) -> None:
-        """取消按钮在「正在跑的那一行」里：只对进行中的任务生效。"""
-        if self._busy:
-            self._cancel.set()
-            self._set_task_status(f"{self._label}取消中…")
-
     def _schedule_poll(self) -> None:
         self._poll = _owner.periodic(self, _owner.w.POLL_INTERVAL_MS, self._poll_tick)
 

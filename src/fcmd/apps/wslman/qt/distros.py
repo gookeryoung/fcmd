@@ -563,10 +563,6 @@ class DistrosMixin:
         self.settings = _owner.w.with_config_status(self.settings, name, snapshot)
         self._persist_settings(self.geometry_text())
 
-    def _save_ssh_status(self, name: str, snapshot: Any) -> None:
-        """兼容旧调用名：卡片已从 SSH 扩展为配置文件。"""
-        self._save_config_status(name, snapshot)
-
     def _save_config_restore(self, name: str, record: Any) -> None:
         """持久化「还原上次迁移」记录；``None`` 表示已还原 / 无记录。"""
         self.settings = _owner.w.with_config_restore(self.settings, name, record)

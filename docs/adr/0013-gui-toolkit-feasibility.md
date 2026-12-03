@@ -81,20 +81,20 @@
 
 具体到代码（括号内为本轮改造结果）：
 
-- [list_directory](file:///f:/Dev/fcmd/src/fcmd/apps/cmder/app.py#L840-L868) 原先对每个条目依次调用
+- `list_directory` 原先对每个条目依次调用
   `child.stat()`、`child.is_dir()`、`child.is_symlink()`，在 Windows 上等于每个条目
   **3 次独立的元数据查询**；改用 `os.scandir` 的 `DirEntry`（已缓存 `FindFirstFile` 结果）
   后只需 ~1 次查询。System32 实测 731–918 ms → 19.6 ms。
-- [FilePanel.refresh](file:///f:/Dev/fcmd/src/fcmd/apps/cmder/app.py#L2090-L2173) 原先在 Tk 主线程里
+- `FilePanel.refresh` 原先在 Tk 主线程里
   同步完成扫描、颜色规则、全量删除与重新插入；现在扫描移到每面板一个后台线程，结果按世代号
   回投，主线程分块插入。20,000 项单次阻塞从 910–1,194 ms 降到 0.3–5.4 ms。
-- [分支视图](file:///f:/Dev/fcmd/src/fcmd/apps/cmder/app.py#L2336-L2376) 原先把逐条 stat 与
+- 分支视图 原先把逐条 stat 与
   `pending.pop(0)`（O(n²)）叠加，现改用 `deque` 与共用扫描函数；10,000 项 3,854 ms → 337 ms。
 - 缩略图架构本来就是对的：后台解码、世代号取消、只画可视区、缓存有上限。原先吞吐被主线程
   `_THUMB_APPLY_PER_TICK=2` / `60 ms` 限制在约 33 张/秒；提高到 8 张 / 4 worker 后实测
   41.4 张/秒（120 格 5.87 s → 2.90 s）。
 - DPI/字体：`enable_dpi_awareness()` 已声明 Per-Monitor，但 Tk 8.6 只在启动时读取一次缩放；
-  字体用磅值，[Spacing](file:///f:/Dev/fcmd/src/fcmd/gui/theme.py#L176-L186) 原先固定像素，
+  字体用磅值，`Spacing` 原先固定像素，
   高 DPI 下字大间距小。现已按 `winfo_fpixels('1i') / 96` 等比放大（上限 2.0）；
   Windows 深色标题栏由 `dwmapi` 补齐（Win10 20H1+，失败静默）。
 - 观感天花板：`clam` + 调色板/字体/行高可以做到统一配色、斑马纹与焦点环，但 Tk 8.6 没有圆角、
@@ -185,7 +185,7 @@
 
 观感（不引入新依赖也能做，均已落地）：
 
-- 按 `tk scaling` 同步放大 [Spacing](file:///f:/Dev/fcmd/src/fcmd/gui/theme.py#L176-L186)，
+- 按 `tk scaling` 同步放大 `Spacing`，
   解决高 DPI 下「字大间距小」；
 - 斑马纹交替行、活动面板焦点环（`Active.Treeview`）；
 - Windows 深色标题栏（`dwmapi`，仅 Windows，失败静默回退）；

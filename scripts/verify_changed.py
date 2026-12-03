@@ -206,12 +206,12 @@ def main(argv: list[str]) -> int:
                 file=sys.stderr,
             )
             return 3
-        cmd = ["uv", "run", "pytest", "-m", "not slow", "-n", _jobs()]
+        cmd = [sys.executable, "-m", "pytest", "-m", "not slow", "-n", _jobs()]
     elif tests:
         print(f"[verify-changed] 定向 {len(tests)} 个测试文件（{reason}）:")
         for path in tests:
             print(f"  - {path}")
-        cmd = ["uv", "run", "pytest", "-m", "not slow", "-n", _jobs(), *tests]
+        cmd = [sys.executable, "-m", "pytest", "-m", "not slow", "-n", _jobs(), *tests]
     else:
         print(f"[verify-changed] 无需跑测试（{reason}）；纯文档 / 配置请用 make check-docs / check-fast。")
         return 0

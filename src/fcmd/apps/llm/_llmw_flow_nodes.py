@@ -90,11 +90,6 @@ def _ensure_paint_service() -> tuple[str, int]:
     return state.host, state.port
 
 
-def _optional_path(params: Mapping[str, Any], name: str) -> Path | None:
-    text = _text_param(params, name).strip()
-    return Path(text).expanduser() if text else None
-
-
 def _run_text_input(_ctx: FlowContext, _inputs: Mapping[str, Any], params: Mapping[str, Any]) -> dict[str, Any]:
     text = _text_param(params, "text")
     return {"text": text}

@@ -395,10 +395,6 @@ _CONFIG_HINT = (
 _CONFIG_LOG_LINES_MAX = 200
 """迁移日志缓冲上限（行）。"""
 
-# 旧名保留给外部引用；卡片已从 SSH 扩展为配置文件。
-_SSH_HINT = _CONFIG_HINT
-_SSH_LOG_LINES_MAX = _CONFIG_LOG_LINES_MAX
-
 
 def run_qt(settings_path: Path | None = None) -> None:
     """创建并运行 Qt 主窗口。"""

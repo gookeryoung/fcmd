@@ -5,10 +5,11 @@
 内环最贵的失败不是「门禁慢」，而是**改到一半才发现基线本来就是红的**：分不清哪个红
 是自己引入的。本脚本用一条命令跑完（预算 ≤5s）：
 
-1. 环境：Python 版本、``.venv``、``uv`` / ``make`` 可用；
+1. 环境：Python 版本、``.venv``、``uv`` 可用；
 2. 脏工作区：已有多少改动（提示不是一个人在改这棵树）；
 3. 上一轮失败：``.pytest_cache/v/cache/lastfailed`` 的条目（超过 12h 视为上一轮之外，忽略）;
-4. ``make check-fast``：gitkeep + adr + 约束台账 + ruff + pyrefly。
+4. F0：gitkeep + adr + 约束台账 + ruff + pyrefly，全部用 ``sys.executable`` 直接跑
+   （不嵌套 ``uv run``：Windows 上嵌套会争用 uv 缓存锁）。
 
 用法::
 
@@ -67,7 +68,7 @@ def check_env(problems: list[str]) -> None:
     if not (ROOT / ".venv").is_dir():
         print("PREFLIGHT env FAIL  缺少 .venv（先跑 `make sync`）")
         problems.append("venv")
-    for tool in ("uv", "make"):
+    for tool in ("uv",):
         if shutil.which(tool) is None:
             print(f"PREFLIGHT env FAIL  找不到 {tool}（PATH 未就绪）")
             problems.append(tool)
@@ -105,31 +106,34 @@ def print_last_failures(max_lines: int) -> None:
 
 
 def run_gates(problems: list[str]) -> None:
-    """跑 F0（``make check-fast``）：红的结果原样回显，便于直接修。"""
-    make = shutil.which("make") or shutil.which("gmake")
-    if make is None:
-        print("PREFLIGHT gates FAIL  找不到 make，无法跑 check-fast")
+    """跑 F0（与 ``make check-fast`` 同口径）：红的结果原样回显，便于直接修。"""
+    steps: tuple[tuple[str, list[str]], ...] = (
+        ("gitkeep", [str(ROOT / "scripts" / "gitkeep_check.py")]),
+        ("adr", [str(ROOT / "scripts" / "adr_check.py")]),
+        ("constraint", [str(ROOT / "scripts" / "check_constraints.py")]),
+        ("ruff", ["-m", "ruff", "check", "."]),
+        ("format", ["-m", "ruff", "format", "--check", "."]),
+        ("pyrefly", ["-m", "pyrefly", "check"]),
+    )
+    started = time.perf_counter()
+    for name, args in steps:
+        proc = subprocess.run([sys.executable, *args], cwd=ROOT, capture_output=True, text=True, check=False)
+        if proc.returncode == 0:
+            continue
+        elapsed = time.perf_counter() - started
+        print(f"PREFLIGHT gates FAIL  {name} exit={proc.returncode}（{elapsed:.1f}s）")
+        tail = (proc.stdout + proc.stderr).strip().splitlines()[-GATE_TAIL_LINES:]
+        for line in tail:
+            print(f"  {line}")
+        print("  先修基线再动本轮改动（门禁失败只修根因，不用参数绕过）。")
         problems.append("gates")
         return
-    started = time.perf_counter()
-    proc = subprocess.run(
-        [make, "--no-print-directory", "check-fast"], cwd=ROOT, capture_output=True, text=True, check=False
-    )
-    elapsed = time.perf_counter() - started
-    if proc.returncode == 0:
-        print(f"PREFLIGHT gates ok    check-fast {elapsed:.1f}s")
-        return
-    print(f"PREFLIGHT gates FAIL  check-fast exit={proc.returncode}（{elapsed:.1f}s）")
-    tail = (proc.stdout + proc.stderr).strip().splitlines()[-GATE_TAIL_LINES:]
-    for line in tail:
-        print(f"  {line}")
-    print("  先修基线再动本轮改动（门禁失败只修根因，不用参数绕过）。")
-    problems.append("gates")
+    print(f"PREFLIGHT gates ok    F0 {len(steps)} 项 {time.perf_counter() - started:.1f}s")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="开工前体检：环境 + 脏工作区 + 上一轮失败 + F0 门禁")
-    parser.add_argument("--skip-gates", action="store_true", help="跳过 make check-fast")
+    parser.add_argument("--skip-gates", action="store_true", help="跳过 F0（gitkeep/adr/台账/ruff/pyrefly）")
     parser.add_argument("--max-lines", type=int, default=8, help="脏文件 / 失败条目最多列几行")
     args = parser.parse_args(argv)
 

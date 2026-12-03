@@ -6,6 +6,8 @@
 ## [未发布]
 
 ### 变更
+- 清理死代码与脆弱测试：删除无引用的私有/兼容符号（`_SORT_KEYS` / `_ALL_SERIES` / `_MODEL_COLUMNS`、`_FINDER`、`_CONTROL_PAD_X_*`、`_save_ssh_status` / `_ssh_status_cache`、`_cancel_task` / `_install_directory` / `_show_count`、cmder 未接线的动作方法等）和 2 个未使用的测试 helper；把 Makefile 内联的 gitkeep / adr 校验抽成 `scripts/`（preflight 改为直接调 `sys.executable`，不再嵌套 `uv run` 争用缓存锁）；修掉 2 个环境耦合测试（WSL 路径硬编码 `/mnt/c`、Windows 无符号链接权限时未 skip）与 6 处失效文档链接。
+
 - 清理 Trae 专用配置：删除 `.trae/`（`rules/tk.md` 描述的 Tk 窗口规则已随 Qt 迁移（ADR 0033/0034）全部失效，且与 AGENTS / CONSTRAINTS 重复；`settings.json` 只是编辑器 TOML 格式化偏好）。AI 规则只保留 `AGENTS.md` 单一来源。
 
 - 精简冗余配置与文档：移除 `tox.ini` / `make tox` / `fcmd pymake tox` 与 dev extra 的 tox 依赖（多版本矩阵只保留 CI 一套，`uv.lock` 减 314 行）；覆盖率阈值只在 `.coveragerc` 维护（删 `COV_THRESHOLD`、`make cov` 与 CI 的重复 `--cov-fail-under`）；删除未使用的 `PACKAGE`／`make pub`（发布走 release.yml OIDC）；AGENTS 与 AI_DRIVEN_DEV_FLOW 去重（实现细节只留一处，红线改引用台账）；删除已废弃的 locllmw Tk 审计文档并修掉指向不存在文档的注释。

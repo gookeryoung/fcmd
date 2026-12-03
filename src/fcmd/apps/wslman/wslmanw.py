@@ -239,9 +239,6 @@ _DETAIL_LABELS: tuple[str, ...] = (
 )
 """详情页字段顺序：前 5 项为身份信息，后 4 项为存储信息。"""
 
-_DETAIL_ROWS = 5
-"""详情页左右两列各占的行数，长路径换行后仍不会压叠。"""
-
 
 def detail_fields(distro: Distro, size: int | None, estimated: bool) -> tuple[tuple[str, str], ...]:
     """详情区的「字段 → 值」：行内展开与状态栏摘要共用同一份口径。"""
@@ -602,11 +599,6 @@ def _config_status_cache(raw: Any) -> dict[str, dict[str, str]]:
         if isinstance(name, str) and name.strip() and snapshot is not None:
             cached[name.strip()] = _configfiles.snapshot_to_mapping(snapshot)
     return cached
-
-
-def _ssh_status_cache(raw: Any) -> dict[str, dict[str, str]]:
-    """兼容旧字段名 ``distro_ssh_status``：读进来的仍是同一份状态缓存。"""
-    return _config_status_cache(raw)
 
 
 def _opener_path_cache(raw: Any) -> dict[str, dict[str, str]]:

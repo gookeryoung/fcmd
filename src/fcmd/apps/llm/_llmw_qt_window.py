@@ -142,10 +142,6 @@ class LlmWindow(QtMainWindow):  # pragma: no cover - 需要 Qt 事件循环
         self.bench_action = bench_action
         self.service_log_action = self.log_action
 
-    def show_service_log(self) -> None:
-        """打开（或聚焦）服务日志窗口；历史来自 ``LlmState`` 缓冲。"""
-        self.show_log_dialog()
-
     def show_log_dialog(self, title: Any = None, hint: Any = None, *, parent: Any = None) -> None:
         """日志窗口的缓冲来自共享状态（页面都往 ``LlmState`` 写日志）。"""
         self.state.show_log_dialog(

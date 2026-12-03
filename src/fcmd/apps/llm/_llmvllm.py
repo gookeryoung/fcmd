@@ -122,11 +122,6 @@ class VllmEngine:
         """服务状态里的启动器标记（停止时据此清理 WSL 进程）。"""
         return f"wsl:{self.distro}" if self.in_wsl else "linux"
 
-    @property
-    def display_exe(self) -> str:
-        """给 UI 展示的解释器路径（WSL 内路径）。"""
-        return self.python
-
     def translate(self, path: Path) -> str:
         """把 Windows 路径转成引擎所在环境可读的路径。"""
         return wsl_path(path) if self.in_wsl else str(path)

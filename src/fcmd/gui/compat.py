@@ -19,8 +19,6 @@ from types import ModuleType
 
 __all__ = ["binding_version", "install", "qt_import_failure"]
 
-_FINDER: _PySide2Finder | None = None
-
 # Linux 上 PySide6-Essentials 的 wheel 自带 Qt 库，但仍依赖这些系统库；缺失时导入
 # 只会抛 ``libEGL.so.1: cannot open shared object file`` 之类的 ImportError。
 _LINUX_QT_PACKAGES = (

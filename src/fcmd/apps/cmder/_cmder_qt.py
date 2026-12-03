@@ -435,10 +435,6 @@ class CmderQtWindow(QMainWindow):
         """错误提示（模态）。"""
         messages.error(self, title, message)
 
-    def show_info(self, title: str, message: str) -> None:
-        """信息提示（模态）。"""
-        messages.info(self, title, message)
-
     def show_text(self, title: str, text: str) -> None:
         """只读文本对话框（结果 / 预览 / 帮助）。"""
         dialog = QMessageBox(self)
@@ -533,9 +529,6 @@ class CmderQtWindow(QMainWindow):
                 panel = self.left_panel
                 panel.set_path(path.parent, push=False)
                 panel.refresh(select=path.name)
-
-    def _show_count(self) -> None:
-        self.set_status(f"{self.active.state.path} · {len(self.active.entries)} 项")
 
     # ------------------------------------------------------------------ #
     # 视图与导航
@@ -675,25 +668,6 @@ class CmderQtWindow(QMainWindow):
             count = self.active.apply_mask_selection(mask, select=False)
             self.set_status(f"已取消 {count} 项")
 
-    def focus_filter(self) -> None:
-        self.active.filter_edit.setFocus()
-
-    def clear_filter(self) -> None:
-        self.active.filter_edit.clear()
-
-    def show_selected_size(self) -> None:
-        entries = self.active.selected_entries()
-        if not entries:
-            return
-        total = 0
-        for entry in entries:
-            if entry.is_dir:
-                size, _files = core.directory_size(entry.path)
-                total += size
-            else:
-                total += entry.size
-        self.set_status(f"选中 {len(entries)} 项，共 {core.format_size(total)}")
-
     def rename_tab(self) -> None:
         text, accepted = self.ask_text("重命名标签", "标签标题（留空恢复路径名）", self.active.state.title)
         if accepted:
@@ -709,10 +683,6 @@ class CmderQtWindow(QMainWindow):
     def close_other_tabs(self) -> None:
         closed = self.active.close_other_tabs()
         self.set_status(f"已关闭 {closed} 个标签")
-
-    def toggle_tab_lock(self) -> None:
-        locked = self.active.toggle_lock()
-        self.set_status("标签已锁定" if locked else "标签已解锁")
 
     def next_tab(self, delta: int = 1) -> None:
         self.active.next_tab(delta)
@@ -1563,14 +1533,6 @@ class CmderQtWindow(QMainWindow):
         """在活动面板定位到路径。"""
         self.active.set_path(path.parent)
         self.active.refresh(select=path.name)
-
-    def reveal_archive_member(self, archive: Path, member: str) -> None:
-        """在面板中打开归档并定位成员（目录层级逐级进入）。"""
-        if not self.active.open_archive(archive):
-            return
-        parts = [part for part in member.split("/") if part]
-        for part in parts[:-1]:
-            self.active.archive_enter(part)
 
     def _sync_actions(self) -> None:
         """根据当前选择更新状态栏动作计数。"""

@@ -86,11 +86,14 @@ class TestDirectorySize:
         """符号链接文件与目录都不计入，避免跨卷环。"""
         target = tmp_path / "real.txt"
         target.write_bytes(b"1234")
-        (tmp_path / "link.txt").symlink_to(target)
         directory = tmp_path / "tree"
         directory.mkdir()
         (directory / "inner.txt").write_bytes(b"12")
-        (tmp_path / "link_dir").symlink_to(directory, target_is_directory=True)
+        try:
+            (tmp_path / "link.txt").symlink_to(target)
+            (tmp_path / "link_dir").symlink_to(directory, target_is_directory=True)
+        except OSError:
+            pytest.skip("Windows 创建符号链接需要特权，当前环境不支持")
         assert ops.directory_size(tmp_path) == (6, 2)
 
     def test_missing_path(self, tmp_path: Path) -> None:
