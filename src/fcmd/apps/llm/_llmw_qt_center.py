@@ -293,7 +293,7 @@ class _BrowsePanel(
         nav.setContentsMargins(0, 0, 0, 0)
         nav.setSpacing(6)
         self.name_filter = QLineEdit(self)
-        self.name_filter.setPlaceholderText("按名称筛选当前页…")
+        self.name_filter.setPlaceholderText("按名称搜索模型（支持组织，如 unsloth）…")
         self.name_filter.setClearButtonEnabled(True)
         self.name_filter.setMinimumWidth(220)
         self.name_filter.setMaximumWidth(320)

@@ -154,22 +154,33 @@ _COMPANION_HINTS: dict[str, str] = {
 }
 _COMPANION_FLAGS: dict[str, str] = {"vae": "--vae", "llm": "--llm"}
 
-_LLM_ENCODER_KEYWORDS: tuple[str, ...] = (
-    "qwen3",
-    "qwen2.5",
-    "qwen2-",
-    "qwen2-vl",
-    "qwen3-vl",
-    "mistral",
-    "llama",
-)
-"""可能作为扩散模型文本编码器的 LLM 家族关键字（仅在同一仓库已识别为扩散家族时生效）。"""
+_LLM_ENCODER_KEYWORDS: tuple[str, ...] = ("mistral", "llama")
+"""无版本号的 LLM 编码器家族关键字（Qwen 按家族 + 版本号单独识别，见下）。"""
+
+_QWEN_ENCODER_TOKEN_RE = re.compile(r"^qwen\d+[a-z]*$")
+"""``qwen`` + 版本号开头的文件名 token（``qwen3`` / ``qwen4`` / ``qwen3vl``）。
+
+按「家族 + 版本号」而不是逐个版本登记：新版本（如 Qwen4）发布后无需再改常量，
+同时避免把 ``qwen-image`` 这类扩散主模型误认成文本编码器（``qwen`` 后无版本号）。
+"""
 
 
 def _llm_encoder_hint(name: str) -> bool:
-    """文件名是否像扩散模型用的 LLM 文本编码器（Qwen / Mistral / Llama）。"""
+    """文件名是否像扩散模型用的 LLM 文本编码器（Qwen / Mistral / Llama）。
+
+    ``qwen4-image`` / ``qwen4-edit`` 是扩散主模型而非编码器，不能因为带版本号就误判。
+    """
     normalized = _normalized(name)
-    return any(token in normalized for token in _LLM_ENCODER_KEYWORDS)
+    if any(token in normalized for token in _LLM_ENCODER_KEYWORDS):
+        return True
+    tokens = normalized.split("-")
+    for index, token in enumerate(tokens):
+        if not _QWEN_ENCODER_TOKEN_RE.match(token):
+            continue
+        following = tokens[index + 1] if index + 1 < len(tokens) else ""
+        if following not in {"image", "edit"}:
+            return True
+    return False
 
 
 def _encoder_role(name: str) -> AssetRole | None:

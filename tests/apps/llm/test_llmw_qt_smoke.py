@@ -1870,11 +1870,11 @@ def test_models_page_source_owner_and_group_controls(window: Any) -> None:
     assert browse.cleanup_button.text() == "模型管理"
 
 
-def test_models_page_name_filter_is_debounced(window: Any) -> None:
-    """上一页左侧的名称过滤框只在停止输入后重建列表。"""
+def test_models_page_name_filter_is_debounced(window: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """名称搜索框只在停止输入后重建列表，并触发服务端名称检索。"""
     window.show_page("models")
     browse = window.page("models").browse
-    assert browse.name_filter.placeholderText().startswith("按名称筛选")
+    assert browse.name_filter.placeholderText().startswith("按名称搜索")
     assert browse.name_filter.isClearButtonEnabled()
     assert browse.name_filter.minimumWidth() >= 220
     assert browse.sort_combo.currentData() == "downloads"
@@ -1884,11 +1884,67 @@ def test_models_page_name_filter_is_debounced(window: Any) -> None:
     ]
     assert browse._filter_timer.isSingleShot()
     assert browse._filter_timer.interval() == 250
+    started: list[int] = []
+    monkeypatch.setattr(browse, "start_search", lambda page, **_kw: started.append(page))
     browse.name_filter.setText("qwen")
     assert browse._filter_timer.isActive()
     assert browse._name_filter == ""
     browse._apply_name_filter()
     assert browse._name_filter == "qwen"
+    assert started == [1]
+
+
+def test_models_page_name_search_reaches_server(window: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """名称搜索要走服务端：新发布 / 冷门仓库不在当前页也能搜到（如 unsloth）。"""
+    from fcmd.apps.llm import _llmw_qt_center as center
+    from fcmd.apps.llm.llmdown import ModelSearch, ModelSummary
+
+    window.show_page("models")
+    browse = window.page("models").browse
+    drain_background_tasks()
+    unsloth = ModelSummary(
+        repo="unsloth/Qwen3.8-27B-GGUF",
+        name="Qwen3.8-27B-GGUF",
+        tags=("unsloth", "qwen", "gguf"),
+    )
+    calls: list[str] = []
+
+    def fake_search(keyword: str = "", page: int = 1, page_size: int = 20, sort: str = "default", timeout: float = 30):
+        calls.append(keyword)
+        return ModelSearch((unsloth,), 1, page, page_size)
+
+    monkeypatch.setattr(center, "search_models", fake_search)
+
+    def sync_submit(
+        fn: Any, *args: Any, on_done: Any = None, on_error: Any = None, on_finished: Any = None, **kwargs: Any
+    ) -> None:
+        try:
+            result = fn(*args, **kwargs)
+        except Exception as exc:  # pragma: no cover - 测试失败时能看到错误
+            if on_error is not None:
+                on_error(str(exc))
+        else:
+            if on_done is not None:
+                on_done(result)
+        if on_finished is not None:
+            on_finished()
+
+    monkeypatch.setattr(center, "submit", sync_submit)
+    browse._searching = False
+    browse._pending_search = None
+    browse._source_filter = "online"
+    browse._valid_only = True
+    browse._filter_key = "all"
+    browse._filter_query = ""
+    browse._last_result = ModelSearch((), 0, 1, 30)
+    browse.name_filter.setText("unsloth")
+    browse._apply_name_filter()
+    assert calls[-1] == "unsloth"
+    assert unsloth.repo in [item.repo for item in browse._result_items]
+    # 文本分类同样能看到：GGUF 仓库没有能力标签也能归为文本（扩散 / 音频 GGUF 除外）
+    browse._filter_key = "text"
+    browse._render_results()
+    assert unsloth.repo in [item.repo for item in browse._result_items]
 
 
 def test_chat_config_button_opens_separate_dialog(window: Any) -> None:

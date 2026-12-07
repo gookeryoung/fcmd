@@ -24,6 +24,7 @@ from fcmd.apps.llm._llmw_models import (
     FILE_STATE_PARTIAL,
     MIN_ONLINE_MODEL_BYTES,
     MODEL_FILTERS,
+    TEXT_SEARCH_TERMS,
     USAGE_KEYS,
     DownloadGuiSettings,
     dedupe_by_repo,
@@ -35,6 +36,7 @@ from fcmd.apps.llm._llmw_models import (
     filter_models,
     format_models_updated,
     group_same_name,
+    is_gguf_item,
     is_usable_item,
     local_fit_size,
     local_row,
@@ -384,6 +386,20 @@ class TestBrowseHelpers:
             assert matches_filter(item, "text") is True
         assert matches_filter(ModelSummary(repo="Qwen/Qwen-Image", tasks=("文本生成图片",)), "text") is False
         assert matches_filter(ModelSummary(repo="Wan/Wan2.2", tasks=("文本生成视频",)), "text") is False
+
+    def test_matches_filter_text_includes_gguf_quants(self) -> None:
+        """社区量化仓库（unsloth 等）名字 / 任务都不带能力词，也要进文本分类。"""
+        unsloth = ModelSummary(
+            repo="unsloth/Qwen3.8-27B-GGUF",
+            name="Qwen3.8-27B-GGUF",
+            tags=("unsloth", "qwen", "gguf"),
+        )
+        assert "GGUF" in TEXT_SEARCH_TERMS
+        assert is_gguf_item(unsloth) is True
+        assert matches_filter(unsloth, "text") is True
+        # 扩散 / 音频 GGUF 仍被媒体分类拦在外面
+        assert matches_filter(ModelSummary(repo="Comfy-Org/Qwen-Image_ComfyUI", tags=("gguf",)), "text") is False
+        assert matches_filter(ModelSummary(repo="unsloth/whisper-large-v3-GGUF", tags=("gguf",)), "text") is False
 
     def test_matches_filter_image_group_merges_vision_and_paint(self) -> None:
         """「图像」= 看图理解 / 画图生成；视频仍归视频分类。"""

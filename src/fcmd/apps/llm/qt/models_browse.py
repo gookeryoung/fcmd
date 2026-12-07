@@ -25,11 +25,13 @@ class ModelsBrowseMixin:
         self._filter_timer.start()
 
     def _apply_name_filter(self) -> None:
+        """名称搜索：停止输入后先本地过滤，再按名称请求服务端（本页找不到也能命中）。"""
         text = self.name_filter.text().strip()
         if text == self._name_filter:
             return
         self._name_filter = text
         self._render_results()
+        self.start_search(1)
 
     def _on_sort_changed(self, _index: int) -> None:
         key = self.sort_combo.currentData()

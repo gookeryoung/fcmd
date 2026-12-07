@@ -225,7 +225,11 @@ class TestClassifyRole:
             (Path("models/qwen-image-2.1/model.safetensors"), "diffusion"),
             (Path("models/MiniMax-H3-Image/model-Q4_K_M.gguf"), "diffusion"),
             (Path("models/42ailab/Z-Image-Turbo-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf"), "llm"),
+            (Path("models/42ailab/Z-Image-Turbo-GGUF/Qwen4-4B-Instruct-2507-Q8_0.gguf"), "llm"),
+            (Path("models/Qwen-Image-3/qwen4vl_8b.safetensors"), "llm"),
+            (Path("models/Qwen-Image-3/qwen4-image-edit.safetensors"), "diffusion"),
             (Path("models/Qwen3.8-27B/Qwen3.8-27B-Q4_K_M.gguf"), "unknown"),
+            (Path("models/Qwen4-27B/Qwen4-27B-Q4_K_M.gguf"), "unknown"),
             (Path("whatever.safetensors"), "unknown"),
         ],
     )
@@ -241,6 +245,19 @@ class TestClassifyRole:
         assert _llmpaint.is_diffusion_weight(Path("my-vae.safetensors")) is True
         assert _llmpaint.is_diffusion_weight(Path("qwen2.5-7b-instruct.gguf")) is False
         assert _llmpaint.is_diffusion_weight(Path("random-weights.safetensors")) is False
+
+    @pytest.mark.parametrize("version", ["3", "4", "4.5"])
+    def test_new_qwen_versions_stay_encoders(self, version: str) -> None:
+        """新发布的 Qwen 版本（如 Qwen4）依旧要进文本编码器列表，不被当成扩散权重。"""
+        path = Path(f"models/42ailab/Z-Image-Turbo-GGUF/Qwen{version}-4B-Instruct-Q8_0.gguf")
+        assert _llmpaint.classify_role(path) == "llm"
+        assert _llmpaint.is_diffusion_weight(path) is True
+
+    def test_standalone_qwen4_is_not_diffusion_weight(self) -> None:
+        """普通聊天仓库里的 Qwen4 不能被当成扩散权重，否则会从 LLM 模型列表里消失。"""
+        path = Path("models/Qwen/Qwen4-27B-GGUF/Qwen4-27B-Q4_K_M.gguf")
+        assert _llmpaint.classify_role(path) == "unknown"
+        assert _llmpaint.is_diffusion_weight(path) is False
 
 
 class TestScanAssets:
@@ -267,6 +284,16 @@ class TestScanAssets:
         assets = _llmpaint.scan_assets([tmp_path], min_bytes=1)
         names = [asset.path.name for asset in assets.assets]
         assert names == ["diffusion_pytorch_model.safetensors"]
+
+    def test_scan_lists_qwen4_as_text_encoder(self, tmp_path: Path) -> None:
+        """新发布的 Qwen4 文本编码器要出现在画图组件列表里，而不是被当成扩散主模型。"""
+        repo = tmp_path / "z-image-turbo"
+        _weight(repo / "z-image-turbo.safetensors", 30)
+        encoder = _weight(repo / "Qwen4-4B-Instruct-Q8_0.gguf", 10)
+        assets = _llmpaint.scan_assets([tmp_path], min_bytes=1)
+        assert [asset.path.name for asset in assets.by_role("llm")] == [encoder.name]
+        assert [asset.path.name for asset in assets.main_models()] == ["z-image-turbo.safetensors"]
+        assert _llmpaint.suggest_components(assets).llm == encoder
 
     def test_scan_missing_root(self, tmp_path: Path) -> None:
         assets = _llmpaint.scan_assets([tmp_path / "absent"])

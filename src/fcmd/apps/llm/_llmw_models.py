@@ -50,6 +50,7 @@ __all__ = [
     "filter_models",
     "format_models_updated",
     "group_same_name",
+    "is_gguf_item",
     "is_usable_item",
     "local_row",
     "matches_filter",
@@ -107,8 +108,13 @@ PAINT_SEARCH_TERMS: tuple[str, ...] = (
 )
 """图像分类并行检索的生成模型家族关键字；覆盖官方仓库与主流社区实现。"""
 
-TEXT_SEARCH_TERMS: tuple[str, ...] = ("chat", "instruct", "coder", "reasoning")
-"""文本分类并行检索的关键字：通用对话 / 指令 / 编程 / 推理四类代表。"""
+TEXT_SEARCH_TERMS: tuple[str, ...] = ("chat", "instruct", "coder", "reasoning", "GGUF")
+"""文本分类并行检索的关键字：通用对话 / 指令 / 编程 / 推理四类代表 + GGUF。
+
+``GGUF`` 用来覆盖社区量化仓库（如 ``unsloth/Qwen3.8-27B-GGUF``）：这类仓库名常常
+不带 chat / instruct，只按能力词检索会整批漏掉；拿到结果后再由 :func:`matches_filter`
+按能力域精确归类，扩散 / 视频 / 音频的 GGUF 不会因此混进文本列表。
+"""
 
 IMAGE_SEARCH_TERMS: tuple[str, ...] = (*PAINT_SEARCH_TERMS, "vision", "Qwen-VL", "OCR")
 """图像分类并行检索：生成家族 + 视觉理解代表（看图与画图合并检索）。"""
@@ -505,6 +511,22 @@ _FILTER_GROUPS: dict[str, tuple[str, ...]] = {
 """浏览页合并分类：能力域 → 内部细分（运行页仍按内部 key 区分用途）。"""
 
 
+def is_gguf_item(item: ModelSummary) -> bool:
+    """是否是 GGUF 仓库（标签或仓库名标注，用于体积估算与文本分类）。"""
+    tags = {tag.casefold() for tag in item.tags}
+    return "gguf" in tags or item.name.casefold().endswith("-gguf") or item.repo.casefold().endswith("-gguf")
+
+
+def _is_gguf_text(item: ModelSummary) -> bool:
+    """GGUF 仓库默认是 llama.cpp 文本模型（媒体类已在调用前排除）。
+
+    社区量化仓库（如 ``unsloth/Qwen3.8-27B-GGUF``）常常没有任务标签、名字里也不带
+    chat / instruct，只按能力词判断会整批漏掉；GGUF 又确实是跑文本推理的格式，
+    因此作为文本分类的兜底信号。
+    """
+    return is_gguf_item(item)
+
+
 def _matches_single(item: ModelSummary, filter_key: str) -> bool:
     """单个内部细分（对话 / 编程 / 推理 / 看图 / 画图 / 视频 / 音频）是否命中。"""
     matcher = _MEDIA_MATCHERS.get(filter_key)
@@ -531,7 +553,7 @@ def matches_filter(item: ModelSummary, filter_key: str) -> bool:
     if group is not None:
         if filter_key == "text" and (_is_paint(item) or _is_video(item) or _is_audio(item)):
             return False
-        return any(_matches_single(item, key) for key in group)
+        return any(_matches_single(item, key) for key in group) or (filter_key == "text" and _is_gguf_text(item))
     return _matches_single(item, filter_key)
 
 
@@ -591,7 +613,7 @@ def sort_browse_items(
 
 
 def filter_by_name(items: tuple[ModelSummary, ...], query: str) -> tuple[ModelSummary, ...]:
-    """按名称筛选当前页结果：仓库名 / 模型名 / 中文名任一包含关键字即可。
+    """按名称过滤结果：仓库名 / 模型名 / 中文名任一包含关键字即可。
 
     关键字去首尾空白、大小写不敏感；空查询原样返回，避免列表无谓重建。
     """
@@ -634,8 +656,7 @@ def local_fit_size(item: ModelSummary) -> int:
     估算单份 Q4 GGUF；解析不到参数量时返回 0（未知，保留）。非 GGUF 仓库仍用
     接口给出的整仓体积。
     """
-    tags = {tag.casefold() for tag in item.tags}
-    is_gguf = "gguf" in tags or item.name.casefold().endswith("-gguf") or item.repo.casefold().endswith("-gguf")
+    is_gguf = is_gguf_item(item)
     if not is_gguf:
         return item.storage_size
     params = model_param_billions(item.name or item.repo.rsplit("/", 1)[-1])

@@ -20,21 +20,31 @@ from ._compat import (
 class ModelsSearchMixin:
     """ADR 0046 P4 迁移的模型页方法。"""
 
+    def _server_keyword(self) -> str:
+        """本次请求交给 ModelScope 的关键字。
+
+        名称搜索优先：新发布 / 冷门仓库（如 `unsloth` 的 GGUF）往往不在当前页，
+        只过滤本地结果会让人以为「搜不到」，所以名称框非空时直接向服务端按名称检索；
+        为空时回到分类关键字（文本 / 图像走多关键字合并）。
+        """
+        return self._name_filter.strip() or self._filter_query
+
     def start_search(self, page: int, *, force: bool = False) -> None:
-        """按当前筛选拉取指定页；命中新鲜缓存时直接展示，``force`` 跳过缓存。"""
+        """按当前筛选 / 名称搜索拉取指定页；命中新鲜缓存时直接展示，``force`` 跳过缓存。"""
         if self._searching:
-            # 切换分类时上一页请求还没回来：记下最新目标，等它结束后再拉，
+            # 切换分类 / 输入名称时上一页请求还没回来：记下最新目标，等它结束后再拉，
             # 不能直接 return，否则 chip 切了但列表仍是旧分类 / 空列表。
             self._pending_search = (max(1, page), force)
             return
         target = max(1, page)
-        key = _owner.cache_key(self._filter_query, target, _owner._PAGE_SIZE, self._sort_key)
+        keyword = self._server_keyword()
+        key = _owner.cache_key(keyword, target, _owner._PAGE_SIZE, self._sort_key)
         cached = self._list_cache.get(key)
         self._page = target
         if cached is not None:
             self._render_search(cached.search)
             if cached.fresh and not force:
-                self._log(f"模型列表命中缓存（{cached.age:.0f}s 前）：{self._filter_query or '全部'}")
+                self._log(f"模型列表命中缓存（{cached.age:.0f}s 前）：{keyword or '全部'}")
                 return
         self._searching = True
         text = f"正在加载第 {self._page} 页…" if cached is None else f"正在刷新第 {self._page} 页…"
@@ -44,7 +54,7 @@ class ModelsSearchMixin:
             self._search_work,
             self._list_cache,
             key,
-            self._filter_query,
+            keyword,
             self._page,
             _owner._PAGE_SIZE,
             self._sort_key,
@@ -236,7 +246,7 @@ class ModelsSearchMixin:
         self._sync_download_buttons()
         local_view = self._source_filter == "installed"
         pages = 1 if local_view else max(1, _owner.math.ceil(result.total / result.page_size)) if result.total else 1
-        matched = f" · 名称筛选 {len(items)} 条" if self._name_filter else ""
+        matched = f" · 名称搜索 {len(items)} 条" if self._name_filter else ""
         if hidden:
             matched += f" · 已隐藏无效 {hidden} 个"
         if hidden:
@@ -252,7 +262,7 @@ class ModelsSearchMixin:
                     self.models.setCurrentRow(row)
                     break
         if not items:
-            self._log("当前页没有匹配的模型，可切换筛选或翻页")
+            self._log("没有匹配的模型，可换个名称、切换分类或翻页")
 
     def _on_model_selected(self, current: int) -> None:
         """选中行变化：只重抛光旧 / 新两行（几百行时逐行抛光会明显卡顿）。"""
