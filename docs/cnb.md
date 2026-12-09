@@ -67,8 +67,8 @@ make push
   不会出现「CI 悄悄改了锁文件」。
 - **Qt 运行库**：容器没有 X / Wayland，测试统一 `QT_QPA_PLATFORM=offscreen`，但 PySide6 仍需要
   `libegl1` / `libxkbcommon-x11-0` 等系统库，缺失会在 import 阶段直接失败。
-- **apt 与 uv**：只有质量门禁与测试需要 apt（`make` / Qt 系统库），先把 Debian 源换成腾讯云镜像再更新索引
-  （官方源在 CNB 上实测 3 分钟级）；uv 用 `python -m pip install uv` 装，不额外装 git。
+- **apt 与 uv**：只有质量门禁与测试需要 apt（`make` / `git` / Qt 系统库），先把 Debian 源换成腾讯云镜像再更新索引
+  （官方源在 CNB 上实测 3 分钟级）；uv 用 `python -m pip install uv` 装。`gittool` 的用例会真的调用 `git`，slim 镜像里必须装。
 - **不要改 `CNB_PYPI_REPO` 之外的发版路径**：官方 PyPI 走 GitHub OIDC，CNB 没有对应 OIDC 绑定，
   两边都推同一版本会造成「谁先到谁赢」的覆盖风险。
 

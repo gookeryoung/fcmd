@@ -41,7 +41,7 @@ env:
     sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g; s|security.debian.org|mirrors.cloud.tencent.com|g' "$f"
   done
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends make ca-certificates
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends make git ca-certificates
 
 # PySide2 / PySide6 的 Linux wheel 依赖系统 GL/EGL、GLib 与输入库，缺库时 import 直接失败
 .qt-runtime: &qt-runtime |
@@ -61,7 +61,8 @@ env:
     libxcb1 libxcb-render0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 \
     libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
     libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 \
-    libxrender1 libxext6 libxi6 libsm6 libice6 fonts-dejavu-core
+    libxrender1 libxext6 libxi6 libsm6 libice6 fonts-dejavu-core \
+    git
 
 # 质量门禁：文档门禁（gitkeep / ADR / 约束台账）+ ruff + pyrefly（Linux 平台口径）
 .quality: &quality

@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,28 @@ import pytest
 from fcmd.gui.compat import install as _install_qt_compat
 
 _install_qt_compat()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _shared_qapplication() -> Iterator[None]:
+    """会话级 QApplication：Qt 控件必须先有 QApplication 才能构造。
+
+    此前多个 Qt 用例（如 ``RecommendationRow``）依赖「同进程里别的用例先创建过
+    QApplication」的隐式顺序；xdist 分片一旦换了派发顺序，工作进程就直接
+    ``Aborted``（Linux CI 实测 worker crashed）。这里每个工作进程显式建一次，
+    单文件运行 / IDE 单测 / 任意分片都不再依赖执行顺序。
+    """
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:  # pragma: no cover - 没装 Qt 绑定的环境
+        yield
+        return
+    if QApplication.instance() is None:
+        # 无显示器的 Linux（CI 容器）必须离屏；显式设置过的环境尊重外部配置
+        if sys.platform.startswith("linux") and "QT_QPA_PLATFORM" not in os.environ:
+            os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        QApplication([])
+    yield
 
 
 @pytest.fixture(scope="session", autouse=True)

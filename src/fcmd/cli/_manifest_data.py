@@ -404,7 +404,7 @@ LAYOUT: tuple[str, ...] = (
 )
 
 # 工具源码内容指纹（列表快路径的严格校验）
-DIGEST = "8f03fb873fe52a02f6eec6411b1eb12f"
+DIGEST = "f30fcb5a24ac3fe409e1665025828896"
 
 # 工具数与子命令总数（fcmd env 直接取用，免去导入全部工具模块）
 TOOL_COUNT = 116
