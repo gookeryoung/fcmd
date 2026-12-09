@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -105,12 +106,19 @@ class TestPiptoolDownload:
 class TestPiptoolFreeze:
     """``f`` 导出依赖。"""
 
-    def test_freeze(self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_freeze(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        tmp_path: Path,
+    ) -> None:
         captured: list[Any] = []
         _patch_tool_run(monkeypatch, captured)
+        monkeypatch.chdir(tmp_path)
         assert run_tool("piptool", ["f"]) == 0
         assert len(captured) == 1
-        assert "pip freeze --exclude-editable > requirements.txt" in captured[0]
+        assert captured[0] == ["pip", "freeze", "--exclude-editable"]
+        assert (tmp_path / "requirements.txt").is_file()
         assert "依赖已导出到 requirements.txt" in capsys.readouterr().out
 
     def test_freeze_failure_no_message(

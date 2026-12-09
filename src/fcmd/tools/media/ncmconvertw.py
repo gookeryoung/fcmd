@@ -190,7 +190,8 @@ def _aes_ecb_decrypt(data: bytes, key: bytes) -> bytes:
         raise NcmError("未安装 cryptography 库，请安装: pip install fcmd[crypto]") from exc
     if not data or len(data) % 16:
         raise NcmError(f"加密数据长度不是 16 的整数倍: {len(data)}")
-    decryptor = Cipher(algorithms.AES(key), modes.ECB()).decryptor()
+    # NCM 容器格式规定的就是 AES-ECB；这里只解密用户本地文件，不用于新数据加密。
+    decryptor = Cipher(algorithms.AES(key), modes.ECB()).decryptor()  # nosec B305
     return decryptor.update(data) + decryptor.finalize()
 
 

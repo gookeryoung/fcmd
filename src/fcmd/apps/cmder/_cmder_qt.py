@@ -1350,7 +1350,7 @@ class CmderQtWindow(QMainWindow):
         completed = subprocess.run(
             command,
             cwd=str(cwd),
-            shell=True,
+            shell=True,  # nosec B602 - 用户命令栏的语义就是交给 shell 展开
             capture_output=True,
             text=True,
             timeout=600,

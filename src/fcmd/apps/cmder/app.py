@@ -97,6 +97,7 @@ from fcmd.gui import config as _guiconfig
 from fcmd.gui import geometry as _geometry
 from fcmd.gui import theme as _guitheme
 from fcmd.gui.settings import SettingsStore
+from fcmd.shared.safeextract import safe_extract_tar, safe_extract_zip
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -1315,8 +1316,7 @@ def extract_archive_members(archive: Path, members: Sequence[ArchiveMember], des
             selected = [
                 info for info in handle.infolist() if _member_in_scope(info.filename, wanted) and not info.is_dir()
             ]
-            for info in selected:
-                handle.extract(info, destination)
+            safe_extract_zip(handle, destination, selected)
         return len(selected)
     if lower.endswith((".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz")):
         with tarfile.open(archive) as handle:
@@ -1325,7 +1325,7 @@ def extract_archive_members(archive: Path, members: Sequence[ArchiveMember], des
                 for info in handle.getmembers()
                 if (info.isfile() or info.isdir()) and _member_in_scope(info.name, wanted)
             ]
-            handle.extractall(path=destination, members=selected, filter="data")
+            safe_extract_tar(handle, destination, selected)
         return sum(1 for info in selected if info.isfile())
     extract_archive_to(archive, destination)
     return 1

@@ -103,13 +103,13 @@ class TestSshcopyidLinux:
             == 0
         )
         cmd, kwargs = captured[0]
-        assert "sshpass -e ssh -p 2222" in cmd
+        assert cmd[:5] == ["sshpass", "-e", "ssh", "-p", "2222"]
         assert "ConnectTimeout=15" in cmd
         assert "root@host.example.com" in cmd
-        assert str(key) in cmd
-        assert kwargs["shell"] is True
+        assert "shell" not in kwargs
         assert kwargs["env"]["SSHPASS"] == "secret"
         assert kwargs["capture_output"] is True
+        assert kwargs["stdin"].name == str(key)
         assert "SSH 密钥已部署到 root@host.example.com:2222" in capsys.readouterr().out
 
     def test_linux_expands_tilde_keypath(
@@ -127,7 +127,7 @@ class TestSshcopyidLinux:
         captured: list[tuple[Any, dict[str, Any]]] = []
         monkeypatch.setattr("fcmd.tools.dev.sshcopyid.subprocess.run", _fake_run_factory(captured))
         assert run_tool("sshcopyid", ["host.example.com", "root", "secret"]) == 0
-        assert str(key) in captured[0][0]
+        assert captured[0][1]["stdin"].name == str(key)
 
     def test_linux_failure_prints_fallback(
         self,
@@ -152,6 +152,18 @@ class TestSshcopyidLinux:
         out = capsys.readouterr().out
         assert "部署失败，可手动执行: ssh-copy-id -p 2222 root@host.example.com" in out
         assert "SSH 密钥已部署" not in out
+
+    def test_rejects_option_injection(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        key = _key_file(tmp_path)
+        captured: list[tuple[Any, dict[str, Any]]] = []
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr("fcmd.tools.dev.sshcopyid.subprocess.run", _fake_run_factory(captured))
+        assert run_tool("sshcopyid", ["host;id", "root", "secret", "--keypath", str(key)]) == 1
+        assert captured == []
 
 
 class TestSshcopyidWindows:
@@ -180,11 +192,12 @@ class TestSshcopyidWindows:
             == 0
         )
         cmd, kwargs = captured[0]
-        assert cmd.startswith(r"C:\Tools\plink.exe -ssh -pw secret -batch")
-        assert " -P 2222" in cmd
-        assert kwargs["shell"] is True
+        assert cmd[:5] == [r"C:\Tools\plink.exe", "-ssh", "-pw", "secret", "-batch"]
+        assert "-P" in cmd and "2222" in cmd
+        assert "shell" not in kwargs
         # Windows 分支不捕获输出（tty 透传）
-        assert "capture_output" not in kwargs
+        assert kwargs["capture_output"] is False
+        assert kwargs["stdin"].name == str(key)
         assert "SSH 密钥已部署到 root@host.example.com:2222" in capsys.readouterr().out
 
     def test_windows_openssh_path_prefix(
@@ -202,7 +215,9 @@ class TestSshcopyidWindows:
         captured: list[tuple[Any, dict[str, Any]]] = []
         monkeypatch.setattr("fcmd.tools.dev.sshcopyid.subprocess.run", _fake_run_factory(captured))
         assert run_tool("sshcopyid", ["host.example.com", "root", "secret", "--keypath", str(key)]) == 0
-        assert captured[0][0].startswith(r"C:\Windows\System32\OpenSSH\ssh.exe -p 22")
+        cmd = captured[0][0]
+        assert cmd[0] == r"C:\Windows\System32\OpenSSH\ssh.exe"
+        assert cmd[1:3] == ["-p", "22"]
 
 
 class TestWindowsSshDetection:

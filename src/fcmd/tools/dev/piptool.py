@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 import fcmd as fx
 from fcmd.infras.dev import expand_packages, filter_protected
@@ -19,9 +20,9 @@ from fcmd.infras.dev import expand_packages, filter_protected
 __tool_aliases__ = ["pipt"]
 
 
-def _run(cmd: str | list[str], *, shell: bool = False) -> None:
+def _run(cmd: list[str]) -> None:
     """执行命令，非零返回码转换为任务失败。"""
-    result = subprocess.run(cmd, shell=shell, check=False)
+    result = subprocess.run(cmd, check=False)
     if result.returncode != 0:
         raise RuntimeError(f"命令执行失败（退出码 {result.returncode}）: {cmd}")
 
@@ -75,7 +76,10 @@ def download(packages: list[str], offline: bool = False) -> None:
 @fx.tool("piptool", subcommand="f", help="导出依赖")
 def freeze() -> None:
     """执行 ``pip freeze --exclude-editable > requirements.txt`` 并提示。"""
-    _run("pip freeze --exclude-editable > requirements.txt", shell=True)
+    result = subprocess.run(["pip", "freeze", "--exclude-editable"], check=False, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"命令执行失败（退出码 {result.returncode}）: pip freeze --exclude-editable")
+    Path("requirements.txt").write_text(result.stdout or "", encoding="utf-8")
     print("依赖已导出到 requirements.txt")
 
 

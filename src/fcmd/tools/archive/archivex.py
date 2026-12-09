@@ -28,6 +28,7 @@ import fcmd
 from fcmd.core.result import emit_result, report_error
 from fcmd.infras.filefilter import DEFAULT_IGNORE_EXTS, DEFAULT_IGNORE_SPEC, IgnoreSpec, should_skip_parts
 from fcmd.shared.proc import run_decoded
+from fcmd.shared.safeextract import safe_extract_tar, safe_extract_zip
 
 __all__ = [
     "create_archive",
@@ -195,11 +196,10 @@ def extract_archive(filepath: Path, output: Path) -> None:
 
     if fmt == "zip":
         with zipfile.ZipFile(filepath) as zf:
-            zf.extractall(output)
+            safe_extract_zip(zf, output)
     elif fmt == "tar":
         with tarfile.open(filepath) as tf:
-            # Python 3.12+ 要求 filter 参数（PEP 706），低版本默认无过滤
-            tf.extractall(output, filter="data")
+            safe_extract_tar(tf, output)
     elif fmt == "gz":
         _extract_single(filepath, output, gzip.open)
     elif fmt == "bz2":

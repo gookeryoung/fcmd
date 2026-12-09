@@ -161,6 +161,15 @@ class TestExtractArchive:
         extract_archive(archive, out)
         assert (out / "a.txt").read_text() == "hello"
 
+    def test_tar_rejects_path_traversal(self, tmp_path: Path) -> None:
+        """tar 成员带 ``..`` 时拒绝解压，不写到输出目录之外。"""
+        archive = tmp_path / "evil.tar"
+        _make_tar(archive, {"../evil.txt": "pwned"})
+        out = tmp_path / "out"
+        with pytest.raises(ValueError, match="上跳片段"):
+            extract_archive(archive, out)
+        assert not (tmp_path / "evil.txt").exists()
+
     def test_tar_gz(self, tmp_path: Path) -> None:
         """解压 tar.gz 归档。"""
         archive = tmp_path / "test.tar.gz"

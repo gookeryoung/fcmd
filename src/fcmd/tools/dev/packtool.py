@@ -25,6 +25,7 @@ from pathlib import Path
 
 import fcmd as fx
 from fcmd.infras.filefilter import DEFAULT_IGNORE_DIRS, IgnoreSpec, should_ignore, to_shutil_ignore
+from fcmd.shared.safeextract import safe_extract_zip
 
 __all__ = [
     "build_wheel",
@@ -163,7 +164,7 @@ def install_embed_python(version: str = "3.10", output_dir: Path = Path("python"
         print(f"下载完成: {cache_file}")
 
     with zipfile.ZipFile(cache_file, "r") as zf:
-        zf.extractall(output_dir)
+        safe_extract_zip(zf, output_dir)
 
     print(f"嵌入式 Python 安装完成: {output_dir}")
 

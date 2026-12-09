@@ -289,7 +289,7 @@ class ScanCache:
                 placeholders = ",".join("?" * len(keys))
                 rows = conn.execute(
                     "SELECT path, size, mtime_ns, encoding, has_hit, matches FROM entries "
-                    f"WHERE cache_key = ? AND path IN ({placeholders})",
+                    f"WHERE cache_key = ? AND path IN ({placeholders})",  # nosec B608 - placeholders 仅由 ? 组成，值全部绑定
                     [cache_key, *keys],
                 ).fetchall()
                 stored = {row[0]: row for row in rows}

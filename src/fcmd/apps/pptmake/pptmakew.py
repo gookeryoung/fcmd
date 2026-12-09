@@ -306,7 +306,7 @@ def pack_assets(
         if not source.is_file():
             missing.append(ref)
             continue
-        digest = hashlib.sha1(source.read_bytes()).hexdigest()[:8]
+        digest = hashlib.sha1(source.read_bytes(), usedforsecurity=False).hexdigest()[:8]
         name = f"{safe_filename(source.stem, fallback='image')}-{digest}{source.suffix.lower()}"
         dest = assets / name
         assets.mkdir(parents=True, exist_ok=True)

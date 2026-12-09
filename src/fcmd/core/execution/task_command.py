@@ -80,7 +80,7 @@ def _run_subprocess_command(cmd: str | list[str], spec: TaskSpec[Any]) -> None:
         result = run_decoded(
             cast(str | list[str], cmd),
             capture=not (verbose or passthrough),
-            shell=not is_list,
+            shell=not is_list,  # nosec B604 - ``run`` 字段语义即 shell 命令；``cmd`` 列表不经过 shell
             cwd=cwd,
             env=run_env,
             timeout=timeout,

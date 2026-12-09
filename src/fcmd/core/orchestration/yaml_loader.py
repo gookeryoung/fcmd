@@ -111,7 +111,7 @@ def _safe_load(text: str) -> Any:
     便于调用方统一捕获 ``ValueError`` 处理所有 YAML 解析失败场景。
     """
     try:
-        return yaml.load(text, Loader=_YAML_LOADER)
+        return yaml.load(text, Loader=_YAML_LOADER)  # nosec B506 - 固定使用 SafeLoader，不构造任意对象
     except yaml.YAMLError as exc:
         raise ValueError(f"YAML 解析失败: {exc}") from exc
 

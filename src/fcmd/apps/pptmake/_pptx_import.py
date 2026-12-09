@@ -391,7 +391,7 @@ def _chart_data(slide: Any) -> tuple[str, tuple[str, ...], str] | None:
 def _extract_image(shape: Any, assets_dir: Path, stem: str) -> str:
     """把图片按内容哈希写进 ``*.assets/``，返回相对模板文件的路径。"""
     image = shape.image
-    digest = hashlib.sha1(image.blob).hexdigest()[:8]
+    digest = hashlib.sha1(image.blob, usedforsecurity=False).hexdigest()[:8]
     suffix = f".{image.ext}" if image.ext else ".png"
     assets_dir.mkdir(parents=True, exist_ok=True)
     name = f"{stem}-{digest}{suffix}"

@@ -33,6 +33,7 @@ from fcmd.apps.llm.llmbase import (
     run_command,
 )
 from fcmd.console import Table, get_console
+from fcmd.shared.safeextract import safe_extract_zip
 
 __all__ = [
     "CONVERT_OUTTYPES",
@@ -363,7 +364,7 @@ def _extract_source_archive(archive: Path, repo: Path) -> bool:
     try:
         staging.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(archive) as bundle:
-            bundle.extractall(staging)
+            safe_extract_zip(bundle, staging)
         entries = list(staging.iterdir())
         roots = [item for item in entries if item.is_dir()]
         if len(roots) == 1 and len(entries) == 1:
@@ -375,7 +376,7 @@ def _extract_source_archive(archive: Path, repo: Path) -> bool:
             for item in entries:
                 item.replace(repo / item.name)
         return (repo / CONVERT_SCRIPT).is_file()
-    except (OSError, zipfile.BadZipFile):
+    except (OSError, zipfile.BadZipFile, ValueError):
         return False
     finally:
         shutil.rmtree(staging, ignore_errors=True)

@@ -523,7 +523,7 @@ def add_path_allowlist(ruleset: RuleSet, path: str, *, name: str = "") -> RuleSe
     """
     import hashlib
 
-    digest = hashlib.sha1(path.encode("utf-8")).hexdigest()[:8]
+    digest = hashlib.sha1(path.encode("utf-8"), usedforsecurity=False).hexdigest()[:8]
     rule_id = f"allow_{digest}"
     if ruleset.find(rule_id) is not None:
         return ruleset

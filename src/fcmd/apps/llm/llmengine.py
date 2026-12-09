@@ -42,6 +42,7 @@ from fcmd.apps.llm.llmbase import (
 )
 from fcmd.console import Table, get_console
 from fcmd.infras.jsonio import read_json_file, write_json_atomic
+from fcmd.shared.safeextract import safe_extract_zip
 
 __all__ = [
     "ENGINE_VARIANTS",
@@ -779,8 +780,8 @@ def _extract_zip(archive: Path, target: Path, *, remove: bool = True) -> None:
     """
     try:
         with zipfile.ZipFile(archive) as bundle:
-            bundle.extractall(target)
-    except (zipfile.BadZipFile, OSError) as exc:
+            safe_extract_zip(bundle, target)
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
         raise ServeError(f"解压失败: {archive}（{exc}）") from exc
     finally:
         if remove:
