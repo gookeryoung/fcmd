@@ -109,6 +109,13 @@ env:
   stages:
     - name: 准备 uv
       script: *bootstrap
+    - name: 记录运行环境
+      # CNB 里 nproc / os.cpu_count() 是宿主机核数（常见 64），但容器配额通常只有
+      # 8 核；排查超时 / OOM 时先看这一行，别再按 nproc 调并行度。
+      script: |
+        set -eu
+        echo "host_cpus=$(nproc) host_mem_mb=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"
+        df -h .
     - name: 安装 Qt 运行库
       script: *qt-runtime
     - name: 同步依赖
