@@ -1,0 +1,325 @@
+# .cnb.yml —— CNB（cnb.cool）流水线
+#
+# 平台分工（不重叠、不互相依赖）：
+#   - CNB：Linux 上的质量门禁 + 发布制品（sdist / wheel / Release 附件 / 可选 CNB PyPI 制品库）
+#   - GitHub Actions：官方 PyPI（OIDC，见 .github/workflows/release.yml）与 Windows / Linux 便携包（fspack，需原生工具链）
+#
+# 版本驱动发布：make bump → bump-my-version 改 pyproject / __init__ + 打 tag vX.Y.Z
+#                → make push（含 --tags）→ tag_push → 版本一致性校验 → 构建 → 发布 → Release 附件
+# 版本号唯一来源是 pyproject.toml；tag、__init__.__version__ 不一致时流水线在第一步失败，
+# 不会产出「tag 是 v0.3.21、包是 0.3.20」这类错版制品。
+#
+# 语法参考：https://docs.cnb.build/zh/build/grammar.html
+# 说明文档：docs/cnb.md
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+  # 本仓库 GUI 测试全部离屏运行，流水线容器没有 X / Wayland
+  QT_QPA_PLATFORM: offscreen
+  UV_DEFAULT_INDEX: https://pypi.org/simple
+  UV_LINK_MODE: copy
+  # 锁文件已提交，禁止流水线隐式更新 uv.lock（口径同 GitHub CI 的 --frozen）
+  UV_FROZEN: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # 可选：创建 CNB PyPI 制品库后填成 https://pypi.cnb.build/<组织>/<制品库>/-/packages/simple
+  # 留空则跳过「发布到 CNB 制品库」，只做构建 + Release；详见 docs/cnb.md
+  CNB_PYPI_REPO: ""
+
+# ===== 可复用片段 =====
+
+.bootstrap: &bootstrap |
+  set -eu
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    git make ca-certificates
+  python -m pip install --quiet --upgrade uv
+
+.qt-runtime: &qt-runtime |
+  set -eu
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 \
+    libdbus-1-3 libfontconfig1 libxcb-cursor0
+
+# 质量门禁：文档门禁（gitkeep / ADR / 约束台账）+ ruff + pyrefly（Linux 平台口径）
+.quality: &quality
+  name: 质量门禁
+  docker:
+    image: python:3.13-slim
+    volumes:
+      - /root/.cache/uv:copy-on-write
+  stages:
+    - name: 准备工具链
+      script: *bootstrap
+    - name: 文档与约束台账
+      script: |
+        set -eu
+        uv sync --frozen --extra lint
+        make check-docs
+    - name: Ruff 与 Pyrefly（linux）
+      script: |
+        set -eu
+        make lint
+        make typecheck-ci
+
+# 测试基线：单个 Python 版本的容器、缓存与任务序列；版本 / 全量口径由各 Pipeline 覆写
+.test-pipeline: &test-pipeline
+  # 与 GitHub CI 的 changes job 同口径：只有代码 / 工具链改动才跑测试，文档与治理文件只走质量门禁
+  ifModify:
+    - "src/**"
+    - "tests/**"
+    - "scripts/**"
+    - "pyproject.toml"
+    - "uv.lock"
+    - "ruff.toml"
+    - "pyrefly.toml"
+    - "pytest.ini"
+    - ".coveragerc"
+    - "Makefile"
+    - ".cnb.yml"
+  docker:
+    image: python:3.13-slim
+    volumes:
+      - /root/.cache/uv:copy-on-write
+  stages:
+    - name: 准备工具链
+      script: *bootstrap
+    - name: 安装 Qt 运行库
+      script: *qt-runtime
+    - name: 同步依赖
+      script: |
+        set -eu
+        uv sync --frozen --extra test
+    - name: 运行测试
+      timeout: 30
+      script: |
+        set -eu
+        if [ "${FULL:-0}" = "1" ]; then
+          # 全量裁判口径（与本地 make cov 一致）：连 slow 一起跑，并跑覆盖率门禁
+          uv run --frozen pytest -n auto --durations=25 --cov --cov-report=term-missing
+        else
+          uv run --frozen pytest -m "not slow" -n auto --durations=25
+        fi
+
+# ===== 主力分支：push 全量（3.10 / 3.13 / 3.14），PR 只跑 3.13 快检 =====
+"(main|develop)":
+  push:
+    - <<: *quality
+    - <<: *test-pipeline
+      name: test-3.10
+      docker:
+        image: python:3.10-slim
+        volumes:
+          - /root/.cache/uv:copy-on-write
+    - <<: *test-pipeline
+      name: test-3.13
+    # 3.14 是唯一全量裁判（含 slow + 覆盖率门禁），与 GitHub CI 的 3.14 job 同口径
+    - <<: *test-pipeline
+      name: test-3.14
+      env:
+        FULL: "1"
+      docker:
+        image: python:3.14-slim
+        volumes:
+          - /root/.cache/uv:copy-on-write
+  pull_request:
+    - <<: *quality
+    - <<: *test-pipeline
+      name: test-3.13
+  # 页面「手动触发」：全量口径（用于排查 / 发版前复检，可绕过 PR 的收窄范围）
+  web_trigger:
+    - <<: *test-pipeline
+      name: 全量门禁（手动）
+      env:
+        FULL: "1"
+
+# ===== tag vX.Y.Z：版本驱动发布 =====
+"v*":
+  tag_push:
+    - name: 发布制品
+      docker:
+        image: python:3.13-slim
+        volumes:
+          - /root/.cache/uv:copy-on-write
+          - /root/.cache/pip:copy-on-write
+      stages:
+        - name: 准备工具链
+          script: *bootstrap
+
+        # 版本唯一来源：pyproject；tag 与 __init__ 必须与它一致，否则不发布
+        - name: 版本一致性校验
+          script: |
+            set -eu
+            python - <<'PY'
+            import os, pathlib, re, sys, tomllib
+
+            version = tomllib.loads(
+                pathlib.Path("pyproject.toml").read_text(encoding="utf-8")
+            )["project"]["version"]
+            init_version = re.search(
+                r'^__version__ = "([^"]+)"',
+                pathlib.Path("src/fcmd/__init__.py").read_text(encoding="utf-8"),
+                re.M,
+            ).group(1)
+            tag = os.environ["CNB_BRANCH"]
+
+            problems = []
+            if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+                problems.append(f"tag {tag!r} 不是 vX.Y.Z 形式")
+            if tag != f"v{version}":
+                problems.append(f"tag {tag} != pyproject 版本 v{version}")
+            if init_version != version:
+                problems.append(f"__init__ {init_version} != pyproject {version}")
+            if problems:
+                print("版本不一致：" + "；".join(problems))
+                sys.exit(1)
+            print(f"版本一致：{tag}")
+            PY
+
+        # Tag 可能指向没走过 push 流水线的 commit：发布前在 3.13 上跑一遍快检再动手
+        - name: 安装 Qt 运行库
+          script: *qt-runtime
+
+        - name: 发布前快检
+          timeout: 30
+          script: |
+            set -eu
+            uv sync --frozen --extra test
+            uv run --frozen pytest -m "not slow" -n auto
+
+        - name: 构建 sdist 与 wheel
+          script: |
+            set -eu
+            rm -rf dist
+            uv build
+            ls -l dist
+
+        # 制品自检：防止「打包成功但内容不对」——入口缺失、版本写错、依赖装不上
+        - name: 制品自检
+          script: |
+            set -eu
+            python - <<'PY'
+            import glob, pathlib, re, tomllib, zipfile
+
+            version = tomllib.loads(
+                pathlib.Path("pyproject.toml").read_text(encoding="utf-8")
+            )["project"]["version"]
+            wheels = glob.glob(f"dist/fcmd-{version}-*.whl")
+            sdist = glob.glob(f"dist/fcmd-{version}.tar.gz")
+            assert len(wheels) == 1, f"wheel 数量异常: {wheels}"
+            assert len(sdist) == 1, f"sdist 数量异常: {sdist}"
+
+            with zipfile.ZipFile(wheels[0]) as zf:
+                names = zf.namelist()
+                assert "fcmd/cli/main.py" in names, "wheel 缺少 fcmd/cli/main.py"
+                meta = next(n for n in names if n.endswith(".dist-info/METADATA"))
+                meta_text = zf.read(meta).decode("utf-8")
+                assert f"Version: {version}" in meta_text, "wheel 元数据版本不符"
+                entry_points = next(
+                    n for n in names if n.endswith(".dist-info/entry_points.txt")
+                )
+                ep_lines = [
+                    line for line in zf.read(entry_points).decode("utf-8").splitlines()
+                    if "=" in line and not line.strip().startswith("[")
+                ]
+                assert len(ep_lines) >= 100, f"入口点只有 {len(ep_lines)} 个，疑似丢失工具"
+            print(f"制品结构校验通过：wheel 入口点 {len(ep_lines)} 个")
+            PY
+            # 安装冒烟：不装依赖（PySide6 等由运行环境提供），只验证包可导入、版本可读
+            tmpdir="$(mktemp -d)"
+            uv pip install --quiet --no-deps --target "$tmpdir" dist/*.whl
+            PYTHONPATH="$tmpdir" python - <<'PY'
+            import fcmd
+            import tomllib, pathlib
+
+            expected = tomllib.loads(
+                pathlib.Path("pyproject.toml").read_text(encoding="utf-8")
+            )["project"]["version"]
+            assert fcmd.__version__ == expected, f"{fcmd.__version__} != {expected}"
+            print(f"安装冒烟通过：fcmd {fcmd.__version__}")
+            PY
+            rm -rf "$tmpdir"
+
+        - name: 生成校验和
+          script: |
+            set -eu
+            cd dist
+            sha256sum *.whl *.tar.gz > SHA256SUMS
+            cat SHA256SUMS
+
+        # 幂等：CNB 制品库同版本不可覆盖，--skip-existing 让重跑同一个 tag 不中断
+        - name: 发布到 CNB PyPI 制品库
+          if: |
+            [ -n "${CNB_PYPI_REPO}" ]
+          script: |
+            set -eu
+            uvx --quiet twine check dist/*.whl dist/*.tar.gz
+            export TWINE_USERNAME="${CNB_TOKEN_USER_NAME:-cnb}"
+            export TWINE_PASSWORD="${CNB_TOKEN}"
+            export TWINE_REPOSITORY_URL="${CNB_PYPI_REPO}"
+            uvx --quiet twine upload --skip-existing --disable-progress-bar \
+              dist/*.whl dist/*.tar.gz
+
+        - name: 生成 Release 说明
+          script: |
+            set -eu
+            python - <<'PY'
+            import os, pathlib, re, tomllib
+
+            version = tomllib.loads(
+                pathlib.Path("pyproject.toml").read_text(encoding="utf-8")
+            )["project"]["version"]
+            repo = os.environ.get("CNB_REPO_SLUG", "")
+            web = os.environ.get("CNB_WEB_ENDPOINT", "https://cnb.cool")
+            changelog_url = f"{web}/{repo}/-/blob/main/CHANGELOG.md" if repo else "CHANGELOG.md"
+
+            text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+            body = ""
+            for pattern in (rf"^## \[{re.escape(version)}\]", r"^## \[未发布\]"):
+                match = re.search(pattern + r".*$", text, re.M)
+                if match is None:
+                    continue
+                rest = text[match.end():]
+                nxt = re.search(r"^## \[", rest, re.M)
+                body = (rest[: nxt.start()] if nxt else rest).strip()
+                break
+            if not body:
+                body = os.environ.get("CNB_TAG_MESSAGE", "").strip() or "本版本变更详见 CHANGELOG.md。"
+
+            # Release 描述有长度上限：CHANGELOG 的「未发布」会跨多个版本累积，
+            # 超长时截断并保留完整链接，避免 descriptionFromFile 失败。
+            limit = 6000
+            if len(body) > limit:
+                body = body[:limit].rstrip() + "\n\n…（已截断，完整变更见 CHANGELOG.md）"
+
+            notes = (
+                f"## fcmd {version}\n\n"
+                f"变更记录：[CHANGELOG.md]({changelog_url})\n\n"
+                f"{body}\n"
+            )
+            pathlib.Path("RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
+            print(f"Release 说明已生成（正文 {len(body)} 字符，上限 {limit}）")
+            PY
+
+        # 先有 Release 才能挂附件；overlying 默认 false = 先删后建，重跑 tag 结果一致
+        - name: 创建 / 更新 Release
+          type: git:release
+          options:
+            title: fcmd $CNB_BRANCH
+            descriptionFromFile: RELEASE_NOTES.md
+            latest: true
+
+        - name: 上传 Release 附件
+          image: cnbcool/attachments:latest
+          settings:
+            attachments:
+              - "dist/*.whl"
+              - "dist/*.tar.gz"
+              - "dist/SHA256SUMS"
+          exports:
+            FILES: RELEASE_FILES
+
+        - name: 输出附件地址
+          script: |
+            echo "Release ${CNB_BRANCH} 附件：${RELEASE_FILES}"
+            echo "构建详情：${CNB_BUILD_WEB_URL}"

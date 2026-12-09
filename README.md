@@ -546,6 +546,8 @@ fcmd pymake chk               # 类型检查聚合（清理 + pyrefly + lint + f
 
 工具链独立配置文件：`ruff.toml` / `pyrefly.toml` / `pytest.ini` / `.coveragerc` / `.bumpversion.toml` / `uv.toml` / `.pre-commit-config.yaml`。`pyproject.toml` 仅含项目元数据。
 
+CI / 发布：GitHub Actions 负责官方 PyPI（OIDC）与 Windows / Linux 便携包；CNB（`.cnb.yml`）负责 Linux 质量门禁与 Tag 驱动的 Release 制品（sdist / wheel / 附件），平台分工与版本驱动链路见 [docs/cnb.md](docs/cnb.md)。
+
 ### 目录结构
 
 ```
