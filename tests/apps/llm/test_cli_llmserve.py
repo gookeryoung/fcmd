@@ -2719,6 +2719,53 @@ class TestConvertPrecheck:
         )
         llmconvert.check_convert_source(source, self._repo(tmp_path, ("ChatGLMModel",)))
 
+    def test_tokenizer_in_compat_dir_is_accepted(self, tmp_path: Path) -> None:
+        """Qwen4 布局：根目录只有 tiktoken / 远程代码分词器，标准分词器在 ``tokenizer-compat/``。"""
+        source = self._source(
+            tmp_path,
+            {"architectures": ["Qwen4MoeForConditionalGeneration"], "model_type": "qwen4_moe"},
+            tokenizer=False,
+        )
+        (source / "tiktoken.model").write_bytes(b"x")
+        (source / "tokenizer_config.json").write_text(
+            json.dumps(
+                {
+                    "tokenizer_class": "Qwen4Tokenizer",
+                    "auto_map": {"AutoTokenizer": ["tokenization_qwen4.Qwen4Tokenizer", None]},
+                }
+            ),
+            encoding="utf-8",
+        )
+        compat = source / "tokenizer-compat"
+        compat.mkdir()
+        (compat / "tokenizer.json").write_text("{}", encoding="utf-8")
+        (compat / "vocab.json").write_text("{}", encoding="utf-8")
+        (compat / "merges.txt").write_text("", encoding="utf-8")
+        llmconvert.check_convert_source(source, self._repo(tmp_path, ("Qwen4MoeForConditionalGeneration",)))
+
+    def test_compat_dir_with_vocab_merges_only_is_accepted(self, tmp_path: Path) -> None:
+        """只有 ``tokenizer-compat/vocab.json + merges.txt`` 也算完整（与转换脚本同口径）。"""
+        source = self._source(tmp_path, {"architectures": ["GPT2LMHeadModel"]}, tokenizer=False)
+        compat = source / "tokenizer-compat"
+        compat.mkdir()
+        (compat / "vocab.json").write_text("{}", encoding="utf-8")
+        (compat / "merges.txt").write_text("", encoding="utf-8")
+        llmconvert.check_convert_source(source, self._repo(tmp_path))
+
+    def test_remote_code_still_reported_without_any_standard_tokenizer(self, tmp_path: Path) -> None:
+        """``tokenizer-compat/`` 也没有标准分词器文件时，仍按远程代码报错（GLM-4 场景不变）。"""
+        source = self._source(tmp_path, {"architectures": ["ChatGLMModel"]}, tokenizer=False)
+        (source / "tokenizer.model").write_bytes(b"x")
+        (source / "tokenizer_config.json").write_text(
+            json.dumps({"auto_map": {"AutoTokenizer": ["tokenization_chatglm.ChatGLM4Tokenizer", None]}}),
+            encoding="utf-8",
+        )
+        compat = source / "tokenizer-compat"
+        compat.mkdir()
+        (compat / "config.json").write_text("{}", encoding="utf-8")
+        with pytest.raises(ServeError, match="trust_remote_code"):
+            llmconvert.check_convert_source(source, self._repo(tmp_path, ("ChatGLMModel",)))
+
     def test_invalid_config_json(self, tmp_path: Path) -> None:
         source = self._source(tmp_path, {"architectures": ["GPT2LMHeadModel"]})
         (source / "config.json").write_text("{", encoding="utf-8")

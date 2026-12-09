@@ -104,7 +104,7 @@ _BUILD_TAG_RE = re.compile(r"^b\d+$")
 _ACCESS_VIOLATION = 0xC0000005
 _ARCH_MAPPING_RE = re.compile(r"""^\s*["']([\w.]+)["']\s*:\s*["']([\w.-]+)["']\s*,\s*$""", re.MULTILINE)
 _ERROR_LINE_RE = re.compile(r"^[A-Za-z_][\w.]*(?:Error|Exception):\s")
-_TOKENIZER_HINT = "tokenizer.json 或 tokenizer.model 或 vocab.json + merges.txt"
+_TOKENIZER_HINT = "tokenizer.json / tokenizer.model / vocab.json + merges.txt（模型根目录或 tokenizer-compat/ 子目录）"
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,11 +196,46 @@ def _engine_architectures(repo: Path) -> tuple[set[str], dict[str, str]]:
     return registered, mapping
 
 
+_TOKENIZER_DIRS: tuple[str, ...] = ("", "tokenizer-compat")
+"""分词器可能所在的子目录（相对模型目录）。
+
+Qwen4 系列（Qwen4-35B-A3B 等）根目录只放 ``tiktoken.model`` + ``tokenization_qwen4.py``
+（需 ``trust_remote_code``），标准 ``tokenizer.json`` / ``vocab.json`` + ``merges.txt``
+放在 ``tokenizer-compat/``；llama.cpp 的 ``conversion/qwen4exp.py`` 同样会回退到该目录
+（``set_vocab`` 里把 ``dir_model`` 改成 ``tokenizer-compat``）。前置检查必须与转换脚本
+同一口径，否则明明能转换的模型会被判「缺少令牌器」。
+"""
+
+
+def _tokenizer_dir(source: Path) -> Path | None:
+    """返回含可用分词器资源的目录（根目录优先，其次 ``tokenizer-compat/``）。"""
+    for folder in _tokenizer_candidates(source):
+        if any((folder / item).is_file() for item in ("tokenizer.json", "tokenizer.model", "spiece.model")):
+            return folder
+        if (folder / "vocab.json").is_file() and (folder / "merges.txt").is_file():
+            return folder
+    return None
+
+
+def _tokenizer_candidates(source: Path) -> tuple[Path, ...]:
+    """分词器候选目录（根目录优先，其次 ``tokenizer-compat/``；不存在的目录不返回）。"""
+    folders = [source / name if name else source for name in _TOKENIZER_DIRS]
+    return tuple(folder for folder in folders if folder.is_dir())
+
+
+def _fast_tokenizer_dir(source: Path) -> Path | None:
+    """返回含「不依赖远程代码」分词器文件（tokenizer.json 或 BPE 表）的目录。"""
+    for folder in _tokenizer_candidates(source):
+        if (folder / "tokenizer.json").is_file():
+            return folder
+        if (folder / "vocab.json").is_file() and (folder / "merges.txt").is_file():
+            return folder
+    return None
+
+
 def _tokenizer_missing(source: Path) -> bool:
     """是否缺少任何一种可用的令牌器资源。"""
-    if any((source / name).is_file() for name in ("tokenizer.json", "tokenizer.model", "spiece.model")):
-        return False
-    return not ((source / "vocab.json").is_file() and (source / "merges.txt").is_file())
+    return _tokenizer_dir(source) is None
 
 
 def _needs_remote_tokenizer_code(source: Path) -> str | None:
@@ -210,6 +245,9 @@ def _needs_remote_tokenizer_code(source: Path) -> str | None:
     ``tokenizer_config.json`` 的 ``auto_map`` 里声明；llama.cpp 的
     ``get_vocab_base`` 调 ``AutoTokenizer.from_pretrained`` 时不传 ``trust_remote_code``，
     于是直接 ValueError。返回声明的类名（用于提示），不构成该情况时返回 ``None``。
+
+    有标准分词器文件（根目录或 ``tokenizer-compat/``）时转换脚本会直接用这些文件，
+    不进入远程代码分支（Qwen4 的根 ``auto_map`` 就属于这种可绕过的情况）。
     """
     try:
         tokenizer_config = json.loads((source / "tokenizer_config.json").read_text(encoding="utf-8"))
@@ -220,9 +258,7 @@ def _needs_remote_tokenizer_code(source: Path) -> str | None:
     auto_map = tokenizer_config.get("auto_map")
     if not isinstance(auto_map, dict) or "AutoTokenizer" not in auto_map:
         return None
-    if (source / "tokenizer.json").is_file():
-        return None
-    if (source / "vocab.json").is_file() and (source / "merges.txt").is_file():
+    if _fast_tokenizer_dir(source) is not None:
         return None
     value = auto_map.get("AutoTokenizer")
     first = value[0] if isinstance(value, list) and value else value

@@ -6,6 +6,7 @@
 ## [未发布]
 
 ### 修复
+- 修复 `Qwen4-35B-A3B` 等 Qwen4 模型无法转换、错误报「模型目录缺少转换必需的令牌器文件」：`llmconvert` 的前置检查只看模型根目录，而 Qwen4 仓库根目录只有 `tiktoken.model` + 需 `trust_remote_code` 的 `tokenization_qwen4.py`，标准 `tokenizer.json` / `vocab.json` + `merges.txt` 在 `tokenizer-compat/`——llama.cpp 的 `conversion/qwen4exp.py` 本来就会回退到该目录。现在 `_tokenizer_dir` 按「根目录 → `tokenizer-compat/`」找令牌器，远程代码分支只在没有标准分词器文件（`tokenizer.json` 或 BPE 表）时才触发，与转换脚本同口径；`Qwen4MoeForConditionalGeneration` 在引擎 b13042 / b13098 的转换脚本里均已注册，前置检查不再误拦截。
 - 修复 GUI 打包（fspack）后运行 `llmw` 等窗口程序时不断弹出 CMD 黑框：GUI 产物没有控制台，拉起控制台子进程时 Windows 会给每个子进程新建控制台窗口——`llmw` 概览页每秒采样 `nvidia-smi`（外加 `powershell` 查内存代数、`wsl.exe` / 转换 / 量化子进程），于是每秒闪一个黑框。新增 `fcmd.shared.proc.hidden_window_kwargs()`（用 `GetConsoleWindow` 判断父进程是否连着控制台，无控制台时按位或上 `CREATE_NO_WINDOW`，且不丢调用方已有标志），`run_decoded` 与 `llmbase.run_command` / `stream_command` 自动带上；同一口径用到 `cmder` 命令执行、`dynacalc` 求解器、`pptmake` 的 LibreOffice 转换、`docdiff` 的 `taskkill` 与 `videoconv` 的 `ffmpeg`。CLI / 源码运行时有控制台，行为不变。
 - 修复 `llmw` 模型页看不到 `unsloth` 等社区量化仓库：名称框此前只过滤当前页，不在当前页的新发布 / 冷门仓库（如 `unsloth/Qwen4-*`、`unsloth/Qwen3.8-27B-GGUF`）输入关键字也搜不到；现在名称框按关键字请求 ModelScope 服务端（清空后回到原分类分页），文本分类额外并行检索 `GGUF` 并在本地按「非媒体类 GGUF」兜底归类，因此「全部 / 文本」两处都能看到 unsloth 的模型。补充名称服务端搜索、GGUF 文本归类与媒体排除测试。
 - 修复 `llmw` 画图组件列表认不出新发布的 Qwen4 文本编码器：`_llmpaint` 的编码器识别按固定版本号（`qwen3` / `qwen2.5` …）前缀匹配，新版本 Qwen4 会被当成扩散主模型，导致 Z-Image / Qwen-Image 等仓库里的 `Qwen4-*-Instruct*.gguf` 不在「文本编码器」候选里、启动前提示缺组件。改为按「qwen + 版本号」前缀识别（`qwen4` / 后续版本自动生效），并排除 `qwen4-image` / `qwen4-edit` 这类扩散主模型；补充编码器分类与扫描 / 自动配对测试。
