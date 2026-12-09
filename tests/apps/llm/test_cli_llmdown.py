@@ -1405,3 +1405,35 @@ def test_quant_options_pick_single_mmproj() -> None:
     (option,) = quant_options(files)
     mmproj = [file.path for file in option.files if "mmproj" in file.path]
     assert mmproj == ["mmproj-F16.gguf"]
+
+
+class TestSiblingGgufRepo:
+    """纯权重仓库的量化版在独立 ``-GGUF`` 仓库：下载前用它给出可执行提示。"""
+
+    def test_finds_sibling_with_quantized_gguf(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from fcmd.apps.llm import llmdown
+
+        seen: list[str] = []
+
+        def fake_fetch(repo: str, source: str, revision: str | None = None, timeout: float = 1.0) -> list[ModelFile]:
+            seen.append(repo)
+            if repo == "org/model-GGUF":
+                return [ModelFile("model-UD-Q4_K_XL.gguf", 10)]
+            raise llmdown.ModelToolError("仓库不存在")
+
+        monkeypatch.setattr(llmdown, "fetch_files", fake_fetch)
+        assert llmdown.sibling_gguf_repo("org/model") == "org/model-GGUF"
+        assert seen[0] == "org/model-GGUF"
+
+    def test_returns_none_without_quantized_files(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from fcmd.apps.llm import llmdown
+
+        files = [ModelFile("config.json", 1), ModelFile("model.safetensors", 2)]
+        monkeypatch.setattr(llmdown, "fetch_files", lambda *args, **kwargs: files)
+        assert llmdown.sibling_gguf_repo("org/model") is None
+
+    def test_skips_gguf_repo_and_invalid_ident(self) -> None:
+        from fcmd.apps.llm import llmdown
+
+        assert llmdown.sibling_gguf_repo("org/model-GGUF") is None
+        assert llmdown.sibling_gguf_repo("model") is None

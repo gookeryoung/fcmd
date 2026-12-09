@@ -2407,14 +2407,29 @@ def test_model_quant_options_falls_back_source(monkeypatch: pytest.MonkeyPatch, 
         return selection
 
     monkeypatch.setattr(center, "select_source", fake)
-    options = center._BrowsePanel._quant_options_work("org/model", "hf-mirror")
+    listing = center._BrowsePanel._quant_options_work("org/model", "hf-mirror")
     assert calls == ["hf-mirror", "auto"]
-    assert options[0].label == "UD-Q4_K_XL"
+    assert listing.options[0].label == "UD-Q4_K_XL"
+
+
+def test_model_quant_options_detects_sibling_gguf_repo(monkeypatch: pytest.MonkeyPatch, window: Any) -> None:
+    """纯权重仓库没有量化 GGUF 时，后台顺便探出同名 -GGUF 兄弟仓库。"""
+    from fcmd.apps.llm import _llmw_qt_center as center
+    from fcmd.apps.llm.llmdown import ModelFile, SourceSelection
+
+    selection = SourceSelection("modelscope", (ModelFile("model.safetensors", 100), ModelFile("config.json", 1)))
+    monkeypatch.setattr(center, "select_source", lambda repo, source: selection)
+    monkeypatch.setattr(center, "sibling_gguf_repo", lambda repo, source="auto", revision=None: "org/model-GGUF")
+    listing = center._BrowsePanel._quant_options_work("org/model", "auto")
+    assert listing.options == ()
+    assert listing.sibling == "org/model-GGUF"
+    assert listing.total_size == 101
 
 
 def test_model_download_quant_chooser(window: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """下载默认整仓全部文件；弹窗里仍可只选一个量化。"""
     from fcmd.apps.llm.llmdown import ModelFile, QuantOption
+    from fcmd.apps.llm.qt.models_jobs import QuantListing
 
     window.show_page("models")
     page = window.page("models").browse
@@ -2428,9 +2443,6 @@ def test_model_download_quant_chooser(window: Any, monkeypatch: pytest.MonkeyPat
         10,
     )
     q5 = QuantOption("Q5_K_M", "Q5_K", False, (ModelFile("model-Q5_K_M.gguf", 20),), 20)
-    # 没有量化选项时直接整仓下载。
-    page._choose_quant("org/demo", ())
-    assert calls[-1] == ("org/demo", ())
 
     from PySide6.QtWidgets import QInputDialog
 
@@ -2444,20 +2456,61 @@ def test_model_download_quant_chooser(window: Any, monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(QInputDialog, "getItem", _default_item)
     # 只有一个量化时也弹窗，默认选中「全部文件」。
-    page._choose_quant("org/demo", (ud,))
+    page._choose_quant("org/demo", QuantListing((ud,)))
     assert labels_seen[-1][0].startswith("全部文件")
     assert calls[-1] == ("org/demo", ())
 
     # 显式选择具体量化时只下该量化（含组件）。
     monkeypatch.setattr(QInputDialog, "getItem", lambda *_args, **_kwargs: (q5.display, True))
-    page._choose_quant("org/demo", (ud, q5))
+    page._choose_quant("org/demo", QuantListing((ud, q5)))
     assert calls[-1] == ("org/demo", q5.files)
 
     page.download_status.setVisible(True)
     monkeypatch.setattr(QInputDialog, "getItem", lambda *_args, **_kwargs: ("", False))
-    page._choose_quant("org/demo", (ud, q5))
+    page._choose_quant("org/demo", QuantListing((ud, q5)))
     assert page.download_status.isHidden()
     assert page.download_text.text() == ""
+
+
+def test_model_download_without_quants_asks_first(window: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """没有量化 GGUF 时不静默整仓下载：先提示兄弟 -GGUF 仓库 / 确认整仓体积。"""
+    from fcmd.apps.llm.qt import models_jobs
+    from fcmd.apps.llm.qt.models_jobs import QuantListing
+
+    window.show_page("models")
+    page = window.page("models").browse
+    calls: list[tuple[str, tuple[Any, ...] | None]] = []
+    monkeypatch.setattr(page, "start_download", lambda repo, files=None: calls.append((repo, files)))
+    reread: list[tuple[str, str]] = []
+    monkeypatch.setattr(page, "_begin_quant_choice", lambda repo, source: reread.append((repo, source)))
+    asked: list[str] = []
+
+    def answer(value: bool) -> Any:
+        def ask(_parent: Any, _title: str, text: str) -> bool:
+            asked.append(text)
+            return value
+
+        return ask
+
+    # ① 找到 -GGUF 兄弟仓库：同意 → 改为读取兄弟仓库的量化。
+    monkeypatch.setattr(models_jobs.messages, "ask", answer(True))
+    page._choose_quant("org/model", QuantListing((), sibling="org/model-GGUF", total_size=1000))
+    assert "model-GGUF" in asked[-1]
+    assert reread == [("org/model-GGUF", "auto")]
+    assert not calls
+
+    # 拒绝 → 什么都不下。
+    reread.clear()
+    monkeypatch.setattr(models_jobs.messages, "ask", answer(False))
+    page._choose_quant("org/model", QuantListing((), sibling="org/model-GGUF", total_size=1000))
+    assert reread == []
+    assert not calls
+
+    # ② 没有兄弟仓库：确认后才整仓下载，文案里带体积。
+    monkeypatch.setattr(models_jobs.messages, "ask", answer(True))
+    page._choose_quant("org/model", QuantListing((), total_size=109 * 1024**3))
+    assert calls[-1] == ("org/model", ())
+    assert "109" in asked[-1]
 
 
 def test_model_download_parallel_and_queue(window: Any, monkeypatch: pytest.MonkeyPatch) -> None:

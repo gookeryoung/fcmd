@@ -74,6 +74,7 @@ __all__ = [
     "series_matches",
     "series_options",
     "series_rank",
+    "sibling_gguf_repo",
     "sort_by_popularity",
 ]
 
@@ -1080,6 +1081,36 @@ def find_quant_option(options: tuple[QuantOption, ...], requested: str) -> Quant
         return max(candidates, key=lambda option: option.total_size)
     dynamic = [option for option in options if option.family == wanted.family and option.dynamic]
     return max(dynamic, key=lambda option: option.total_size) if dynamic else None
+
+
+_GGUF_REPO_SUFFIXES: tuple[str, ...] = ("-GGUF", "-gguf")
+"""量化版兄弟仓库的后缀写法（unsloth / ggml-org 等社区惯例）。"""
+
+
+def sibling_gguf_repo(repo: str, source: SourceName = "auto", revision: str | None = None) -> str | None:
+    """同名 ``-GGUF`` 兄弟仓库（仓库里确有量化 GGUF 时返回其标识）。
+
+    纯权重仓库（如 ``unsloth/Qwen4-35B-A3B``）只有 safetensors / tiktoken，量化版
+    放在独立的 ``…-GGUF`` 仓库：这时 ``quant_options`` 为空，直接整仓下载会把用户
+    拖进上百 GB 的原始权重。下载前先探一次兄弟仓库，能查到就给出可执行提示。
+
+    ``source`` 与清单读取同口径（``auto`` 时按 ModelScope → hf-mirror 依次尝试）；
+    两个后缀都不存在 / 没有量化时返回 ``None``。
+    """
+    owner, _, name = repo.strip().strip("/").partition("/")
+    if not owner or not name or name.casefold().endswith("-gguf"):
+        return None
+    sources = _SOURCES if source == "auto" else (source,)
+    for suffix in _GGUF_REPO_SUFFIXES:
+        candidate = f"{owner}/{name}{suffix}"
+        for src in sources:
+            try:
+                files = fetch_files(candidate, src, revision)
+            except ModelToolError:
+                continue
+            if quant_options(files):
+                return candidate
+    return None
 
 
 def select_download_files(  # noqa: PLR0913 - 下载选择参数成组传入

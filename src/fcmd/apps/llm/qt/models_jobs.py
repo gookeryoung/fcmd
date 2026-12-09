@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import fcmd.apps.llm._llmw_qt_center as _owner
+from fcmd.gui.widgets import messages
 
 from ._compat import (
     Any,
@@ -13,6 +16,15 @@ from ._compat import (
     QuantOption,
     _llmw_models,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class QuantListing:
+    """下载弹窗的数据：可用量化选项 + （没有量化时）同名 -GGUF 仓库与整仓体积。"""
+
+    options: tuple[QuantOption, ...]
+    sibling: str | None = None
+    total_size: int = 0
 
 
 class ModelsJobsMixin:
@@ -67,15 +79,26 @@ class ModelsJobsMixin:
         )
 
     @staticmethod
-    def _quant_options_work(repo: str, source: str) -> tuple[QuantOption, ...]:
-        """读取量化清单；显式源失败时自动切到双源选优重试一次。"""
+    def _quant_options_work(repo: str, source: str) -> QuantListing:
+        """读取量化清单；显式源失败时自动切到双源选优重试一次。
+
+        仓库里没有量化 GGUF 时（纯权重仓库）再探一次同名 ``-GGUF`` 兄弟仓库：
+        量化版在那边，直接整仓下载会拉上百 GB 原始权重。
+        """
         try:
             selection = _owner.select_source(repo, source)  # type: ignore[arg-type]
         except _owner.ModelToolError:
             if source == "auto":
                 raise
             selection = _owner.select_source(repo, "auto")
-        return _owner.quant_options(list(selection.files))
+        options = _owner.quant_options(list(selection.files))
+        if options:
+            return QuantListing(options)
+        return QuantListing(
+            (),
+            sibling=_owner.sibling_gguf_repo(repo, source),  # type: ignore[arg-type]
+            total_size=sum(file.size for file in selection.files),
+        )
 
     def _quant_options_error(self, repo: str, message: str) -> None:
         if self._listing_repo == repo:
@@ -85,14 +108,19 @@ class ModelsJobsMixin:
         self.status(f"{repo} · 读取清单失败")
         self._log(f"读取量化清单失败 {repo}: {message}")
 
-    def _choose_quant(self, repo: str, options: tuple[QuantOption, ...]) -> None:
-        """下载选择：默认整仓全部文件，也可在弹窗里只下某个量化。"""
+    def _choose_quant(self, repo: str, listing: QuantListing) -> None:
+        """下载选择：默认整仓全部文件，也可在弹窗里只下某个量化。
+
+        没有量化 GGUF 时不静默整仓下载：
+        - 找到同名 ``-GGUF`` 兄弟仓库 → 询问是否改下它的量化；
+        - 找不到 → 明确告知「只提供原始权重」，并让用户确认整仓体积后才开始。
+        """
         if self._listing_repo == repo:
             self._listing_repo = None
         self._sync_download_buttons()
+        options = listing.options
         if not options:
-            self._log(f"{repo} 没有量化选项，下载整仓")
-            self.start_download(repo, files=())
+            self._offer_whole_repo(repo, listing)
             return
         labels = ["全部文件（整仓，避免漏项）", *(option.display for option in options)]
         choice, accepted = _owner.QInputDialog.getItem(self, "选择下载内容", "下载哪些文件：", labels, 0, False)
@@ -109,6 +137,27 @@ class ModelsJobsMixin:
         option = options[index]
         self._log(f"选择下载 {repo} · {option.label}")
         self.start_download(repo, files=option.files)
+
+    def _offer_whole_repo(self, repo: str, listing: QuantListing) -> None:
+        """没有量化选项时的兜底：引导到 ``-GGUF`` 兄弟仓库，或确认后整仓下载。"""
+        source = _owner._llmw_models.settings_from_dict(self.state.settings.download).source
+        if listing.sibling:
+            message = f"{repo} 只提供原始权重，没有量化 GGUF。\n\n量化版在 {listing.sibling}，是否改为下载它的量化？"
+            if messages.ask(self, "该仓库没有量化 GGUF", message):
+                self._log(f"{repo} 没有量化 GGUF，改为读取 {listing.sibling} 的量化清单")
+                self._begin_quant_choice(listing.sibling, source)
+            else:
+                self.status(f"{repo} · 已取消下载")
+                self._log(f"已取消下载 {repo}：发现量化版仓库 {listing.sibling}，用户未改选")
+            return
+        size_text = f"（整仓约 {_owner.human_size(listing.total_size)}）" if listing.total_size else ""
+        message = f"{repo} 没有量化 GGUF，也没有找到同名 -GGUF 仓库。\n\n是否下载全部文件{size_text}？"
+        if messages.ask(self, "没有可选的量化", message):
+            self._log(f"{repo} 没有量化选项，用户确认后下载整仓")
+            self.start_download(repo, files=())
+        else:
+            self.status(f"{repo} · 已取消下载")
+            self._log(f"已取消下载 {repo}：没有量化选项")
 
     def start_download(self, repo: str, files: tuple[ModelFile, ...] | None = None) -> None:
         """下载指定仓库到模型目录；未指定量化时先读取文件清单让用户选择。

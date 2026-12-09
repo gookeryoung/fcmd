@@ -83,6 +83,7 @@ from fcmd.apps.llm.llmdown import (  # noqa: F401
     search_models,
     search_models_multi,
     select_source,
+    sibling_gguf_repo,
 )
 from fcmd.gui.page import AppPage
 from fcmd.gui.widgets import (  # noqa: F401
@@ -493,6 +494,7 @@ _REEXPORTS = (
     search_models,
     search_models_multi,
     select_source,
+    sibling_gguf_repo,
     submit,
     threading,
 )
