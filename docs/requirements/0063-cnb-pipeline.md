@@ -24,7 +24,7 @@
 | C4 | 「发布制品」 | 发布流水线产出 sdist + wheel，做结构自检（含 `fcmd/cli/main.py`、元数据版本、入口点 ≥ 100、安装冒烟）并生成 `SHA256SUMS` | `.cnb.yml` | 自检脚本断言覆盖上述四项 |
 | C5 | 同上（发布去向） | 可选推送 CNB PyPI 制品库（`CNB_PYPI_REPO` 已配置时执行，`--skip-existing` 幂等）；随后 `git:release` 创建 Release、`cnbcool/attachments` 上传 wheel / sdist / SHA256SUMS | `.cnb.yml` | `if` 保护下未配置时跳过；Release 任务在附件任务之前 |
 | C6 | 「最佳实践」 | 只保留一套测试命令（锚点复用）、依赖缓存挂载、`UV_FROZEN=1` 防止 CI 改锁文件、Qt 离屏与系统库显式安装；不重复官方 PyPI 发布，便携包留在 GitHub | `.cnb.yml`、`docs/cnb.md` | 配置与文档一致；文档说明平台分工与排错 |
-| C9 | 首跑失败后的修正（2026-12-09） | Job `timeout` 单位是毫秒，禁止裸数字；Linux 平台类型检查必须真正通过（`ctypes.windll` 用 `cast("Any", ...)`、`subprocess.CREATE_NO_WINDOW` 用 `getattr(..., 0)`），保留 `make typecheck-ci` 的跨平台口径 | `.cnb.yml`、`src/fcmd/shared/proc.py`、`tests/shared/test_proc.py` | `uv run pyrefly check --python-platform linux` 0 errors；CNB 质量门禁通过 |
+| C9 | 首跑失败后的修正（2026-12-09） | Job `timeout` 单位是毫秒，禁止裸数字；Linux 平台类型检查必须真正通过（`ctypes.windll` 用 `cast("Any", ...)`、`subprocess.CREATE_NO_WINDOW` 用 `getattr(..., 0)`），保留 `make typecheck-ci` 的跨平台口径；slim 镜像需装齐 PySide6 的系统依赖（含 `libglib-2.0.so.0`，Debian 13 为 t64 包名） | `.cnb.yml`、`src/fcmd/shared/proc.py`、`tests/shared/test_proc.py`、`docs/cnb.md` | `uv run pyrefly check --python-platform linux` 0 errors；CNB 质量门禁与三条测试流水线全部通过 |
 | C7 | 「完善」的边界 | 不改 `pyproject.toml` / `.bumpversion.toml` / GitHub workflows 的现有行为；不新增 Python 代码与测试 | 全部 | `git diff` 只含 `.cnb.yml`、`docs/cnb.md`、README 指针、本卡片 |
 | C8 | 「发布制品」前的把关 | Tag 可能指向没走过 push 流水线的 commit，发布流水线在构建前必须跑一遍 3.13 快检（`-m "not slow"`） | `.cnb.yml` | 「发布前快检」阶段位于「构建 sdist 与 wheel」之前 |
 

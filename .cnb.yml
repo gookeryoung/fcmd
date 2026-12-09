@@ -43,7 +43,7 @@ env:
   apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends make ca-certificates
 
-# PySide2 / PySide6 的 Linux wheel 依赖系统 GL/EGL 与输入库，缺库时 import 直接失败
+# PySide2 / PySide6 的 Linux wheel 依赖系统 GL/EGL、GLib 与输入库，缺库时 import 直接失败
 .qt-runtime: &qt-runtime |
   set -eu
   for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do
@@ -51,9 +51,17 @@ env:
     sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g; s|security.debian.org|mirrors.cloud.tencent.com|g' "$f"
   done
   apt-get update -qq
+  # Debian 13（python:3.14 镜像）把 GLib 改名为 t64 变体，按可用性选包名
+  glib="libglib2.0-0"
+  apt-cache show libglib2.0-0t64 >/dev/null 2>&1 && glib="libglib2.0-0t64"
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-    libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 \
-    libdbus-1-3 libfontconfig1 libxcb-cursor0
+    "$glib" libexpat1 libpng16-16 libfreetype6 \
+    libgl1 libegl1 libopengl0 libfontconfig1 libdbus-1-3 \
+    libxkbcommon0 libxkbcommon-x11-0 libx11-xcb1 \
+    libxcb1 libxcb-render0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 \
+    libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+    libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 \
+    libxrender1 libxext6 libxi6 libsm6 libice6 fonts-dejavu-core
 
 # 质量门禁：文档门禁（gitkeep / ADR / 约束台账）+ ruff + pyrefly（Linux 平台口径）
 .quality: &quality

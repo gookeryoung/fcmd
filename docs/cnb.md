@@ -80,6 +80,6 @@ make push
 | 任务刚开始就被杀（`任务超过最大执行时间而被强制关闭：30ms`） | Job `timeout` 默认单位是**毫秒**，写 `30` 等于 30ms | 用带单位的字符串（`45m`），或直接省略（默认 2 小时） |
 | 第一步报「版本不一致」 | Tag、pyproject、`__init__` 三者有一处没同步 | 用 `make bump` 重来，不要手工改单个文件 |
 | pyrefly 报 Windows 专用属性缺失 | 显式 `--python-platform linux` 会按 Linux typeshed 检查 `ctypes.windll` / `subprocess.CREATE_NO_WINDOW` | 代码已用 `cast("Any", ...)` / `getattr(..., 0)` 收敛；新增同类代码也要按平台取属性 |
-| 测试在 import Qt 时失败 | 缺系统库或 `QT_QPA_PLATFORM` 被覆盖 | 确认 `.test-pipeline` 的 Qt 运行库任务执行成功 |
+| 测试报 `ImportError: libglib-2.0.so.0` / `libEGL.so.1` 等 | slim 镜像只有最简系统库，PySide6 需要 GLib / GL / xcb 一整套 | `.qt-runtime` 已按可用性安装 `libglib2.0-0(t64)` + GL/EGL + xcb 依赖 |
 | 制品库上传 409 | 同版本已存在且未开「允许覆盖」 | 流水线已用 `--skip-existing`；确需覆盖时在制品库开启覆盖策略 |
 | Release 已存在且附件缺失 | `git:release` 默认先删后建 | 重跑流水线会重建 Release 并重新上传附件 |
