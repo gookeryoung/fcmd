@@ -20,6 +20,7 @@ from pathlib import Path
 __all__ = [
     "QuantTag",
     "exact_quant_match",
+    "is_auxiliary_gguf",
     "matches_profile",
     "parse_quant_tag",
 ]
@@ -31,6 +32,27 @@ _QUANT_RE = re.compile(
 )
 #: 动态量化常见的变体：XL 表示按层混合，质量通常高于同族 M
 _DYNAMIC_VARIANTS = frozenset({"XL"})
+
+_AUXILIARY_DIRS = frozenset({"mtp", "imatrix"})
+"""不参与量化聚合的子目录（unsloth 仓库的 ``MTP/`` 草稿头、``imatrix`` 校准文件）。"""
+
+_AUXILIARY_PREFIXES = ("mtp-", "imatrix", "mmproj-", "mmproj_", "projector-")
+"""不参与量化聚合的文件名前缀（草稿头 / 校准表 / 视觉投影器）。"""
+
+
+def is_auxiliary_gguf(path: str | Path) -> bool:
+    """是否为辅助 GGUF（MTP 草稿头 / imatrix / mmproj / projector）。
+
+    这类文件名字里也带量化标签（如 ``MTP/mtp-Qwen4-35B-A3B-Q4_K.gguf``），
+    但它们是搭在主模型上的附件：当成可下载量化会给出一个几 GB 的假选项，
+    下完也没有主模型；本地扫描里也会凭空多出一个不存在的量化精度。
+    """
+    file = Path(path)
+    if file.suffix.casefold() != ".gguf":
+        return False
+    if any(part.casefold() in _AUXILIARY_DIRS for part in file.parts[:-1]):
+        return True
+    return file.name.casefold().startswith(_AUXILIARY_PREFIXES)
 
 
 @dataclass(frozen=True, slots=True)

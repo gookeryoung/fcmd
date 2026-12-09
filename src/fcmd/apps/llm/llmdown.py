@@ -37,7 +37,7 @@ from urllib.parse import quote
 
 import fcmd
 from fcmd.apps.llm import _llmconfig
-from fcmd.apps.llm._llmquant import QuantTag, parse_quant_tag
+from fcmd.apps.llm._llmquant import QuantTag, is_auxiliary_gguf, parse_quant_tag
 from fcmd.apps.llm.llmbase import human_size
 from fcmd.console import Table, get_console
 
@@ -998,21 +998,48 @@ def companion_files(files: Sequence[ModelFile]) -> list[ModelFile]:
     return selected
 
 
+_MMPROJ_PREFERENCE = ("f16", "bf16", "q8_0", "f32")
+"""多份 mmproj 时的取用顺序：F16 通用，F32 只是冗长副本（``bf16`` 单独判定）。"""
+
+
+def _pick_mmproj(candidates: list[ModelFile]) -> list[ModelFile]:
+    """从仓库的多个 mmproj 里挑一份随量化下载（unsloth 仓库带 BF16 / F16 / F32 三份）。
+
+    全部都带会把每次下载拖大 1–3 GB，而 llama-server 只需要一份投影器；按
+    F16 → BF16 → Q8_0 → F32 → 其它 的顺序取第一个。
+    """
+    if len(candidates) <= 1:
+        return candidates
+
+    def rank(item: ModelFile) -> int:
+        name = Path(item.path).name.casefold()
+        # ``bf16`` 里也含 ``f16``：先判 bf16，再判 f16，否则 F16 会被 BF16 抢走。
+        for marker in ("bf16", "f16", "q8_0", "f32"):
+            if marker in name:
+                return _MMPROJ_PREFERENCE.index(marker)
+        return len(_MMPROJ_PREFERENCE)
+
+    return [min(candidates, key=rank)]
+
+
 def quant_options(files: list[ModelFile]) -> tuple[QuantOption, ...]:
     """把远端文件按量化标签聚合为可下载选项（分片 + mmproj + 组件权重）。
 
     只聚合已量化的 GGUF（含 ``UD-`` 动态变体）；没有量化标签的文件
     （README / 未量化 safetensors / F16 全量）不进入选项，供调用方回退到旧的全量过滤。
     每个选项额外带上仓库里的 VAE / 文本编码器组件，避免只下分片导致模型跑不起来。
+
+    ``MTP/`` 草稿头、``imatrix`` / ``mmproj`` 这类辅助 GGUF 不参与聚合：unsloth 仓库
+    里它们名字也带 ``Q4_K``，当成量化会给出一个只有附件、没有主模型的假选项。
     """
-    mmproj = [
-        file for file in files if file.path.lower().endswith(".gguf") and "mmproj" in Path(file.path).name.lower()
-    ]
+    mmproj = _pick_mmproj(
+        [file for file in files if file.path.lower().endswith(".gguf") and "mmproj" in Path(file.path).name.lower()]
+    )
     companions = companion_files(files)
     groups: dict[str, list[ModelFile]] = {}
     tags: dict[str, QuantTag] = {}
     for file in files:
-        if not file.path.lower().endswith(".gguf") or "mmproj" in Path(file.path).name.lower():
+        if not file.path.lower().endswith(".gguf") or is_auxiliary_gguf(file.path):
             continue
         tag = parse_quant_tag(file.path)
         if tag is None:

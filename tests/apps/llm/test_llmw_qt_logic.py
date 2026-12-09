@@ -987,6 +987,36 @@ def test_paint_engine_variant_note() -> None:
     assert variant_note("metal") == "自定义构建"
 
 
+def test_scan_installed_finds_quantized_gguf_in_subdirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """unsloth 目录布局（``UD-Q4_K_XL/xxx.gguf``）里的量化要能被识别：行内才有胶囊 / 启动服务。
+
+    回归：扫描只做顶层 ``glob("*.gguf")``，下载到子目录的量化在模型列表里「看不到」，
+    量化标签、启动服务菜单与量化候选全部缺失；``MTP/`` 草稿头不能当成量化精度。
+    """
+    home = tmp_path / "home"
+    models_root = tmp_path / "models"
+    model_dir = models_root / "unsloth" / "Qwen3-Coder-30B-A3B-Instruct-GGUF"
+    (model_dir / "UD-Q4_K_XL").mkdir(parents=True)
+    (model_dir / "UD-Q4_K_XL" / "model-UD-Q4_K_XL-00001-of-00002.gguf").write_bytes(b"x")
+    (model_dir / "UD-Q4_K_XL" / "model-UD-Q4_K_XL-00002-of-00002.gguf").write_bytes(b"x")
+    (model_dir / "MTP").mkdir()
+    (model_dir / "MTP" / "mtp-model-Q4_K.gguf").write_bytes(b"x")
+    monkeypatch.setenv("FCMD_HOME", str(home))
+    monkeypatch.setenv("FCMD_MODELS", str(models_root))
+    monkeypatch.delenv("FCMD_CONFIG", raising=False)
+
+    snapshot = _BrowsePanel._scan_installed()
+
+    key = "unsloth/qwen3-coder-30b-a3b-instruct-gguf"
+    assert "UD-Q4_K_XL" in snapshot.quant_tags[key]
+    assert "Q4_K" not in snapshot.quant_tags[key]
+    label, path = snapshot.quantized[key][0]
+    assert label == "UD-Q4_K_XL"
+    assert path.name.endswith("00001-of-00002.gguf")
+    # 子目录分片不进入量化候选（不能拿分片当量化输入）。
+    assert key not in snapshot.quant_candidates
+
+
 def test_scan_installed_maps_diffusion_model_for_quick_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """已下载的扩散模型（如 Flux-2）要映射到 sd.cpp 启动入口，而不是被当成 LLM 量化模型。"""
     home = tmp_path / "home"

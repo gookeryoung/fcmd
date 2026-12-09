@@ -1363,3 +1363,45 @@ class TestCancellation:
         assert ("总进度", "start") in {(event.task, event.state) for event in events}
         assert ("a.bin", "done") in {(event.task, event.state) for event in events}
         assert any(event.task == "总进度" and event.completed == len(content) for event in events)
+
+
+def test_quant_options_skip_auxiliary_gguf() -> None:
+    """MTP 草稿头 / imatrix / mmproj 不参与量化聚合（unsloth 目录布局）。"""
+    files = [
+        ModelFile("UD-Q4_K_XL/model-UD-Q4_K_XL-00001-of-00002.gguf", 100),
+        ModelFile("UD-Q4_K_XL/model-UD-Q4_K_XL-00002-of-00002.gguf", 100),
+        ModelFile("MTP/mtp-model-Q4_K.gguf", 5),
+        ModelFile("imatrix_unsloth.gguf", 3),
+        ModelFile("mmproj-F16.gguf", 4),
+    ]
+    options = quant_options(files)
+    assert [option.label for option in options] == ["UD-Q4_K_XL"]
+    assert options[0].shards == 2
+
+
+def test_is_auxiliary_gguf() -> None:
+    """辅助 GGUF 判定：MTP 目录 / 前缀、imatrix、mmproj、projector。"""
+    from fcmd.apps.llm._llmquant import is_auxiliary_gguf
+
+    assert is_auxiliary_gguf("MTP/mtp-model-Q4_K.gguf")
+    assert is_auxiliary_gguf("mtp-model-Q4_K.gguf")
+    assert is_auxiliary_gguf("imatrix_unsloth.gguf")
+    assert is_auxiliary_gguf("mmproj-F16.gguf")
+    assert is_auxiliary_gguf("model/model.projector.gguf") is False
+    assert is_auxiliary_gguf("projector-model.gguf")
+    assert not is_auxiliary_gguf("UD-Q4_K_XL/model-UD-Q4_K_XL-00001-of-00002.gguf")
+    assert not is_auxiliary_gguf("README.md")
+
+
+def test_quant_options_pick_single_mmproj() -> None:
+    """仓库带多份 mmproj（BF16 / F16 / F32）时只挑一份，避免每次下载多拉 1–3 GB。"""
+    files = [
+        ModelFile("UD-Q4_K_XL/model-UD-Q4_K_XL-00001-of-00002.gguf", 100),
+        ModelFile("UD-Q4_K_XL/model-UD-Q4_K_XL-00002-of-00002.gguf", 100),
+        ModelFile("mmproj-BF16.gguf", 5),
+        ModelFile("mmproj-F16.gguf", 5),
+        ModelFile("mmproj-F32.gguf", 10),
+    ]
+    (option,) = quant_options(files)
+    mmproj = [file.path for file in option.files if "mmproj" in file.path]
+    assert mmproj == ["mmproj-F16.gguf"]

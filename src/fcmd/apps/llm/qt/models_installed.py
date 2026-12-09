@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcmd.apps.llm._llmw_qt_center as _owner
+from fcmd.apps.llm._llmquant import is_auxiliary_gguf
 from fcmd.gui.widgets import messages, pick_dir
 
 from ._compat import (
@@ -10,6 +11,20 @@ from ._compat import (
     ImportPlan,
     Path,
 )
+
+
+def _remember_quant(gguf: Path, tags: list[str], entries: list[tuple[str, Path]]) -> None:
+    """记录已量化精度（同一精度只留第一个文件：分片取 00001）。"""
+    precision = _owner.detect_precision(gguf, tensors=False)
+    if precision.quantized is not True:
+        return
+    label = _owner._llmw_models.quant_precision_label(gguf)
+    if not label:
+        return
+    if label not in tags:
+        tags.append(label)
+    if all(existing != label for existing, _path in entries):
+        entries.append((label, gguf))
 
 
 class ModelsInstalledMixin:
@@ -82,29 +97,30 @@ class ModelsInstalledMixin:
             convert_info = convertible.get(key)
             if convert_info is not None and convert_info[1].parent.is_dir():
                 folders.append(convert_info[1].parent)
-            for gguf in sorted(path for folder in folders for path in folder.glob("*.gguf")):
-                precision = _owner.detect_precision(gguf, tensors=False)
-                if precision.quantized is True:
-                    label = precision.filename_label or precision.label.removesuffix(" 量化")
-                    if label not in tags:
-                        tags.append(label)
-                    entries = quantized.setdefault(key, [])
-                    if all(existing != label for existing, _path in entries):
-                        entries.append((label, gguf))
-                elif _owner.quantize_input_error(precision) is None:
-                    full.append(gguf)
+            entries = quantized.setdefault(key, [])
+
+            for folder in folders:
+                # 顶层：全量 GGUF 进量化候选，已量化的记精度。
+                for gguf in sorted(folder.glob("*.gguf")):
+                    if not gguf.is_file() or is_auxiliary_gguf(gguf):
+                        continue
+                    precision = _owner.detect_precision(gguf, tensors=False)
+                    if precision.quantized is True:
+                        _remember_quant(gguf, tags, entries)
+                    elif _owner.quantize_input_error(precision) is None:
+                        full.append(gguf)
+                # 子目录：unsloth 等仓库按目录分量化（``UD-Q4_K_XL/xxx-00001-of-0000N.gguf``），
+                # 只看顶层会让已下载的量化在行里「看不到」（无胶囊 / 无启动服务 / 无量化菜单）。
+                # 子目录里的分片 / 附件不进入量化候选：不能拿分片当量化输入。
+                for gguf in sorted(folder.rglob("*.gguf")):
+                    if gguf.parent == folder or not gguf.is_file() or is_auxiliary_gguf(gguf):
+                        continue
+                    _remember_quant(gguf, tags, entries)
             bases = {_owner.llmqnt.strip_f16_suffix(path.stem) for path in full}
             for product in product_ggufs:
                 if not bases or not any(product.stem.startswith(base + "-") for base in bases):
                     continue
-                precision = _owner.detect_precision(product, tensors=False)
-                if precision.quantized is True:
-                    label = precision.filename_label or precision.label.removesuffix(" 量化")
-                    if label not in tags:
-                        tags.append(label)
-                    entries = quantized.setdefault(key, [])
-                    if all(existing != label for existing, _path in entries):
-                        entries.append((label, product))
+                _remember_quant(product, tags, entries)
             if full:
                 quant_candidates[key] = tuple(full)
             if tags:
