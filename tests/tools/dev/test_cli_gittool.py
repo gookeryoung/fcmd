@@ -334,7 +334,11 @@ class TestGittoolIsub:
             check: bool = False,
             text: bool = False,
             cwd: Path | None = None,
+            **_kwargs: object,
         ) -> subprocess.CompletedProcess[str]:
+            # ``run_decoded`` 在无控制台（打包 GUI / 无终端会话）时会补
+            # ``creationflags``，替身必须容忍额外关键字参数，否则测试结果依赖
+            # 运行环境是否有控制台。
             calls.append((cmd, cwd or Path.cwd()))
             stdout = "A  a.txt" if cmd[:2] == ["git", "status"] else ""
             return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=stdout, stderr="")
