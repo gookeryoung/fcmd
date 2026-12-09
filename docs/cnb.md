@@ -67,6 +67,8 @@ make push
   不会出现「CI 悄悄改了锁文件」。
 - **Qt 运行库**：容器没有 X / Wayland，测试统一 `QT_QPA_PLATFORM=offscreen`，但 PySide6 仍需要
   `libegl1` / `libxkbcommon-x11-0` 等系统库，缺失会在 import 阶段直接失败。
+- **apt 与 uv**：只有质量门禁与测试需要 apt（`make` / Qt 系统库），先把 Debian 源换成腾讯云镜像再更新索引
+  （官方源在 CNB 上实测 3 分钟级）；uv 用 `python -m pip install uv` 装，不额外装 git。
 - **不要改 `CNB_PYPI_REPO` 之外的发版路径**：官方 PyPI 走 GitHub OIDC，CNB 没有对应 OIDC 绑定，
   两边都推同一版本会造成「谁先到谁赢」的覆盖风险。
 
@@ -75,7 +77,9 @@ make push
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | Tag 推送后没有构建 | 仓库未开自动触发 / Tag 不是 `v*` / 只推了分支 | 检查仓库设置与 `git push --tags` |
+| 任务刚开始就被杀（`任务超过最大执行时间而被强制关闭：30ms`） | Job `timeout` 默认单位是**毫秒**，写 `30` 等于 30ms | 用带单位的字符串（`45m`），或直接省略（默认 2 小时） |
 | 第一步报「版本不一致」 | Tag、pyproject、`__init__` 三者有一处没同步 | 用 `make bump` 重来，不要手工改单个文件 |
+| pyrefly 报 Windows 专用属性缺失 | 显式 `--python-platform linux` 会按 Linux typeshed 检查 `ctypes.windll` / `subprocess.CREATE_NO_WINDOW` | 代码已用 `cast("Any", ...)` / `getattr(..., 0)` 收敛；新增同类代码也要按平台取属性 |
 | 测试在 import Qt 时失败 | 缺系统库或 `QT_QPA_PLATFORM` 被覆盖 | 确认 `.test-pipeline` 的 Qt 运行库任务执行成功 |
 | 制品库上传 409 | 同版本已存在且未开「允许覆盖」 | 流水线已用 `--skip-existing`；确需覆盖时在制品库开启覆盖策略 |
 | Release 已存在且附件缺失 | `git:release` 默认先删后建 | 重跑流水线会重建 Release 并重新上传附件 |

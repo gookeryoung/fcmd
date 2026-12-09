@@ -175,7 +175,8 @@ def test_hidden_window_kwargs_no_console(monkeypatch: pytest.MonkeyPatch) -> Non
     if os.name != "nt":
         assert kwargs == {}
         return
-    assert kwargs["creationflags"] & subprocess.CREATE_NO_WINDOW
+    nocwin = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Linux 上没有该常量
+    assert kwargs["creationflags"] & nocwin
 
 
 def test_hidden_window_kwargs_keeps_console(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -193,7 +194,7 @@ def test_hidden_window_kwargs_merges_existing_flags(monkeypatch: pytest.MonkeyPa
         assert flags == 0
         return
     assert flags & base
-    assert flags & subprocess.CREATE_NO_WINDOW
+    assert flags & getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def test_run_decoded_forwards_hidden_flags(monkeypatch: pytest.MonkeyPatch) -> None:

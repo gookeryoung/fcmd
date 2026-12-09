@@ -28,15 +28,29 @@ env:
 
 # ===== 可复用片段 =====
 
+# 只装 uv：python:*-slim 自带 pip，不需要 apt（apt 索引在 CNB 上实测 3 分钟级）
 .bootstrap: &bootstrap |
   set -eu
-  apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-    git make ca-certificates
   python -m pip install --quiet --upgrade uv
 
+# 质量门禁要 make；先把 Debian 源换到腾讯云镜像再更新索引，避免每次 3 分钟等源
+.apt-make: &apt-make |
+  set -eu
+  for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do
+    [ -f "$f" ] || continue
+    sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g; s|security.debian.org|mirrors.cloud.tencent.com|g' "$f"
+  done
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends make ca-certificates
+
+# PySide2 / PySide6 的 Linux wheel 依赖系统 GL/EGL 与输入库，缺库时 import 直接失败
 .qt-runtime: &qt-runtime |
   set -eu
+  for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do
+    [ -f "$f" ] || continue
+    sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g; s|security.debian.org|mirrors.cloud.tencent.com|g' "$f"
+  done
+  apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 \
     libdbus-1-3 libfontconfig1 libxcb-cursor0
@@ -49,8 +63,10 @@ env:
     volumes:
       - /root/.cache/uv:copy-on-write
   stages:
-    - name: 准备工具链
+    - name: 准备 uv
       script: *bootstrap
+    - name: 准备 apt 与 make
+      script: *apt-make
     - name: 文档与约束台账
       script: |
         set -eu
@@ -82,7 +98,7 @@ env:
     volumes:
       - /root/.cache/uv:copy-on-write
   stages:
-    - name: 准备工具链
+    - name: 准备 uv
       script: *bootstrap
     - name: 安装 Qt 运行库
       script: *qt-runtime
@@ -91,7 +107,8 @@ env:
         set -eu
         uv sync --frozen --extra test
     - name: 运行测试
-      timeout: 30
+      # Job timeout 默认单位是毫秒；默认 2 小时，这里显式给 45 分钟（含装 Qt 库）
+      timeout: 45m
       script: |
         set -eu
         if [ "${FULL:-0}" = "1" ]; then
@@ -143,7 +160,7 @@ env:
           - /root/.cache/uv:copy-on-write
           - /root/.cache/pip:copy-on-write
       stages:
-        - name: 准备工具链
+        - name: 准备 uv
           script: *bootstrap
 
         # 版本唯一来源：pyproject；tag 与 __init__ 必须与它一致，否则不发布
@@ -181,7 +198,7 @@ env:
           script: *qt-runtime
 
         - name: 发布前快检
-          timeout: 30
+          timeout: 45m
           script: |
             set -eu
             uv sync --frozen --extra test

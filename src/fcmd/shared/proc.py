@@ -24,7 +24,7 @@ import codecs
 import os
 import subprocess
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 __all__ = ["console_attached", "decode_output", "hidden_window_kwargs", "run_decoded"]
 
@@ -75,7 +75,9 @@ def console_attached() -> bool:
     try:
         import ctypes
 
-        windll = getattr(ctypes, "windll", None)
+        # ctypes.windll 只在 Windows 的 typeshed 中存在；Linux 平台类型检查（pyrefly
+        # --python-platform linux）下会被推断成 None，这里 cast 成 Any 避免跨平台误报。
+        windll = cast("Any", getattr(ctypes, "windll", None))
         if windll is None:  # pragma: no cover - 仅非 Windows 解释器走到
             return True
         return bool(windll.kernel32.GetConsoleWindow())
