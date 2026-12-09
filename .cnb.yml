@@ -15,10 +15,6 @@
 env:
   PYTHONUTF8: "1"
   PYTHONIOENCODING: utf-8
-  # xdist worker 数必须与 Makefile 的 PYTEST_JOBS 口径一致（8）。
-  # 容器里 os.cpu_count() 看到的是宿主机核数（实测 64），自动模式会起 64 个
-  # worker，远超容器配额（8 核 / 16G），导致大面积超时、Qt worker 崩溃。
-  PYTEST_JOBS: "8"
   # 本仓库 GUI 测试全部离屏运行，流水线容器没有 X / Wayland
   QT_QPA_PLATFORM: offscreen
   UV_DEFAULT_INDEX: https://pypi.org/simple
@@ -120,15 +116,18 @@ env:
         set -eu
         uv sync --frozen --extra test
     - name: 运行测试
+      # CNB 的顶层 env 只做配置替换，不注入 script 进程；worker 数必须在 Stage 级声明
+      env:
+        PYTEST_JOBS: "8"
       # Job timeout 默认单位是毫秒；默认 2 小时，这里显式给 45 分钟（含装 Qt 库）
       timeout: 45m
       script: |
         set -eu
         if [ "${FULL:-0}" = "1" ]; then
           # 全量裁判口径（与本地 make cov 一致）：连 slow 一起跑，并跑覆盖率门禁
-          uv run --frozen pytest -n "$PYTEST_JOBS" --durations=25 --cov --cov-report=term-missing
+          uv run --frozen pytest -n "${PYTEST_JOBS:-8}" --durations=25 --cov --cov-report=term-missing
         else
-          uv run --frozen pytest -m "not slow" -n "$PYTEST_JOBS" --durations=25
+          uv run --frozen pytest -m "not slow" -n "${PYTEST_JOBS:-8}" --durations=25
         fi
 
 # ===== 主力分支：push 全量（3.10 / 3.13 / 3.14），PR 只跑 3.13 快检 =====
@@ -211,11 +210,13 @@ env:
           script: *qt-runtime
 
         - name: 发布前快检
+          env:
+            PYTEST_JOBS: "8"
           timeout: 45m
           script: |
             set -eu
             uv sync --frozen --extra test
-            uv run --frozen pytest -m "not slow" -n "$PYTEST_JOBS"
+            uv run --frozen pytest -m "not slow" -n "${PYTEST_JOBS:-8}"
 
         - name: 构建 sdist 与 wheel
           script: |

@@ -79,7 +79,7 @@ make push
 | Tag 推送后没有构建 | 仓库未开自动触发 / Tag 不是 `v*` / 只推了分支 | 检查仓库设置与 `git push --tags` |
 | 任务刚开始就被杀（`任务超过最大执行时间而被强制关闭：30ms`） | Job `timeout` 默认单位是**毫秒**，写 `30` 等于 30ms | 用带单位的字符串（`45m`），或直接省略（默认 2 小时） |
 | 第一步报「版本不一致」 | Tag、pyproject、`__init__` 三者有一处没同步 | 用 `make bump` 重来，不要手工改单个文件 |
-| 测试大面积 `Timeout (>30.0s)` / worker crashed，尤其 3.13、3.14 | 容器里 pytest `-n auto` 按宿主机核数（实测 64）起 worker，远超容器配额（8 核 / 16G），超订阅触发 30s 超时与 Qt worker 崩溃；3.14 还因 worker 崩溃损坏 coverage SQLite 数据文件（`no such table: file`）。`--cov` 下会直接 INTERNALERROR | `.cnb.yml` 顶层 `PYTEST_JOBS: "8"` 显式限定 worker 数，与 Makefile 口径一致；不要改回 `-n auto` |
+| 测试大面积 `Timeout (>30.0s)` / worker crashed，尤其 3.13、3.14 | 容器里 pytest `-n auto` 按宿主机核数（实测 64）起 worker，远超容器配额（8 核 / 16G），超订阅触发 30s 超时与 Qt worker 崩溃；3.14 还因 worker 崩溃损坏 coverage SQLite 数据文件（`no such table: file`）。`--cov` 下会直接 INTERNALERROR | 在 `.cnb.yml` 测试 Stage 的 `env` 里声明 `PYTEST_JOBS: "8"`（顶层 env 只做配置替换、不注入脚本进程），与 Makefile 口径一致；不要改回 `-n auto` |
 | pyrefly 报 Windows 专用属性缺失 | 显式 `--python-platform linux` 会按 Linux typeshed 检查 `ctypes.windll` / `subprocess.CREATE_NO_WINDOW` | 代码已用 `cast("Any", ...)` / `getattr(..., 0)` 收敛；新增同类代码也要按平台取属性 |
 | 测试报 `ImportError: libglib-2.0.so.0` / `libEGL.so.1` 等 | slim 镜像只有最简系统库，PySide6 需要 GLib / GL / xcb 一整套 | `.qt-runtime` 已按可用性安装 `libglib2.0-0(t64)` + GL/EGL + xcb 依赖 |
 | 制品库上传 409 | 同版本已存在且未开「允许覆盖」 | 流水线已用 `--skip-existing`；确需覆盖时在制品库开启覆盖策略 |
