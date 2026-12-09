@@ -375,6 +375,19 @@ class TestHelpers:
         result = llmbase.run_command(["definitely-not-a-command-fcmd"])
         assert result.returncode == -1
 
+    def test_run_command_hides_child_window_when_packaged(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """打包成 GUI（无控制台）后子进程带 ``CREATE_NO_WINDOW``，不每次采样闪黑框。"""
+        recorded: dict[str, object] = {}
+
+        def fake_run(cmd: Any, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+            recorded.update(kwargs)
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=b"", stderr=b"")
+
+        monkeypatch.setattr(llmbase, "hidden_window_kwargs", lambda flags=0: {"creationflags": 0x08000000})
+        monkeypatch.setattr(llmbase.subprocess, "run", fake_run)
+        llmbase.run_command(["nvidia-smi", "--query-gpu=name"])
+        assert recorded["creationflags"] == 0x08000000
+
     def test_profile_table(self) -> None:
         assert set(PROFILES) == {"speed", "balanced", "long", "max-context"}
         assert PROFILES["balanced"].quant == "Q5_K_M"

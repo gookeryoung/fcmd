@@ -80,6 +80,7 @@ from fcmd.gui.widgets import (
 )
 from fcmd.gui.window import restore_geometry
 from fcmd.gui.workers import submit
+from fcmd.shared.proc import hidden_window_kwargs
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -1354,6 +1355,7 @@ class CmderQtWindow(QMainWindow):
             text=True,
             timeout=600,
             check=False,
+            **hidden_window_kwargs(),
         )
         output = (completed.stdout or "") + (completed.stderr or "")
         return completed.returncode, output

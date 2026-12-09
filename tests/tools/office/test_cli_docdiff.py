@@ -443,6 +443,8 @@ class TestWordHelpers:
             "run",
             lambda args, **kwargs: calls.append((args, kwargs)),
         )
+        # 结果与环境里的控制台状态无关：GUI 打包后（无控制台）还会叠 CREATE_NO_WINDOW。
+        monkeypatch.setattr(docdiff, "hidden_window_kwargs", lambda flags=0: {})
 
         docdiff.kill_word_process()
 

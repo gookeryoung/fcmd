@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from fcmd.shared import proc
 from fcmd.shared.proc import decode_output, run_decoded
 
 
@@ -160,3 +163,48 @@ def test_run_decoded_utf16_output() -> None:
     code = "import sys; sys.stdout.buffer.write('\u4e2d\u6587'.encode('utf-16'))"
     result = run_decoded([sys.executable, "-c", code])
     assert result.stdout == "\u4e2d\u6587"
+
+
+# ============================================================================ #
+# hidden_window_kwargs：GUI 打包后（无控制台）不弹子进程黑框
+# ============================================================================ #
+def test_hidden_window_kwargs_no_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    """父进程没有控制台时补上 ``CREATE_NO_WINDOW``（llmw 每秒采样 nvidia-smi）。"""
+    monkeypatch.setattr(proc, "console_attached", lambda: False)
+    kwargs = proc.hidden_window_kwargs()
+    if os.name != "nt":
+        assert kwargs == {}
+        return
+    assert kwargs["creationflags"] & subprocess.CREATE_NO_WINDOW
+
+
+def test_hidden_window_kwargs_keeps_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    """有控制台（CLI 运行）时不改行为：子进程继承控制台，不丢交互与彩色输出。"""
+    monkeypatch.setattr(proc, "console_attached", lambda: True)
+    assert proc.hidden_window_kwargs() == {}
+
+
+def test_hidden_window_kwargs_merges_existing_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    """调用方已有标志位（如 ``CREATE_NEW_PROCESS_GROUP``）不会被丢掉。"""
+    monkeypatch.setattr(proc, "console_attached", lambda: False)
+    base = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    flags = proc.hidden_window_kwargs(base).get("creationflags", 0)
+    if os.name != "nt":
+        assert flags == 0
+        return
+    assert flags & base
+    assert flags & subprocess.CREATE_NO_WINDOW
+
+
+def test_run_decoded_forwards_hidden_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``run_decoded`` 把隐藏窗口标志透传给 ``subprocess.run``。"""
+    recorded: dict[str, object] = {}
+
+    def fake_run(cmd: Any, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        recorded.update(kwargs)
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=b"ok", stderr=b"")
+
+    monkeypatch.setattr(proc, "hidden_window_kwargs", lambda flags=0: {"creationflags": 0x08000000})
+    monkeypatch.setattr(proc.subprocess, "run", fake_run)
+    assert run_decoded([sys.executable, "-c", "print('ok')"]).stdout == "ok"
+    assert recorded["creationflags"] == 0x08000000

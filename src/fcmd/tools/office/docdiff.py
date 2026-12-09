@@ -35,6 +35,7 @@ from typing import Any, Literal, cast
 
 import fcmd
 from fcmd.console import print_error
+from fcmd.shared.proc import hidden_window_kwargs
 
 __all__ = [
     "COMPARE_MODES",
@@ -210,6 +211,7 @@ def kill_word_process() -> None:
             ["taskkill", "/f", "/t", "/im", WORD_PROCESS_NAME],
             capture_output=True,
             check=False,
+            **hidden_window_kwargs(),
         )
 
 

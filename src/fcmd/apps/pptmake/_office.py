@@ -13,6 +13,8 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from fcmd.shared.proc import hidden_window_kwargs
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -67,7 +69,14 @@ def convert_to_pdf(pptx_path: Path, out_dir: Path, *, timeout: float = 120.0) ->
         str(pptx_path),
     )
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            **hidden_window_kwargs(),
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         raise OfficeError(f"调用 LibreOffice 失败：{exc}") from exc
     target = out_dir / f"{pptx_path.stem}.pdf"

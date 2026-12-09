@@ -21,11 +21,15 @@ NoneType 没有 strip」三条混在一起。
 from __future__ import annotations
 
 import codecs
+import os
 import subprocess
 from collections.abc import Sequence
 from typing import Any
 
-__all__ = ["decode_output", "run_decoded"]
+__all__ = ["console_attached", "decode_output", "hidden_window_kwargs", "run_decoded"]
+
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+"""Windows ``CREATE_NO_WINDOW``；其它平台为 ``0``（视为不支持）。"""
 
 _OUTPUT_ENCODINGS: tuple[str, ...] = ("utf-8", "gb18030")
 """候选解码顺序：管道输出多为 UTF-8，其次才是简体中文 Windows 本地编码的父集。"""
@@ -60,6 +64,44 @@ def decode_output(data: bytes | bytearray | str | None) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+def console_attached() -> bool:
+    """当前进程是否连着控制台；打包成 GUI 可执行文件后返回 ``False``。
+
+    只用 Windows API 判断（:func:`ctypes.windll.kernel32.GetConsoleWindow`）；
+    非 Windows 或查询失败时按「有控制台」处理，保持原有行为。
+    """
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+
+        windll = getattr(ctypes, "windll", None)
+        if windll is None:  # pragma: no cover - 仅非 Windows 解释器走到
+            return True
+        return bool(windll.kernel32.GetConsoleWindow())
+    except Exception:  # pragma: no cover - 受限环境 / ctypes 不可用
+        return True
+
+
+def hidden_window_kwargs(creationflags: int = 0) -> dict[str, Any]:
+    """子进程创建参数：父进程没有控制台时隐藏子进程的控制台窗口。
+
+    打包成 GUI 可执行文件后进程不带控制台，Windows 会给每个控制台子进程
+    （``nvidia-smi`` / ``powershell`` / 转换脚本…）新建一个控制台窗口：llmw
+    概览页每秒采样一次 GPU，就会每秒闪一个黑框。父进程有控制台（CLI 运行 /
+    ``python -m``）时返回空字典——子进程继承控制台，既不会闪窗也不丢交互与
+    彩色输出。
+
+    ``creationflags`` 是调用方已有的标志（如 ``CREATE_NEW_PROCESS_GROUP``），
+    按位或合并后返回；调用方原有的标志不会因为「有控制台」而丢失。
+    """
+    if _CREATE_NO_WINDOW and not console_attached():
+        creationflags |= _CREATE_NO_WINDOW
+    if not creationflags:
+        return {}
+    return {"creationflags": creationflags}
+
+
 def run_decoded(
     cmd: str | Sequence[str],
     *,
@@ -70,8 +112,10 @@ def run_decoded(
 
     ``capture=False``（透传终端）时与 ``subprocess.run`` 一致，stdout / stderr
     为 ``None``，调用方需按缺失处理。其余 ``kwargs``（``shell`` / ``cwd`` /
-    ``env`` / ``timeout`` / ``check``）原样透传。
+    ``env`` / ``timeout`` / ``check``）原样透传；GUI 打包后（无控制台）自动
+    补上隐藏窗口标志（见 :func:`hidden_window_kwargs`）。
     """
+    kwargs.update(hidden_window_kwargs(int(kwargs.get("creationflags", 0))))
     result = subprocess.run(cmd, capture_output=capture, **kwargs)  # noqa: PLW1510 - check 由调用方决定
     if not capture:
         return result

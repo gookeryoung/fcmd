@@ -6,6 +6,7 @@
 ## [未发布]
 
 ### 修复
+- 修复 GUI 打包（fspack）后运行 `llmw` 等窗口程序时不断弹出 CMD 黑框：GUI 产物没有控制台，拉起控制台子进程时 Windows 会给每个子进程新建控制台窗口——`llmw` 概览页每秒采样 `nvidia-smi`（外加 `powershell` 查内存代数、`wsl.exe` / 转换 / 量化子进程），于是每秒闪一个黑框。新增 `fcmd.shared.proc.hidden_window_kwargs()`（用 `GetConsoleWindow` 判断父进程是否连着控制台，无控制台时按位或上 `CREATE_NO_WINDOW`，且不丢调用方已有标志），`run_decoded` 与 `llmbase.run_command` / `stream_command` 自动带上；同一口径用到 `cmder` 命令执行、`dynacalc` 求解器、`pptmake` 的 LibreOffice 转换、`docdiff` 的 `taskkill` 与 `videoconv` 的 `ffmpeg`。CLI / 源码运行时有控制台，行为不变。
 - 修复 `llmw` 模型页看不到 `unsloth` 等社区量化仓库：名称框此前只过滤当前页，不在当前页的新发布 / 冷门仓库（如 `unsloth/Qwen4-*`、`unsloth/Qwen3.8-27B-GGUF`）输入关键字也搜不到；现在名称框按关键字请求 ModelScope 服务端（清空后回到原分类分页），文本分类额外并行检索 `GGUF` 并在本地按「非媒体类 GGUF」兜底归类，因此「全部 / 文本」两处都能看到 unsloth 的模型。补充名称服务端搜索、GGUF 文本归类与媒体排除测试。
 - 修复 `llmw` 画图组件列表认不出新发布的 Qwen4 文本编码器：`_llmpaint` 的编码器识别按固定版本号（`qwen3` / `qwen2.5` …）前缀匹配，新版本 Qwen4 会被当成扩散主模型，导致 Z-Image / Qwen-Image 等仓库里的 `Qwen4-*-Instruct*.gguf` 不在「文本编码器」候选里、启动前提示缺组件。改为按「qwen + 版本号」前缀识别（`qwen4` / 后续版本自动生效），并排除 `qwen4-image` / `qwen4-edit` 这类扩散主模型；补充编码器分类与扫描 / 自动配对测试。
 - 修复中文 Windows（`cp936` 本地编码）下 `gittool c` / `gitt a` 等命令在含中文 / emoji 文件名的仓库里报编码错误：子进程输出原按本地编码解码，`git` 的 UTF-8 输出被判非法后读取线程抛 `UnicodeDecodeError`、`stdout` 变成 `None`，随后 `.strip()` 报 `NoneType` 属性错误（控制台同时出现 threading 线程栈）。新增 `fcmd.shared.proc`（`decode_output` / `run_decoded`，BOM → UTF-8 → GB18030 → 替换符）接管 cmd 任务执行、`infras.command`、`infras.dev` 的 pip / `where` 探测、`gittool`、`archivex` 外部解压命令与 `pymake push` 的 `git remote` 解码，输出不再丢失、也不再崩溃；带 BOM 的 UTF-16 / UTF-32 输出（PowerShell / `wsl.exe`）同样按 BOM 正确解码。

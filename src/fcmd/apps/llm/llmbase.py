@@ -24,6 +24,7 @@ from typing import Any, Final, Literal, Protocol, cast
 
 from fcmd.infras.jsonio import read_json_file, write_json_atomic
 from fcmd.shared.paths import cache_path
+from fcmd.shared.proc import hidden_window_kwargs
 
 ProfileName = Literal["speed", "balanced", "long", "max-context"]
 EngineVariant = Literal["cuda", "cpu"]
@@ -487,9 +488,20 @@ def _decode_output(raw: bytes | None) -> str:
 
 
 def run_command(cmd: Sequence[str], timeout: float = 15.0, env: dict[str, str] | None = None) -> CommandResult:
-    """执行外部命令并捕获输出；超时 / 不存在统一返回非零结果。"""
+    """执行外部命令并捕获输出；超时 / 不存在统一返回非零结果。
+
+    GUI 打包后（无控制台）自动隐藏子进程窗口：llmw 每秒采样 ``nvidia-smi``，
+    不加 ``CREATE_NO_WINDOW`` 时每次采样都会闪一个黑框。
+    """
     try:
-        proc = subprocess.run(list(cmd), capture_output=True, timeout=timeout, check=False, env=env)
+        proc = subprocess.run(
+            list(cmd),
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+            env=env,
+            **hidden_window_kwargs(),
+        )
     except subprocess.TimeoutExpired:
         return CommandResult(-1, "", f"命令超时: {cmd[0]}")
     except OSError as exc:
@@ -528,6 +540,7 @@ def stream_command(  # noqa: PLR0913, PLR0917 - 与 Popen 参数一一对应，�
         stderr=subprocess.STDOUT,
         cwd=cwd,
         env=env,
+        **hidden_window_kwargs(),
     )
     decoder = codecs.getincrementaldecoder(locale.getpreferredencoding(False))("replace")
     captured: list[str] = []

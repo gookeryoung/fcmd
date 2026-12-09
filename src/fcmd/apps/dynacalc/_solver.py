@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from fcmd.apps.dynacalc._template import Manifest, ManifestCase
+from fcmd.shared.proc import hidden_window_kwargs
 
 __all__ = [
     "JOBS_SCHEMA",
@@ -401,7 +402,8 @@ def _execute(command: Sequence[str], cwd: Path, config: SolverConfig) -> tuple[i
     env.update(config.env)
     kwargs: dict[str, Any] = {"cwd": cwd, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
     if os.name == "nt":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        # 独立进程组用于超时杀进程；GUI 打包后（无控制台）再叠上隐藏窗口。
+        kwargs.update(hidden_window_kwargs(subprocess.CREATE_NEW_PROCESS_GROUP))
     else:
         kwargs["start_new_session"] = True
     process = subprocess.Popen(list(command), text=True, encoding="utf-8", errors="replace", env=env, **kwargs)

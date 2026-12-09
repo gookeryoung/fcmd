@@ -36,6 +36,7 @@ from typing import IO, Literal
 
 import fcmd
 from fcmd.console import print_error
+from fcmd.shared.proc import hidden_window_kwargs
 
 __all__ = [
     "CRF_CODECS",
@@ -368,6 +369,7 @@ def ffmpeg_version() -> str | None:
             errors="replace",
             timeout=5,
             check=False,
+            **hidden_window_kwargs(),
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -449,6 +451,7 @@ def _execute_ffmpeg(
             encoding="utf-8",
             errors="replace",
             shell=False,
+            **hidden_window_kwargs(),
         )
     except (OSError, subprocess.SubprocessError) as exc:
         print_error(f"启动 ffmpeg 失败：{exc}")
