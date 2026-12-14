@@ -144,7 +144,9 @@ uvx --from ./dist/crab_cli-0.1.0-...whl crab doctor   # 本地验证
 - **负向**：多一层 Python 启动开销（约几十毫秒）；wheel 构建比纯 Rust 多一套 Python 工具链；
   两个 CI 平台要各自维护（CNB 管门禁，GitHub 管跨平台 wheel）。
 - **风险与缓解**：
-  - PyO3 启动慢 → 用 `crab --version` 实测，超过 120 ms 就切 `bindings = "bin"`（D2 的退路已设计好）。
+  - PyO3 启动慢 → 预算 120 ms。2026-12-14 本机（Windows 11 / Python 3.13）实测
+    `crab --version`：uvx 路径 107–115 ms、独立二进制 17–25 ms（均含进程启动）。
+    超过预算就切 `bindings = "bin"`（D2 的退路已设计好）。
   - `crab-cli` 被抢注 → 发版前先占用（人工动作，见交接）。
   - 两个发布者不一致 → 同一个 tag、同一份 `SHA256SUMS.txt`，发布后回查附件。
 
