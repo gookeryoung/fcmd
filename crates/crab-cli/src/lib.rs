@@ -58,6 +58,8 @@ pub enum Commands {
     Hash(tools::hash::HashArgs),
     /// 校验、格式化或压缩 JSON
     Json(tools::json::JsonArgs),
+    /// 统计行数、词数、字节数
+    Wc(tools::wc::WcArgs),
     /// 列出全部工具及其一句话说明
     Tools,
 }
@@ -68,6 +70,7 @@ impl Commands {
             Self::Doctor(_) => tools::doctor::NAME,
             Self::Hash(_) => tools::hash::NAME,
             Self::Json(_) => tools::json::NAME,
+            Self::Wc(_) => tools::wc::NAME,
             Self::Tools => tools::list::NAME,
         }
     }
@@ -121,6 +124,7 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Doctor(args) => tools::doctor::run(&ctx, args, cli.verbose),
         Commands::Hash(args) => tools::hash::run(&ctx, args, cli.verbose),
         Commands::Json(args) => tools::json::run(&ctx, args),
+        Commands::Wc(args) => tools::wc::run(&ctx, args),
         Commands::Tools => tools::list::run(&ctx),
     };
 

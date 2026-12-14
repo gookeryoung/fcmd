@@ -20,6 +20,7 @@ uvx --from crab-cli crab doctor --json
 | `crab doctor` | 环境自检：运行形态、平台、数据目录可写性、解释器版本 |
 | `crab hash` | 文件 / 标准输入的 SHA-256 / SHA-512，`--json` 可批量 |
 | `crab json` | 校验、格式化、压缩 JSON（文件或标准输入） |
+| `crab wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
 | `crab tools` | 工具索引（直接遍历 clap 命令树，不会漂） |
 
 设计约束只有三条：**一个入口**（不按工具拆 PyPI 包）、**一套退出码**、**每个工具都有 `--json`**。

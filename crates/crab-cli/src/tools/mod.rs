@@ -11,3 +11,4 @@ pub mod doctor;
 pub mod hash;
 pub mod json;
 pub mod list;
+pub mod wc;

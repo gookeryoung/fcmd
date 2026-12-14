@@ -53,7 +53,7 @@ fn version_reports_product_name() {
 fn help_lists_every_tool() {
     let (code, stdout, _) = run(&["--help"]);
     assert_eq!(code, 0);
-    for tool in ["doctor", "hash", "json", "tools"] {
+    for tool in ["doctor", "hash", "json", "wc", "tools"] {
         assert!(stdout.contains(tool), "--help 里缺少 {tool}：\n{stdout}");
     }
 }
@@ -172,4 +172,37 @@ fn json_check_reports_envelope() {
     assert_eq!(value["tool"], "json");
     assert_eq!(value["data"]["valid"], true);
     assert_eq!(value["data"]["source"], "-");
+}
+
+#[test]
+fn wc_counts_lines_words_bytes() {
+    let (code, stdout, _) = run_with_stdin(&["wc", "--json"], b"hello world\nbye\n");
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "wc");
+    assert_eq!(value["data"]["items"][0]["lines"], 2);
+    assert_eq!(value["data"]["items"][0]["words"], 3);
+    assert_eq!(value["data"]["items"][0]["bytes"], 16);
+    assert_eq!(value["data"]["total"]["bytes"], 16);
+}
+
+#[test]
+fn wc_text_output_and_field_selection() {
+    let (code, stdout, _) = run_with_stdin(&["wc", "--lines"], b"a\nb\nc");
+    assert_eq!(code, 0);
+    assert_eq!(stdout.trim_end(), "       2  -");
+
+    let (code, stdout, _) = run_with_stdin(&["wc"], b"a b\n");
+    assert_eq!(code, 0);
+    assert!(
+        stdout.contains("       1        2        4  -"),
+        "实际输出：{stdout}"
+    );
+}
+
+#[test]
+fn wc_missing_file_is_failure() {
+    let (code, _, stderr) = run(&["wc", "definitely-missing-file.txt"]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("无法读取"), "实际 stderr：{stderr}");
 }
