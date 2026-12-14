@@ -17,6 +17,10 @@ classifiers = [
     "Programming Language :: Python :: 3",
 ]
 
+[project.urls]
+Homepage = "https://cnb.cool/gkzhou/fcmd"
+Repository = "https://cnb.cool/gkzhou/fcmd"
+
 [project.scripts]
 fcmd = "fcmd.__main__:console_main"
 
