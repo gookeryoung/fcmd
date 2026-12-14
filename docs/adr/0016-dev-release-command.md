@@ -1,6 +1,6 @@
 # ADR 0016: 发版下沉到 CLI：`fcmd dev release`
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-15
 Related: `crates/fcmd-cli/src/tools/dev/release.rs`、`crates/fcmd-cli/src/tools/dev.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/registry.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0015](0015-adr-command-and-check.md)、[docs/releasing.md](../releasing.md)
 
@@ -143,13 +143,13 @@ fcmd dev release [--root DIR] [--version X.Y.Z]
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 进行中 | `crates/fcmd-cli/src/tools/dev/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/dev/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `229cc06` |
 | P1 | 未开始 | `scripts/bump_version.py`、`F:\Dev\speeda` 的 `scripts/bump-version.mjs` | — | — |
 | P2 | 未开始 | `crates/fcmd-cli/src/tools/dev/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已实现并通过 `cargo check` / `clippy -D warnings` / `cargo test` 与两仓库手动预演，待本轮回填提交 sha 后转「已落地」。
-- 已完成：`dev release` 子命令、预检 9 项、4 级执行台阶、fcmd / speeda 版本落点同步、说明骨架与标记、cargo 门禁、最小暂存提交、fcmd tag / push 与 speeda 拒绝口径、`.git/fcmd-release` 版本记忆、`FcmdError::PreconditionDetailed`、6 个 CLI E2E 用例。
+- 当前阶段：P0 已落地（`229cc06`）；P1（两个仓库的 bump 脚本转调本命令）与 P2（`--check`）未开始。
+- 已完成：`dev release` 子命令、预检 9 项、4 级执行台阶、fcmd / speeda 版本落点同步、说明骨架与标记、cargo 门禁、最小暂存提交、fcmd tag / push 与 speeda 拒绝口径、`.git/fcmd-release` 版本记忆、默认远端推断（`cnb` > `origin` > 唯一远端）、`FcmdError::PreconditionDetailed`、7 个 CLI E2E 用例。
 - 下一步：P1 把两个仓库的 bump 脚本改为转调本命令；P2 的 `--check` 视 CI 需求再排。
 - 已知坑：`dev release` 必须 `disable_version_flag`，否则 clap 自动 `--version` 与目标版本参数撞名（`command_tree_is_valid` 会 panic）；`--apply` 后当前版本已等于目标版本，重跑必须靠 `.git/fcmd-release` 才能不跳版；speeda 的 `apps/desktop/src-tauri/Cargo.lock` 可能不存在，缺失要跳过而不是报错。
