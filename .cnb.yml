@@ -222,10 +222,9 @@ x-py_paths: &py_paths
 # 令牌走密钥仓库 imports（见 docs/releasing.md §0），未注入时发布步骤跳过而不是失败。
 .pipeline_release: &pipeline_release
   name: release-linux
-  # PyPI 令牌：在密钥仓库 gkzhou/fcmd-secrets 建 pypi.yml（内容 `PYPI_TOKEN: pypi-...`），
-  # 再把下面这行注释打开，导入的键会变成整条 release 流水线的环境变量。
-  # 没打开时 publish-pypi 只打印说明并跳过（exit 0），不会挡住发版。
-  # imports: https://cnb.cool/gkzhou/fcmd-secrets/-/blob/main/pypi.yml
+  # PyPI 令牌来自密钥仓库 gkzhou/secrets 的 pypi.yml（内容 `PYPI_TOKEN: pypi-...`）。
+  # imports 的键会注入整条 release 流水线；文件或键缺失时发布步骤跳过，但文件本身读不到会让流水线红。
+  imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
   runner:
     cpus: 4
   docker: *rust_image

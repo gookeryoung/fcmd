@@ -8,8 +8,8 @@
 | 事项 | 位置 | 说明 |
 | --- | --- | --- |
 | 占用 PyPI 名 `fcmd` | pypi.org | 首个版本上传即占名，之后不可改名 |
-| 建密钥仓库 `fcmd-secrets` | cnb.cool/new/repos | 类型选「密钥仓库」，Web 端新建 `pypi.yml` 写 `PYPI_TOKEN: "pypi-..."`；平台禁止 clone/push |
-| 给发版流水线加 `imports` | `.cnb.yml` | 在 `release-linux` 流水线引用上面的文件；未配置时发布步骤打印说明并跳过 |
+| 密钥仓库 `gkzhou/secrets` | cnb.cool | Web 端建 `pypi.yml` 写 `PYPI_TOKEN: "pypi-..."`，建议加 `allow_slugs: ["gkzhou/fcmd"]`、`allow_events: ["tag_push"]`；平台禁止 clone/push |
+| 给发版流水线加 `imports` | `.cnb.yml` | 已指向上面的 `pypi.yml`；文件读不到会让 tag 流水线变红，打 tag 前先确认它在 |
 | 确认 CNB 仓库 slug | `.cnb.yml` | 发布流水线用 `CNB_REPO_SLUG` |
 | 许可证 | `Cargo.toml` / `pyproject.toml` | MIT，已就位 |
 
