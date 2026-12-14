@@ -1,6 +1,6 @@
 # ADR 0011: 发版只走 CNB，Windows wheel 由本机补发
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-14
 Related: `.cnb.yml`、`.github/workflows/`、[S0002](../specs/0002-distribution.md)、[ADR 0009](0009-cnb-pypi-publishing.md)、[ADR 0010](0010-glibc-baseline-2-34.md)
 
@@ -48,7 +48,7 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
 - musl 必须在 Alpine 原生构建：在 glibc 主机上用 `musl-gcc` 交叉会把 `libgcc_s` 的 glibc 依赖带进包
   （`readelf` 可见 `libc.so.6` / `ld-linux-x86-64.so.2`），Alpine 装不上。
 - P1 的目标标签以 S0002 为准（`manylinux_2_34_aarch64`、`musllinux_1_2_x86_64`）；未在目标平台
-  实装前只写「CI 已构建」，不写「已支持」。
+  实装前只写「CI 已构建」，不写「已支持」。0.4.2 起两条流水线都在目标平台装包冒烟，口径改为「已发布」。
 
 ### P1 实施（2026-12-14）
 
@@ -67,6 +67,8 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
 - 三条流水线都先跑 `scripts/ci/check-wheel-tag.sh`：标签由构建主机决定，错了不会在构建时报错，
   只会在用户 `pip install` 时变成「找不到匹配版本」，必须当场红。
 - 每个平台一份校验文件：同名 `SHA256SUMS.txt` 传进同一个 Release 会互相覆盖，只剩最后一组。
+- 首个实跑 `v0.4.2`（`8337bd9`，构建 `cnb-j8i-1k9qgp5h2`）：三条流水线 2m5s 全绿，Release 上传附件 9 个；
+  PyPI 五个文件齐备（三个 Linux wheel + sdist + 本机补的 `win_amd64`）。
 
 ## 测试清单
 
@@ -95,14 +97,13 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `.cnb.yml`、`.github/workflows/`、`docs/releasing.md`、`docs/specs/0002-distribution.md` | `scripts/ci/wheel-smoke.sh` | `feea54c` |
-| P1 | 进行中 | `.cnb.yml`、`scripts/ci/build-wheel-musl.sh`、`scripts/ci/check-wheel-tag.sh`、`scripts/ci/wait-release.sh` | 待首个 tag 跑通 `release-aarch64` / `release-musllinux` | — |
+| P1 | 已落地 | `.cnb.yml`、`scripts/ci/build-wheel-musl.sh`、`scripts/ci/check-wheel-tag.sh`、`scripts/ci/wait-release.sh` | `v0.4.2` 三条流水线全绿（`cnb-j8i-1k9qgp5h2`） | `abe8b2d` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已落地；P1 的流水线与脚本已就绪，等首个 tag 实跑
+- 当前阶段：P0、P1 均已落地，0.4.2 为首个三平台全绿的 tag
 - 已完成：P1 三条流水线（x86_64 / aarch64 / musllinux）拆开并行；musl 在 Alpine 原生构建；
-  Release 附件按平台等待与补传；wheel 标签断言
-- 下一步：下一个 `v*` tag 观察 `release-aarch64` / `release-musllinux`；通过后把 P1 改为「已落地」
-  并回填提交号，S0002 的状态同步改为「已发布」
+  Release 附件按平台等待与补传；wheel 标签断言；`v0.4.2` 实跑通过，S0002 状态改为「已发布」
+- 下一步：后续 tag 只需看三条流水线是否仍全绿；平台矩阵如需再扩（如 aarch64 musl），按 P2 另起 ADR
 - 已知坑：CNB 没有 Windows 节点；`cnb:arch:arm64:v8` 不能和 amd64 共用 workspace 与 target 缓存；
   Alpine 仓库的 Rust 低于 MSRV；三条流水线并行时 Release 可能尚未创建

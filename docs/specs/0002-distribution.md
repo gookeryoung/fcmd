@@ -35,10 +35,10 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 
 | 平台标签 | 产出环境 | 状态 |
 | --- | --- | --- |
-| `win_amd64` | 维护者的 Windows 机器（`make wheel`），PyO3 需 MSVC | P0，0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 已发布 |
-| `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 已发布（glibc 2.34+，见 ADR 0010） |
-| `manylinux_2_34_aarch64` | CNB `release-aarch64`（`cnb:arch:arm64:v8`） | P1，流水线已接入；首个 tag 实跑后改为「已发布」 |
-| `musllinux_1_2_x86_64` | CNB `release-musllinux`（Alpine 3.20 原生构建） | P1，流水线已接入；首个 tag 实跑后改为「已发布」 |
+| `win_amd64` | 维护者的 Windows 机器（`make wheel`），PyO3 需 MSVC | P0，0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 / 0.4.2 已发布 |
+| `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 / 0.4.2 已发布（glibc 2.34+，见 ADR 0010） |
+| `manylinux_2_34_aarch64` | CNB `release-aarch64`（`cnb:arch:arm64:v8`） | P1，0.4.2 已发布 |
+| `musllinux_1_2_x86_64` | CNB `release-musllinux`（Alpine 3.20 原生构建） | P1，0.4.2 已发布 |
 
 CNB 直接在 bookworm 上构建，产出的是 `manylinux_2_34`（glibc 2.34+）；[ADR 0010](../adr/0010-glibc-baseline-2-34.md)
 把 2.34 定为 Linux x86_64 的唯一基线，不再产 2.17 的 x86_64 wheel。Ubuntu 20.04 及更老的发行版
@@ -46,7 +46,7 @@ CNB 直接在 bookworm 上构建，产出的是 `manylinux_2_34`（glibc 2.34+�
 
 aarch64 与 musllinux 已由 [ADR 0011](../adr/0011-release-only-on-cnb.md) 的 P1 接入：前者走 CNB 的
 `cnb:arch:arm64:v8` 节点，后者在 Alpine 3.20 里用 rustup 装的 1.100.0 原生构建。两条流水线都先断言
-wheel 标签再装包冒烟；首个 tag 实跑通过前，状态只写「流水线已接入」，不写「已支持」。
+wheel 标签再装包冒烟；0.4.2 首次三平台实跑全部通过，此后状态按「已发布」记。
 
 **macOS 不在支持范围内**：不产 `macosx_*` wheel，也不为它维护 runner。用户说明里写清这一点。
 
