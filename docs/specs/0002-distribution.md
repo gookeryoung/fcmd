@@ -3,7 +3,7 @@
 规格编号：S0002
 来源代码：`pyproject.toml`、`Cargo.toml`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/`
 最后核对：2026-12-14
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3 / D7 / D8、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)、[ADR 0009](../adr/0009-cnb-pypi-publishing.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)、[ADR 0009](../adr/0009-cnb-pypi-publishing.md)、[ADR 0011](../adr/0011-release-only-on-cnb.md)、[ADR 0013](../adr/0013-version-and-build-consistency.md)
 相关约束：H1、H2、H3、H10
 
 > 这份规格描述「用户怎么装到 fcmd、装到的是什么」。发布步骤是操作指南，见 `docs/releasing.md`。

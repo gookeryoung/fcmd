@@ -27,8 +27,8 @@
 
 | # | 约束 | 校验 | 来源 |
 |---|---|---|---|
-| H5 | 每个工具都支持 `--json`；信封字段固定为 `ok` / `tool` / `version` / `data` 或 `error` | `make check` | S0001 / ADR 0001 D6 |
-| H6 | 退出码语义不得改：0 成功 / 1 失败 / 2 用法 / 3 前置条件 / 4 数据 / 70 内部 | `make check` | S0001 / ADR 0001 D6 |
+| H5 | 每个工具都支持 `--json`；信封字段固定为 `ok` / `tool` / `version` / `data` 或 `error` | `make check` | S0001 / ADR 0012 |
+| H6 | 退出码语义不得改：0 成功 / 1 失败 / 2 用法 / 3 前置条件 / 4 数据 / 70 内部 | `make check` | S0001 / ADR 0012 |
 | H7 | 测试隔离：通过 `FCMD_HOME` 指向临时目录，不读写真实 `~/.fcmd`，不联网 | `人工:审查 tests` | ADR 0001 I6 |
 
 ## 工程门禁
@@ -36,8 +36,8 @@
 | # | 约束 | 校验 | 来源 |
 |---|---|---|---|
 | H8 | `cargo fmt --check` 与 `cargo clippy -- -D warnings` 是门禁；禁止 `#[ignore]`、注释断言、放宽阈值 | `make check-fast` | `AGENTS.md` §5 |
-| H9 | 不在仓库写密钥 / 令牌 / 个人路径；PyPI 发布用 OIDC 或仓库 Secret | `人工:审查 diff` | ADR 0001 D8 |
-| H10 | 版本只有一个源（`Cargo.toml` 的 `[workspace.package]`）；crate 与 pyproject 禁止手写版本号 | `make version` | S0002 / ADR 0001 D7 |
+| H9 | 不在仓库写密钥 / 令牌 / 个人路径；PyPI 发布用 OIDC 或仓库 Secret | `人工:审查 diff` | ADR 0009 I2 / AGENTS.md §5.6 |
+| H10 | 版本只有一个源（`Cargo.toml` 的 `[workspace.package]`）；crate 与 pyproject 禁止手写版本号 | `make version` | S0002 / ADR 0013 |
 | H11 | 公共行为、CLI 契约、分发方式变更须同轮更新测试、S0001 / S0002 与 ADR 落地状态 | `人工:审查 diff` | `AGENTS.md` §5 |
 | H12 | 保持 MSRV 1.90：不使用更新的 std / 依赖 API（CI 只在 1.100 验证，靠 review 把住） | `人工:审查 diff` | `AGENTS.md` §5 |
 
