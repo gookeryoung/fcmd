@@ -1,6 +1,6 @@
 # ADR 0013: 版本单源、同源与可复现构建
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-14
 Related: `Cargo.toml`、`pyproject.toml`、`crates/fcmd-py/src/lib.rs`、`scripts/ci/build-wheel.sh`、`scripts/ci/wheel-smoke.sh`、[S0002](../specs/0002-distribution.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)、[ADR 0006](0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0011](0011-release-only-on-cnb.md)
 
@@ -19,7 +19,7 @@ Related: `Cargo.toml`、`pyproject.toml`、`crates/fcmd-py/src/lib.rs`、`script
 | D2 | 同源 | wheel 与二进制都走 `fcmd_cli::run`；`fcmd-py` 只设 runtime 并转调，不复制命令树 | 一份逻辑、一套退出码；`doctor` 能如实报告形态 | 复制命令树到 PyO3 壳：两套实现必然漂；Python 侧实现工具：启动路径分叉 | `crates/fcmd-py/src/lib.rs`、`crates/fcmd-cli/src/lib.rs` |
 | D3 | Python 覆盖 | abi3-py310：一个 wheel 覆盖 3.10+ | 不为每个 Python 小版本各打一份；wheel 数量可控 | 每个版本一个 wheel：矩阵爆炸；只支持单一版本：用户装不上 | `pyproject.toml` |
 | D4 | 构建解释器 | 由 uv 提供（`uv python find`），maturin 版本范围 `>=1.9,<2.0`；构建时设 `PYO3_PYTHON` | 本机与 CI 用同一解释器来源，避免「本机能打、CI 打不出」 | 依赖系统 Python：版本不可控；不锁 maturin：构建行为会漂 | `scripts/ci/build-wheel.sh` |
-| D5 | 版本与同源校验 | `make version` 校验四处版本一致；`make wheel-smoke` 跑 uvx / `python -m` / `import`；二进制与 wheel 的输出对照放在 P1 | 只跑 `--version` 证明不了同源；输出对照才能抓住契约漂移 | 只跑 `--version`：字段与退出码差异抓不到；只跑单测：不覆盖 wheel 形态 | `scripts/ci/wheel-smoke.sh`、`scripts/make.sh` |
+| D5 | 版本与同源校验 | `make version` 校验四处版本一致；`make wheel-smoke` 跑四路安装，并对 `tools` / `hash` / `wc` / `completions` 做 binary/wheel 输出对照 | 只跑 `--version` 证明不了同源；输出对照才能抓住契约漂移 | 只跑 `--version`：字段与退出码差异抓不到；只跑单测：不覆盖 wheel 形态 | `scripts/ci/wheel-smoke.sh`、`scripts/make.sh` |
 
 ## 不变量
 
@@ -52,9 +52,8 @@ Cargo.toml [workspace.package].version
 
 - `make wheel` → `scripts/ci/build-wheel.sh`；命令细节见 `docs/development.md`。
 - `make sdist` → `scripts/ci/build-sdist.sh`（ADR 0006）。
-- `make wheel-smoke` 当前覆盖：`uvx --version`、`uvx tools --json`、`python -m fcmd`、`import fcmd`。
-- P1 增强：构建独立二进制，对同一组命令（`tools`、`hash`、`wc`、`completions` 的文本与 JSON）比较
-  stdout 与退出码；`doctor` 排除 runtime 行。这样 H3 才从人工比对变成门禁。
+- `make wheel-smoke` 覆盖四路安装，并构建独立二进制，对 `tools`、`hash`、`wc`、`completions` 的
+  文本与 JSON 比较 stdout 与退出码；`doctor` 排除 runtime 行。H3 由门禁而非人工比对保证。
 
 ### 兼容与迁移
 
@@ -73,7 +72,7 @@ Cargo.toml [workspace.package].version
 | --- | --- | --- |
 | 版本 | 四处版本一致 | `make version` |
 | wheel | uvx / `python -m` / `import` 三条路径 | `scripts/ci/wheel-smoke.sh` |
-| 同源 | 二进制与 wheel 的 stdout / 退出码对照 | `scripts/ci/wheel-smoke.sh`（P1） |
+| 同源 | 二进制与 wheel 的 stdout / 退出码对照 | `scripts/ci/wheel-smoke.sh` |
 | 构建 | wheel 与 sdist 产物、标签 | `scripts/ci/build-wheel.sh`、`build-sdist.sh` |
 | 隔离 | 测试不写真实用户目录 | e2e 的 `FCMD_HOME` 临时目录 |
 
@@ -95,12 +94,12 @@ Cargo.toml [workspace.package].version
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `Cargo.toml`、`pyproject.toml`、`crates/fcmd-py/src/lib.rs`、`scripts/ci/build-wheel.sh` | `scripts/ci/wheel-smoke.sh` | `36b6811` |
-| P1 | 未开始 | `scripts/ci/wheel-smoke.sh` | 同上 | — |
+| P1 | 已落地 | `scripts/ci/wheel-smoke.sh` | `scripts/ci/wheel-smoke.sh` | `548694a` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已完成，P1 待做
-- 已完成：版本单源、PyO3 薄壳、abi3-py310、uv 解释器、wheel-smoke 四路
-- 下一步：在 wheel-smoke 里加二进制与 wheel 的输出对照（H3），再回填 P1
+- 当前阶段：P0 / P1 已完成
+- 已完成：版本单源、PyO3 薄壳、abi3-py310、uv 解释器、wheel-smoke 四路 + binary/wheel 同源对照
+- 下一步：无；新增工具时把对照命令补进 `wheel-smoke.sh` 的 `compare` 列表
 - 已知坑：`PYO3_PYTHON` 必须指向 uv 管理的解释器；Windows wheel 只能在 Windows 构建；
   `doctor` 的 runtime 行是唯一允许不同的输出

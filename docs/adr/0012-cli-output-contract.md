@@ -1,6 +1,6 @@
 # ADR 0012: CLI 输出契约：JSON 信封与退出码
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-14
 Related: `crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/tests/cli_e2e.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)
 
@@ -60,7 +60,7 @@ FcmdError → ExitCode（fcmd-core）→ fcmd_cli::run 返回 i32
 | 单元 | 退出码表、`FcmdError` 分类、信封序列化 | `crates/fcmd-core/src/error.rs`、`output.rs` |
 | E2E | 七个工具 `--json` 均为合法信封；未知子命令退出 2；缺文件退出 1；坏配置退出 3；非法 JSON 退出 4 | `crates/fcmd-cli/tests/cli_e2e.rs` |
 | E2E | 坏配置下 `fcmd tools --json` 的 `tool` 为 `tools` | `crates/fcmd-cli/tests/cli_e2e.rs` |
-| wheel | 同一命令在 wheel 与二进制下信封字段一致 | `scripts/ci/wheel-smoke.sh`（对照见 ADR 0013 P1） |
+| wheel | 同一命令在 wheel 与二进制下信封字段一致 | `scripts/ci/wheel-smoke.sh` 的 binary/wheel 对照 |
 
 ## 分期
 
@@ -80,11 +80,11 @@ FcmdError → ExitCode（fcmd-core）→ fcmd_cli::run 返回 i32
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `36b6811` |
-| P1 | 未开始 | `crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P1 | 已落地 | `crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `2634374` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已完成，P1 待做
-- 已完成：信封、退出码、错误路由、E2E
-- 下一步：修 `crates/fcmd-cli/src/lib.rs` 的 fallback printer，让坏配置时 `tool` 取 `cli.command.name()`，并补断言
+- 当前阶段：P0 / P1 已完成
+- 已完成：信封、退出码、错误路由、E2E、坏配置时 `tool` 取子命令名
+- 下一步：无；字段扩展按 I1 先改 S0001 与测试，再升 minor
 - 已知坑：`--json` 错误信封走 stdout，不是 stderr；未知子命令的 `tool` 只能是 `fcmd`

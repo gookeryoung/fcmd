@@ -62,7 +62,7 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | --- | --- | --- |
 | 单元 | 各模块 `#[cfg(test)]` | 纯函数、错误分类、已知向量 |
 | CLI E2E | `crates/fcmd-cli/tests/cli_e2e.rs` | 只依赖 `CARGO_BIN_EXE_fcmd`，不 mock |
-| wheel E2E | `scripts/ci/wheel-smoke.sh` | `uvx` / `python -m` / `import` 三条路径 |
+| wheel E2E | `scripts/ci/wheel-smoke.sh` | `uvx` / `python -m` / `import` 三条安装路径 + binary 对照 |
 | 治理 | `scripts/check_*.py` | 纯 stdlib，可在 CI 的 `python:3.13-slim` 跑 |
 
 测试约束（H7）：不联网、不读写真实 `~/.fcmd`、不依赖 GPU。
