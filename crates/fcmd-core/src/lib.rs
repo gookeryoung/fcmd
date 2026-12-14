@@ -9,6 +9,10 @@ pub mod context;
 pub mod error;
 pub mod output;
 pub mod runtime;
+pub mod style;
+
+/// 版本号只有一个源（`[workspace.package]`）：`--version`、信封与索引页共用。
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use config::{Config, Key as ConfigKey, Output};
 pub use context::{ColorMode, Ctx};

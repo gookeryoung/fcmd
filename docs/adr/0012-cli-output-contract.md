@@ -82,6 +82,10 @@ FcmdError → ExitCode（fcmd-core）→ fcmd_cli::run 返回 i32
 | P0 | 已落地 | `crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `36b6811` |
 | P1 | 已落地 | `crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `2634374` |
 
+补充（2026-12-14）：`tools` 的 `data.tools[]` 新增稳定字段 `category`（`builtin` / `dev` / `text` / `image`），
+属于 I1 允许的兼容扩展；人读索引按分类着色，口径见 S0001「命令分类与颜色」。信封字段与退出码未变，
+`--json` 的任何字节都不含 ANSI。
+
 ## 交接（会话结束更新）
 
 - 当前阶段：P0 / P1 已完成

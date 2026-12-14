@@ -2,16 +2,20 @@
 //!
 //! 这一层的边界很窄：**只做解析与分发**，一行业务逻辑都不放（H4）。
 //! 每个工具是 `tools/` 下的一个模块，暴露 `Args` / `run` / `about`，
-//! 在 `Commands` 枚举里登记一次即可同时获得 clap 帮助、`fcmd tools` 索引与 E2E 覆盖。
+//! 在 `Commands` 枚举里登记、并在 `registry` 选分类，即可同时获得 clap 帮助、
+//! `fcmd tools` 索引与 E2E 覆盖。
 
 use std::ffi::OsString;
 
-use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::builder::styling::{AnsiColor, Styles};
+use clap::{ColorChoice, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use fcmd_core::{ColorMode, Ctx, ExitCode, Printer, runtime};
 
 pub mod tools;
 
-/// 颜色策略。`Auto` 还要同时满足「stdout 是终端」与「未设置 NO_COLOR」。
+mod registry;
+
+/// 颜色策略。`Auto` 还要通过 `NO_COLOR` / `CLICOLOR_FORCE` / `TERM` 与终端判定。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ColorWhen {
     Auto,
@@ -26,8 +30,8 @@ pub enum ColorWhen {
     about = "fcmd：Rust + Python 的命令行工具集",
     long_about = "fcmd 是一组可组合的命令行工具，统一入口、统一退出码、统一 JSON 输出。\n\
                   用 `fcmd tools` 查看全部工具，用 `fcmd <工具> --help` 查看单个工具的用法。",
-    propagate_version = true,
-    arg_required_else_help = true
+    override_usage = "fcmd [OPTIONS] <COMMAND>",
+    propagate_version = true
 )]
 pub struct Cli {
     /// 以 JSON 信封输出（脚本与 agent 用）
@@ -47,7 +51,7 @@ pub struct Cli {
     pub color: Option<ColorWhen>,
 
     #[command(subcommand)]
-    pub command: Commands,
+    pub command: Option<Commands>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -93,8 +97,57 @@ impl Commands {
 }
 
 /// 供 `fcmd-py` 与测试复用：构造完整的 clap 命令树。
+///
+/// 主题要逐个子命令设置：clap 的 `styles` 不随 `global_setting` 传播，
+/// 只设在根上会让 `fcmd hash --help` 退回默认配色。
 pub fn command() -> clap::Command {
+    let styles = theme();
     Cli::command()
+        .styles(styles.clone())
+        .mut_subcommands(|sub| sub.styles(styles.clone()))
+}
+
+/// 与 `fcmd tools` 同源的配色：标题青、字面量青、错误红、无效值黄。
+fn theme() -> Styles {
+    Styles::styled()
+        .header(AnsiColor::Cyan.on_default().bold())
+        .literal(AnsiColor::Cyan.on_default())
+        .placeholder(AnsiColor::BrightBlack.on_default())
+        .error(AnsiColor::Red.on_default().bold())
+        .valid(AnsiColor::Green.on_default())
+        .invalid(AnsiColor::Yellow.on_default())
+}
+
+/// 解析前先读一遍 `--color`，让 `--help` / 用法错误与 `fcmd tools` 用同一套颜色策略。
+///
+/// 只认 `--color` 本身（含 `--color=value`），扫到 `--` 停止；取值非法时交给 clap 报错。
+/// 配置文件里的 `color` 不参与这一步：解析前读配置会让「配置坏了连帮助都出不来」。
+fn prescan_color(argv: &[OsString]) -> ColorChoice {
+    let mut args = argv.iter();
+    while let Some(arg) = args.next() {
+        let Some(text) = arg.to_str() else {
+            continue;
+        };
+        if text == "--" {
+            break;
+        }
+
+        let value = if let Some(value) = text.strip_prefix("--color=") {
+            Some(value)
+        } else if text == "--color" {
+            args.next().and_then(|value| value.to_str())
+        } else {
+            None
+        };
+
+        match value {
+            Some("always") => return ColorChoice::Always,
+            Some("never") => return ColorChoice::Never,
+            Some("auto") => return ColorChoice::Auto,
+            _ => {}
+        }
+    }
+    ColorChoice::Auto
 }
 
 /// 进程入口。`args` 为 `None` 时读取真实 argv（跳过程序名）。
@@ -118,21 +171,34 @@ pub fn run(args: Option<Vec<String>>) -> i32 {
 }
 
 fn run_inner(argv: Vec<OsString>) -> i32 {
-    let cli = match Cli::try_parse_from(std::iter::once(OsString::from("fcmd")).chain(argv)) {
+    let matches = match command()
+        .color(prescan_color(&argv))
+        .try_get_matches_from(std::iter::once(OsString::from("fcmd")).chain(argv))
+    {
+        Ok(matches) => matches,
+        Err(err) => return print_clap_error(err),
+    };
+
+    let cli = match Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,
-        Err(err) => {
-            // clap 自己决定退出码：--help / --version 为 0，用法错误为 2。
-            let code = err.exit_code();
-            let _ = err.print();
-            return code;
-        }
+        Err(err) => return print_clap_error(err),
     };
 
     let mode = cli.color.map(ColorMode::from);
 
+    // 不给子命令时打印分类索引，退出 2（与 clap 的「缺子命令」语义一致）。
+    // 帮助优先：配置坏掉也照常出索引，别让人连命令列表都看不到。
+    let Some(subcommand) = cli.command.as_ref() else {
+        let ctx = Ctx::resolve(cli.json, cli.quiet, cli.verbose, mode)
+            .unwrap_or_else(|_| Ctx::without_config(cli.json, cli.quiet, cli.verbose, mode));
+        Printer::new(&ctx, tools::list::NAME).block_err(&tools::list::render_index(ctx.color));
+        return ExitCode::Usage.as_i32();
+    };
+
     // doctor 与 config 必须能在「配置是坏的」前提下运行：
     // 前者用来诊断，后者用来修。其余命令遇到坏配置直接退出 3，不静默忽略。
-    let diagnostics = matches!(&cli.command, Commands::Doctor(_) | Commands::Config(_));
+    let diagnostics = matches!(subcommand, Commands::Doctor(_) | Commands::Config(_));
+    let tool = subcommand.name();
     let ctx = if diagnostics {
         Ctx::without_config(cli.json, cli.quiet, cli.verbose, mode)
     } else {
@@ -140,14 +206,13 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
             Ok(ctx) => ctx,
             Err(err) => {
                 let fallback = Ctx::without_config(cli.json, cli.quiet, cli.verbose, mode);
-                Printer::new(&fallback, cli.command.name()).error(&err);
+                Printer::new(&fallback, tool).error(&err);
                 return err.exit_code().as_i32();
             }
         }
     };
-    let tool = cli.command.name();
 
-    let result = match &cli.command {
+    let result = match subcommand {
         Commands::Doctor(args) => tools::doctor::run(&ctx, args, cli.verbose),
         Commands::Hash(args) => tools::hash::run(&ctx, args, cli.verbose),
         Commands::Json(args) => tools::json::run(&ctx, args),
@@ -164,6 +229,13 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
             err.exit_code().as_i32()
         }
     }
+}
+
+fn print_clap_error(err: clap::Error) -> i32 {
+    // clap 自己决定退出码：--help / --version 为 0，用法错误为 2。
+    let code = err.exit_code();
+    let _ = err.print();
+    code
 }
 
 fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
@@ -200,5 +272,33 @@ mod tests {
                 sub.get_name()
             );
         }
+    }
+
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn prescan_reads_color_flag() {
+        assert_eq!(
+            prescan_color(&args(&["tools", "--color", "never"])),
+            ColorChoice::Never
+        );
+        assert_eq!(
+            prescan_color(&args(&["--color=always", "tools"])),
+            ColorChoice::Always
+        );
+        assert_eq!(
+            prescan_color(&args(&["--color", "auto", "tools"])),
+            ColorChoice::Auto
+        );
+    }
+
+    #[test]
+    fn prescan_stops_at_double_dash() {
+        assert_eq!(
+            prescan_color(&args(&["hash", "--", "--color=always"])),
+            ColorChoice::Auto
+        );
     }
 }

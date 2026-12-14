@@ -25,7 +25,9 @@ uvx fcmd completions bash > fcmd.bash
 | `fcmd wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
 | `fcmd config` | 读写 `$FCMD_HOME/config.toml`（`output` / `color` / `quiet`） |
 | `fcmd completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
-| `fcmd tools` | 工具索引（直接遍历 clap 命令树，不会漂） |
+| `fcmd tools` | 工具索引：按分类分组（内置垫底），直接遍历 clap 命令树，不会漂 |
+
+不带参数运行 `fcmd` 会打印同一份分类索引；终端里默认着色，遵循 `NO_COLOR` 与 `--color`。
 
 设计约束只有三条：**一个入口**（不按工具拆 PyPI 包）、**一套退出码**、**每个工具都有 `--json`**。
 

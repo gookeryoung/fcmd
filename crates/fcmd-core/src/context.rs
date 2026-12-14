@@ -15,8 +15,11 @@ use crate::error::FcmdError;
 pub const ENV_HOME: &str = "FCMD_HOME";
 pub const ENV_OUTPUT: &str = "FCMD_OUTPUT";
 pub const ENV_NO_COLOR: &str = "NO_COLOR";
+pub const ENV_CLICOLOR_FORCE: &str = "CLICOLOR_FORCE";
+pub const ENV_TERM: &str = "TERM";
 
-/// 颜色策略。`Auto` 还要求 stdout 是终端且未设置 `NO_COLOR`。
+/// 颜色策略。`Auto` 还要通过 `NO_COLOR` / `CLICOLOR_FORCE` / `TERM` 与终端判定，
+/// 具体口径见 [`auto_color`]。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ColorMode {
@@ -36,7 +39,7 @@ pub struct Ctx {
     pub quiet: bool,
     /// `-v` 的累计次数。
     pub verbosity: u8,
-    /// 是否允许 ANSI 颜色。
+    /// 是否允许 ANSI 颜色（`Auto` 已按环境与终端能力判定）。
     pub color: bool,
 }
 
@@ -108,9 +111,7 @@ impl Ctx {
             && match mode {
                 ColorMode::Always => true,
                 ColorMode::Never => false,
-                ColorMode::Auto => {
-                    std::env::var_os(ENV_NO_COLOR).is_none() && std::io::stdout().is_terminal()
-                }
+                ColorMode::Auto => auto_color(),
             };
 
         Self {
@@ -139,6 +140,32 @@ fn env_output() -> Option<bool> {
         "text" => Some(false),
         _ => None,
     }
+}
+
+/// `auto` 的判定顺序：`NO_COLOR` > `CLICOLOR_FORCE` > `TERM=dumb` / 非终端。
+///
+/// 口径与 clap 帮助色（anstream）保持一致，避免 `fcmd tools` 与 `--help` 一个有色一个没有。
+fn auto_color() -> bool {
+    if std::env::var_os(ENV_NO_COLOR).is_some() {
+        return false;
+    }
+    if clicolor_force() {
+        return true;
+    }
+    if std::env::var_os(ENV_TERM).is_some_and(|term| term == "dumb") {
+        return false;
+    }
+    std::io::stdout().is_terminal()
+}
+
+/// `CLICOLOR_FORCE` 非空且不为 `0` 时强制上色，给「终端没被识别成 TTY」留出口。
+fn clicolor_force() -> bool {
+    std::env::var(ENV_CLICOLOR_FORCE)
+        .map(|value| {
+            let value = value.trim();
+            !value.is_empty() && value != "0"
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -184,7 +211,10 @@ mod tests {
         .expect("解析上下文");
         let never = Ctx::resolve_in(temp_home("never"), false, false, 0, Some(ColorMode::Never))
             .expect("解析上下文");
-        assert!(!auto.color);
+        // CLICOLOR_FORCE 是显式强制，开发机设置它时 auto 合法地为真。
+        if std::env::var_os(ENV_CLICOLOR_FORCE).is_none() {
+            assert!(!auto.color);
+        }
         assert!(always.color);
         assert!(!never.color);
     }

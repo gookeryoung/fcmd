@@ -23,7 +23,8 @@ fn fcmd() -> Command {
     command
         .env("FCMD_HOME", base_home())
         .env_remove("FCMD_OUTPUT")
-        .env_remove("NO_COLOR");
+        .env_remove("NO_COLOR")
+        .env_remove("CLICOLOR_FORCE");
     command
 }
 
@@ -108,6 +109,77 @@ fn unknown_subcommand_exits_2() {
     let (code, _, stderr) = run(&["no-such-tool"]);
     assert_eq!(code, 2, "用法错误必须是 2");
     assert!(!stderr.is_empty(), "用法错误必须写到 stderr");
+}
+
+#[test]
+fn bare_invocation_prints_grouped_index_to_stderr() {
+    let (code, stdout, stderr) = run(&[]);
+    assert_eq!(code, 2, "没给子命令是用法错误");
+    assert!(stdout.is_empty(), "用法提示应走 stderr：{stdout}");
+    assert!(stderr.contains("开发"), "缺少开发分组：\n{stderr}");
+    assert!(stderr.contains("内置"), "缺少内置分组：\n{stderr}");
+    assert!(stderr.contains("  hash "), "命令应缩进两格：\n{stderr}");
+}
+
+#[test]
+fn tools_index_groups_commands_and_honors_color() {
+    let (code, stdout, _) = run(&["tools", "--color", "always"]);
+    assert_eq!(code, 0);
+    assert!(
+        stdout.contains('\u{1b}'),
+        "always 必须输出 ANSI：\n{stdout}"
+    );
+    let dev = stdout.find("开发").expect("缺少开发分组");
+    let text = stdout.find("文本").expect("缺少文本分组");
+    let builtin = stdout.find("内置").expect("缺少内置分组");
+    assert!(dev < text && text < builtin, "分组顺序不对：\n{stdout}");
+
+    let (code, plain, _) = run(&["tools", "--color", "never"]);
+    assert_eq!(code, 0);
+    assert!(!plain.contains('\u{1b}'), "never 不能带 ANSI：\n{plain}");
+}
+
+#[test]
+fn tools_json_carries_category() {
+    let (code, stdout, _) = run(&["tools", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let tools = value["data"]["tools"].as_array().expect("tools 不是数组");
+    let doctor = tools
+        .iter()
+        .find(|tool| tool["name"] == "doctor")
+        .expect("缺少 doctor");
+    let hash = tools
+        .iter()
+        .find(|tool| tool["name"] == "hash")
+        .expect("缺少 hash");
+    assert_eq!(doctor["category"], "builtin");
+    assert_eq!(hash["category"], "dev");
+}
+
+#[test]
+fn help_follows_the_color_flag() {
+    let (code, stdout, _) = run(&["--color", "always", "--help"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains('\u{1b}'), "always 下帮助应带 ANSI");
+
+    let (code, plain, _) = run(&["--color", "never", "--help"]);
+    assert_eq!(code, 0);
+    assert!(!plain.contains('\u{1b}'), "never 下帮助不能带 ANSI");
+}
+
+#[test]
+fn always_wins_over_no_color() {
+    let output = fcmd()
+        .env("NO_COLOR", "1")
+        .args(["tools", "--color", "always"])
+        .output()
+        .expect("无法启动 fcmd 二进制");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains('\u{1b}'),
+        "显式 --color always 应压过 NO_COLOR：\n{stdout}"
+    );
 }
 
 #[test]

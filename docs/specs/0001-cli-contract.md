@@ -15,17 +15,27 @@
 fcmd [全局开关] <工具> [工具参数]
 ```
 
-| 工具 | 作用 | 状态 |
-| --- | --- | --- |
-| `doctor` | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
-| `hash` | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
-| `json` | 校验、格式化、压缩 JSON | P0 |
-| `wc` | 行数、词数、字节数 | P0 |
-| `config` | 读写 `$FCMD_HOME/config.toml` | P1 |
-| `completions` | 生成 shell 补全脚本 | P1 |
-| `tools` | 列出全部工具及一句话说明（由 clap 树生成） | P0 |
+| 工具 | 分类 | 作用 | 状态 |
+| --- | --- | --- | --- |
+| `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
+| `hash` | 开发 | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
+| `json` | 开发 | 校验、格式化、压缩 JSON | P0 |
+| `wc` | 文本 | 行数、词数、字节数 | P0 |
+| `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
+| `completions` | 内置 | 生成 shell 补全脚本 | P1 |
+| `tools` | 内置 | 列出全部工具及一句话说明（由 clap 树生成） | P0 |
 
-`fcmd` 不带子命令时打印帮助并退出 2（`arg_required_else_help`）。
+`fcmd` 不带子命令时把分类索引打印到 **stderr** 并退出 2；`fcmd tools` 把同一份索引打印到 stdout（`--json` 时为扁平数组）。
+
+## 命令分类与颜色
+
+- 分类 id 稳定：`builtin` / `dev` / `text` / `image`；中文标题只用于人读展示。
+- 展示顺序固定：开发 → 文本 → 图像 → 内置（内置是元命令，垫底）；空分类不渲染，组内按名称排序。
+- 颜色只出现在人读文本；`--json` 的任何字节都不含 ANSI。
+- 只用基础 ANSI 16 色（开发蓝、文本黄、图像品红、内置青），颜色跟随终端主题，不用 256 色或 truecolor。
+- `auto` 判定顺序：`NO_COLOR`（非空即禁用）→ `CLICOLOR_FORCE`（非空且非 `0` 强制）→ `TERM=dumb` / stdout 非终端（无色）。
+- `--color always|never` 通过解析前预扫描生效，因此 `fcmd --help`、用法错误与工具输出用同一套策略；配置文件里的 `color` 只作用于 fcmd 自己的输出，不参与预扫描（解析前不读配置，坏配置也要能看到帮助）。
+- Windows 旧控制台由 `anstream` 做 ANSI → Win32 转换，用户不需要额外设置。
 
 ## 全局开关
 
@@ -36,7 +46,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `-v, --verbose` | 增加诊断输出，可重复 | 0 |
 | `--color` | 颜色策略：`auto` / `always` / `never` | `auto`（可被配置文件覆盖） |
 
-`auto` 同时要求「stdout 是终端」且「未设置 `NO_COLOR`」；`always` 忽略这两个条件（`--quiet` 仍然不输出装饰）。
+`auto` 的完整判定见上一节（`NO_COLOR` / `CLICOLOR_FORCE` / `TERM` / 终端）；`always` 忽略这些条件（`--quiet` 仍然不输出装饰）。`--color` 也作用于 clap 生成的帮助与用法错误。
 
 ## 退出码
 
@@ -152,6 +162,16 @@ fcmd [全局开关] <工具> [工具参数]
 - 参数是 `bash` / `zsh` / `fish` / `powershell` / `elvish`；
 - 文本模式把脚本原样写到 stdout，不修改任何 rc 文件；`--json` 把脚本放进信封。
 
+### `tools`
+
+```json
+{"tools":[{"name":"hash","category":"dev","about":"计算摘要：文件、目录批量或标准输入"}]}
+```
+
+- 数组顺序与文本索引一致：先按分类（开发 → 文本 → 图像 → 内置），组内按名称；
+- `category` 是稳定 id（`builtin` / `dev` / `text` / `image`），中文标题只用于文本模式；
+- 新增字段按兼容扩展处理，不改变信封与退出码。
+
 ## 环境变量
 
 | 变量 | 作用 | 优先级 |
@@ -159,6 +179,8 @@ fcmd [全局开关] <工具> [工具参数]
 | `FCMD_HOME` | 数据目录，缺省 `~/.fcmd` | 高于内置默认，低于 CLI 参数 |
 | `FCMD_OUTPUT` | `json` 等价于默认 `--json`；`text` 可压过配置文件里的 `json` | 低于显式 `--json` |
 | `NO_COLOR` | 非空即禁用颜色 | 低于 `--color always` |
+| `CLICOLOR_FORCE` | 非空且非 `0` 时在 `auto` 下强制上色 | 低于 `NO_COLOR`，高于终端判定 |
+| `TERM` | 为 `dumb` 时视为不支持颜色 | 参与 `auto` 判定 |
 
 配置优先级：CLI 参数 > 环境变量 > `$FCMD_HOME/config.toml` > 内置默认。
 `--color` 未显式给出时才读取配置文件里的 `color`；`--quiet` 与配置里的 `quiet` 取或。
@@ -170,6 +192,7 @@ fcmd [全局开关] <工具> [工具参数]
 
 ## 变更规则
 
-- 新增工具：不改本规格的结构，只在「命令树」表加一行。
+- 新增工具：不改本规格的结构，在「命令树」表加一行，并在 `registry.rs` 选分类。
+- `data` 内新增字段（如 `tools.category`）属兼容扩展，同轮更新本节与测试。
 - 改信封字段、退出码、全局开关：属于 S2，先改本规格 + ADR，再改代码。
 - 文案（`error.message`、帮助文本）可自由改，但 `kind` 与退出码不行。

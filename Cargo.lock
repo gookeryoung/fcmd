@@ -194,6 +194,7 @@ dependencies = [
 name = "fcmd-core"
 version = "0.4.1"
 dependencies = [
+ "anstream",
  "dirs",
  "serde",
  "serde_json",

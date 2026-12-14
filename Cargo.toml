@@ -12,6 +12,7 @@ rust-version = "1.90"
 license = "MIT"
 
 [workspace.dependencies]
+anstream = "1"
 clap = { version = "4", features = ["derive", "string"] }
 clap_complete = "4"
 dirs = "6"

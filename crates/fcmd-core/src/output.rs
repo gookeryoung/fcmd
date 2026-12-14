@@ -6,15 +6,19 @@
 //! {"ok":false,"tool":"hash","version":"0.1.0","error":{"kind":"data","message":"..."}}
 //! ```
 //! `kind` 与退出码一一对应，是脚本唯一该用来分支的字段；`message` 允许改文案。
+//!
+//! 着色只作用于人读文本：`--json` 的字节里永远没有 ANSI。写终端时经过 `anstream`，
+//! 由它负责 Windows 旧控制台的 ANSI → Win32 转换；`color` 为假时直接写，零额外开销。
 
 use std::io::{self, Write};
 
+use anstream::{AutoStream, ColorChoice};
 use serde::Serialize;
 
+use crate::VERSION;
 use crate::context::Ctx;
 use crate::error::FcmdError;
-
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+use crate::style::Style;
 
 pub struct Printer {
     json: bool,
@@ -68,9 +72,7 @@ impl Printer {
             data,
         };
         match serde_json::to_string(&envelope) {
-            Ok(text) => {
-                let _ = writeln!(io::stdout(), "{text}");
-            }
+            Ok(text) => self.write_stdout(&format!("{text}\n")),
             Err(err) => {
                 let _ = writeln!(io::stderr(), "[fcmd] 序列化输出失败：{err}");
             }
@@ -82,7 +84,25 @@ impl Printer {
         if self.quiet || self.json {
             return;
         }
-        let _ = writeln!(io::stdout(), "{}", message.as_ref());
+        self.write_stdout(&format!("{}\n", message.as_ref()));
+    }
+
+    /// 一段已排版好的多行文本（自行保证结尾换行），`--quiet` 与 `--json` 下不输出。
+    pub fn block(&self, text: &str) {
+        if self.quiet || self.json {
+            return;
+        }
+        self.write_stdout(text);
+    }
+
+    /// 与 [`block`](Self::block) 相同，但走 stderr；用于「没给子命令」这类用法提示。
+    pub fn block_err(&self, text: &str) {
+        self.write_stderr(text);
+    }
+
+    /// 按当前颜色开关给文本上色；关闭时原样返回。
+    pub fn paint(&self, style: Style, text: &str) -> String {
+        style.paint(text, self.color)
     }
 
     /// 成功标记行（带绿色 ✓，`--quiet` 与 `--json` 下不输出）。
@@ -90,8 +110,8 @@ impl Printer {
         if self.quiet || self.json {
             return;
         }
-        let mark = self.paint("32", "✓");
-        let _ = writeln!(io::stdout(), "{mark} {}", message.as_ref());
+        let mark = self.paint(Style::SUCCESS, "✓");
+        self.write_stdout(&format!("{mark} {}\n", message.as_ref()));
     }
 
     /// 失败标记行（带红色 ✗，`--quiet` 下仍输出，因为这是错误）。
@@ -99,8 +119,8 @@ impl Printer {
         if self.json {
             return;
         }
-        let mark = self.paint("31", "✗");
-        let _ = writeln!(io::stderr(), "{mark} {}", message.as_ref());
+        let mark = self.paint(Style::FAILURE, "✗");
+        self.write_stderr(&format!("{mark} {}\n", message.as_ref()));
     }
 
     /// 只在 `-v` 下出现的补充信息。
@@ -108,8 +128,8 @@ impl Printer {
         if self.quiet || self.json || verbosity == 0 {
             return;
         }
-        let prefix = self.paint("2", "  ·");
-        let _ = writeln!(io::stdout(), "{prefix} {}", message.as_ref());
+        let prefix = self.paint(Style::MUTED, "  ·");
+        self.write_stdout(&format!("{prefix} {}\n", message.as_ref()));
     }
 
     /// 统一的错误出口：`--json` 打信封，否则打一行到 stderr。
@@ -125,18 +145,28 @@ impl Printer {
                 },
             };
             if let Ok(text) = serde_json::to_string(&envelope) {
-                let _ = writeln!(io::stdout(), "{text}");
+                self.write_stdout(&format!("{text}\n"));
             }
             return;
         }
         self.fail(err.to_string());
     }
 
-    fn paint(&self, code: &str, text: &str) -> String {
+    fn write_stdout(&self, text: &str) {
         if self.color {
-            format!("\u{1b}[{code}m{text}\u{1b}[0m")
+            let mut stream = AutoStream::new(io::stdout(), ColorChoice::Always);
+            let _ = stream.write_all(text.as_bytes());
         } else {
-            text.to_string()
+            let _ = io::stdout().write_all(text.as_bytes());
+        }
+    }
+
+    fn write_stderr(&self, text: &str) {
+        if self.color {
+            let mut stream = AutoStream::new(io::stderr(), ColorChoice::Always);
+            let _ = stream.write_all(text.as_bytes());
+        } else {
+            let _ = io::stderr().write_all(text.as_bytes());
         }
     }
 }
@@ -156,5 +186,12 @@ mod tests {
         assert!(!printer.is_json());
         printer.line("不会输出");
         printer.ok("不会输出");
+        printer.block("不会输出\n");
+    }
+
+    #[test]
+    fn paint_is_plain_when_color_is_off() {
+        let printer = Printer::new(&quiet_ctx(), "test");
+        assert_eq!(printer.paint(Style::SUCCESS, "✓"), "✓");
     }
 }
