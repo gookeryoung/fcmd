@@ -218,14 +218,14 @@ x-py_paths: &py_paths
 
 # tag 发版：重跑门禁 → 构建 Linux wheel 与 sdist → 校验 → CNB Release → 发布 PyPI。
 # 这里的 PyPI 发布只覆盖「Linux runner 能产出的部分」：manylinux x86_64 wheel + sdist；
-# 其余三类 wheel（win_amd64 / aarch64 / musllinux）由 GitHub Actions 发布，文件集合不重叠。
+# win_amd64 由维护者的 Windows 机器补发，文件集合不重叠（ADR 0011）。
 # 令牌走密钥仓库 imports（见 docs/releasing.md §0），未注入时发布步骤跳过而不是失败。
 .pipeline_release: &pipeline_release
   name: release-linux
   # PyPI 令牌来自密钥仓库 gkzhou/secrets 的 pypi.yml（内容 `PYPI_TOKEN: pypi-...`）。
-  # 该文件就绪、且 allow_slugs 含 gkzhou/fcmd、allow_events 含 tag_push 后，打开下面这行：
-  # imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
-  # 关闭时 publish-pypi 只打印说明并跳过（exit 0），发版其余步骤照常。
+  # 文件读不到会让流水线在解析配置时失败（tag 推上去也不会出 Release），改这里要留意。
+  imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
+  # 未注入令牌时 publish-pypi 只打印说明并跳过（exit 0），发版其余步骤照常。
   runner:
     cpus: 4
   docker: *rust_image
