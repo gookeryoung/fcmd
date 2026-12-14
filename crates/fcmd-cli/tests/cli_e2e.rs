@@ -95,6 +95,8 @@ fn help_lists_every_tool() {
         "doctor",
         "hash",
         "json",
+        "adr",
+        "dev",
         "wc",
         "config",
         "completions",
@@ -540,4 +542,358 @@ fn tools_index_lists_adr_under_dev() {
         .find(|tool| tool["name"] == "adr")
         .expect("索引里没有 adr");
     assert_eq!(adr["category"], "dev");
+}
+
+#[test]
+fn dev_adr_matches_direct_adr() {
+    let root = adr_fixture("dev-alias", &adr_doc("src/lib.rs", "abc1234"));
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (direct_code, direct_stdout, direct_stderr) = run(&["adr", "--root", root_text, "--json"]);
+    let (dev_code, dev_stdout, dev_stderr) = run(&["dev", "adr", "--root", root_text, "--json"]);
+
+    assert_eq!(direct_code, 0, "stderr：{direct_stderr}");
+    assert_eq!(dev_code, 0, "stderr：{dev_stderr}");
+
+    let direct: serde_json::Value =
+        serde_json::from_str(&direct_stdout).expect("直接入口不是合法 JSON");
+    let nested: serde_json::Value =
+        serde_json::from_str(&dev_stdout).expect("dev 入口不是合法 JSON");
+    assert_eq!(nested["tool"], "adr", "嵌套入口的 tool 应是被调用的工具名");
+    assert_eq!(nested["data"], direct["data"]);
+}
+
+#[test]
+fn dev_adr_check_keeps_exit_code_and_details() {
+    let root = adr_fixture("dev-check", &adr_doc("src/missing.rs", "—"));
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) = run(&["dev", "adr", "check", "--root", root_text, "--json"]);
+    assert_eq!(code, 4, "校验不通过是数据错误；stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["tool"], "adr");
+    assert_eq!(value["error"]["kind"], "data");
+    let rules: Vec<&str> = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组")
+        .iter()
+        .filter_map(|detail| detail["rule"].as_str())
+        .collect();
+    assert!(rules.contains(&"code-path-missing"), "实际：{rules:?}");
+    assert!(rules.contains(&"commit-empty"), "实际：{rules:?}");
+}
+
+#[test]
+fn dev_without_subcommand_is_usage_error() {
+    let (code, _, stderr) = run(&["dev"]);
+    assert_eq!(code, 2, "缺子命令必须是用法错误");
+    assert!(stderr.contains("adr"), "帮助里应列出 adr：\n{stderr}");
+    assert!(
+        stderr.contains("release"),
+        "帮助里应列出 release：\n{stderr}"
+    );
+}
+
+/// 发版工具的 fixture：fcmd 布局（workspace 版本 + lock + pyproject），并 `git init` 到 main。
+fn dev_fixture(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("fcmd-e2e-dev-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("crates/fcmd-core")).expect("建 fixture 目录");
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = []\n\n[workspace.package]\nversion = \"0.1.0\"\n",
+    )
+    .expect("写 Cargo.toml");
+    std::fs::write(
+        root.join("Cargo.lock"),
+        "[[package]]\nname = \"fcmd-core\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("写 Cargo.lock");
+    std::fs::write(
+        root.join("crates/fcmd-core/Cargo.toml"),
+        "[package]\nname = \"fcmd-core\"\nversion.workspace = true\n",
+    )
+    .expect("写 crate");
+    std::fs::write(
+        root.join("pyproject.toml"),
+        "[project]\nname = \"fcmd\"\ndynamic = [\"version\"]\n",
+    )
+    .expect("写 pyproject");
+    init_git(&root);
+    root
+}
+
+fn init_git(root: &Path) {
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(root)
+        .status()
+        .expect("无法执行 git init");
+    assert!(status.success(), "git init 失败");
+    // 空仓库的 HEAD 也要指向 main：CI 的 git 默认分支不一定是 main。
+    let _ = Command::new("git")
+        .args(["symbolic-ref", "HEAD", "refs/heads/main"])
+        .current_dir(root)
+        .status();
+}
+
+#[test]
+fn dev_release_plans_fixture_project() {
+    let root = dev_fixture("plan");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&["dev", "release", "--root", root_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "release");
+    assert_eq!(value["data"]["project"], "fcmd");
+    assert_eq!(value["data"]["stage"], "plan");
+    assert_eq!(value["data"]["version"]["from"], "0.1.0");
+    assert_eq!(value["data"]["version"]["to"], "0.1.1");
+    assert_eq!(value["data"]["steps"][0]["id"], "bump");
+    assert_eq!(value["data"]["steps"][0]["status"], "planned");
+    let checks = value["data"]["checks"].as_array().expect("checks 不是数组");
+    assert!(
+        checks
+            .iter()
+            .any(|check| check["id"] == "tag" && check["level"] == "ok"),
+        "tag 预检应通过：{checks:?}"
+    );
+}
+
+#[test]
+fn dev_release_apply_syncs_versions_and_notes() {
+    let root = dev_fixture("apply");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "dev",
+        "release",
+        "--root",
+        root_text,
+        "--apply",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["stage"], "apply");
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    let bump = steps
+        .iter()
+        .find(|step| step["id"] == "bump")
+        .expect("缺少 bump 步骤");
+    assert_eq!(bump["status"], "done");
+
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(
+        cargo.contains("version = \"0.1.1\""),
+        "Cargo.toml 未升级：{cargo}"
+    );
+    let lock = std::fs::read_to_string(root.join("Cargo.lock")).expect("读 Cargo.lock");
+    assert!(
+        lock.contains("version = \"0.1.1\""),
+        "Cargo.lock 未升级：{lock}"
+    );
+    let notes =
+        std::fs::read_to_string(root.join("docs/releases/v0.1.1.md")).expect("缺少发布说明骨架");
+    assert!(
+        notes.contains("fcmd:release-skeleton"),
+        "骨架缺少标记：{notes}"
+    );
+}
+
+#[test]
+fn dev_release_apply_keeps_prepared_version() {
+    let root = dev_fixture("marker");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, _, stderr) = run(&[
+        "dev",
+        "release",
+        "--root",
+        root_text,
+        "--version",
+        "0.1.5",
+        "--apply",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    // 第二次不带 --version：应沿用 .git/fcmd-release 里的 0.1.5，而不是再 +1。
+    let (code, stdout, stderr) = run(&[
+        "dev",
+        "release",
+        "--root",
+        root_text,
+        "--apply",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["version"]["to"], "0.1.5");
+}
+
+#[test]
+fn dev_release_unknown_project_is_precondition() {
+    let root = temp_home("dev-unknown");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, _) = run(&["dev", "release", "--root", root_text, "--json"]);
+    assert_eq!(code, 3, "未知项目是前置条件错误");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "release");
+    assert_eq!(value["error"]["kind"], "precondition");
+    let message = value["error"]["message"].as_str().expect("缺少 message");
+    assert!(
+        message.contains("既不是 fcmd 也不是 speeda"),
+        "实际：{message}"
+    );
+}
+
+/// speeda 布局：7 个版本落点 + README 下载链接。
+fn speeda_fixture(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("fcmd-e2e-speeda-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("apps/desktop/src-tauri")).expect("建 desktop 目录");
+    std::fs::create_dir_all(root.join("apps/desktop/src")).expect("建界面目录");
+    std::fs::create_dir_all(root.join("crates/core")).expect("建 core 目录");
+    std::fs::create_dir_all(root.join("docs/releases")).expect("建说明目录");
+
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = []\n\n[workspace.package]\nversion = \"0.1.0\"\n",
+    )
+    .expect("写 Cargo.toml");
+    std::fs::write(
+        root.join("Cargo.lock"),
+        "[[package]]\nname = \"speeda-core\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("写 Cargo.lock");
+    std::fs::write(
+        root.join("crates/core/Cargo.toml"),
+        "[package]\nname = \"speeda-core\"\nversion.workspace = true\n",
+    )
+    .expect("写 core");
+    std::fs::write(
+        root.join("apps/desktop/src-tauri/Cargo.toml"),
+        "[package]\nname = \"speeda-desktop\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("写桌面 Cargo.toml");
+    std::fs::write(
+        root.join("apps/desktop/src-tauri/Cargo.lock"),
+        "[[package]]\nname = \"speeda-desktop\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("写桌面锁");
+    std::fs::write(
+        root.join("apps/desktop/package.json"),
+        "{\n  \"name\": \"speeda-desktop\",\n  \"version\": \"0.1.0\"\n}\n",
+    )
+    .expect("写 package.json");
+    std::fs::write(
+        root.join("apps/desktop/src-tauri/tauri.conf.json"),
+        "{\n  \"productName\": \"Speeda\",\n  \"version\": \"0.1.0\"\n}\n",
+    )
+    .expect("写 tauri.conf.json");
+    std::fs::write(
+        root.join("apps/desktop/src/App.svelte"),
+        "<span>v0.1.0</span>\n",
+    )
+    .expect("写 App.svelte");
+    std::fs::write(
+        root.join("README.md"),
+        "[Release](https://cnb.cool/x/speeda/-/releases/tag/v0.1.0)\n",
+    )
+    .expect("写 README");
+    init_git(&root);
+    root
+}
+
+#[test]
+fn dev_release_speeda_syncs_every_version_location() {
+    let root = speeda_fixture("apply");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "dev",
+        "release",
+        "--root",
+        root_text,
+        "--version",
+        "0.2.0",
+        "--apply",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["project"], "speeda");
+    for rel in [
+        "Cargo.toml",
+        "Cargo.lock",
+        "apps/desktop/src-tauri/Cargo.toml",
+        "apps/desktop/src-tauri/Cargo.lock",
+        "apps/desktop/package.json",
+        "apps/desktop/src-tauri/tauri.conf.json",
+    ] {
+        let text = std::fs::read_to_string(root.join(rel)).expect("读版本文件");
+        assert!(text.contains("0.2.0"), "{rel} 未升级：{text}");
+    }
+    let app = std::fs::read_to_string(root.join("apps/desktop/src/App.svelte")).expect("读界面");
+    assert!(app.contains("v0.2.0"), "界面版本文案未升级：{app}");
+    // README 的下载链接属于人工步骤，工具不碰。
+    let readme = std::fs::read_to_string(root.join("README.md")).expect("读 README");
+    assert!(readme.contains("v0.1.0"), "README 不应被自动改写：{readme}");
+}
+
+#[test]
+fn dev_release_prefers_cnb_remote() {
+    let root = dev_fixture("remote");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let status = Command::new("git")
+        .args(["remote", "add", "cnb", "https://example.invalid/x.git"])
+        .current_dir(&root)
+        .status()
+        .expect("无法执行 git remote add");
+    assert!(status.success(), "git remote add 失败");
+
+    let (code, stdout, stderr) = run(&["dev", "release", "--root", root_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    let push = steps
+        .iter()
+        .find(|step| step["id"] == "push")
+        .expect("缺少 push 步骤");
+    let detail = push["detail"].as_str().expect("缺少 detail");
+    assert!(detail.starts_with("cnb 的"), "默认远端应是 cnb：{detail}");
+}
+
+#[test]
+fn dev_release_speeda_tag_is_precondition() {
+    let root = speeda_fixture("tag");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, _) = run(&[
+        "dev",
+        "release",
+        "--root",
+        root_text,
+        "--tag",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 3, "speeda 的 tag 由 make release 负责");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "precondition");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert!(
+        details.iter().any(|detail| detail["id"] == "tag-flow"),
+        "应报 tag-flow：{details:?}"
+    );
 }

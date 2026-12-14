@@ -35,6 +35,12 @@ pub enum FcmdError {
     Failure(String),
     #[error("{0}")]
     Precondition(String),
+    /// 前置条件不满足 + 结构化明细：`--json` 下放进 `error.details`（ADR 0016）。
+    #[error("{message}")]
+    PreconditionDetailed {
+        message: String,
+        details: serde_json::Value,
+    },
     #[error("{0}")]
     Data(String),
     /// 数据错误 + 结构化明细：`--json` 下放进 `error.details`（ADR 0015）。
@@ -56,6 +62,17 @@ impl FcmdError {
         Self::Precondition(message.into())
     }
 
+    /// 与 [`precondition`](Self::precondition) 同样的分类，但带一份可被程序消费的明细。
+    pub fn precondition_with_details(
+        message: impl Into<String>,
+        details: serde_json::Value,
+    ) -> Self {
+        Self::PreconditionDetailed {
+            message: message.into(),
+            details,
+        }
+    }
+
     pub fn data(message: impl Into<String>) -> Self {
         Self::Data(message.into())
     }
@@ -75,7 +92,7 @@ impl FcmdError {
     pub fn exit_code(&self) -> ExitCode {
         match self {
             Self::Failure(_) => ExitCode::Failure,
-            Self::Precondition(_) => ExitCode::Precondition,
+            Self::Precondition(_) | Self::PreconditionDetailed { .. } => ExitCode::Precondition,
             Self::Data(_) | Self::DataDetailed { .. } => ExitCode::Data,
             Self::Internal(_) => ExitCode::Internal,
         }
@@ -85,16 +102,18 @@ impl FcmdError {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Failure(_) => "failure",
-            Self::Precondition(_) => "precondition",
+            Self::Precondition(_) | Self::PreconditionDetailed { .. } => "precondition",
             Self::Data(_) | Self::DataDetailed { .. } => "data",
             Self::Internal(_) => "internal",
         }
     }
 
-    /// 错误附带的结构化明细；只有需要的工具（目前是 `adr`）会填。
+    /// 错误附带的结构化明细；`adr` 与 `dev release` 会填。
     pub fn details(&self) -> Option<&serde_json::Value> {
         match self {
-            Self::DataDetailed { details, .. } => Some(details),
+            Self::DataDetailed { details, .. } | Self::PreconditionDetailed { details, .. } => {
+                Some(details)
+            }
             _ => None,
         }
     }
@@ -133,6 +152,20 @@ mod tests {
         assert_eq!(
             err.details().map(|value| value[0]["rule"].clone()),
             Some(serde_json::json!("x"))
+        );
+    }
+
+    #[test]
+    fn detailed_precondition_keeps_kind_and_exit_code() {
+        let err = FcmdError::precondition_with_details(
+            "预检未通过",
+            serde_json::json!([{"check": "tag"}]),
+        );
+        assert_eq!(err.kind(), "precondition");
+        assert_eq!(err.exit_code(), ExitCode::Precondition);
+        assert_eq!(
+            err.details().map(|value| value[0]["check"].clone()),
+            Some(serde_json::json!("tag"))
         );
     }
 }

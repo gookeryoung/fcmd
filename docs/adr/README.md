@@ -46,13 +46,13 @@ git 已经能做归档，仓库不需要第二套。
 
 ## 校验
 
-ADR 规则只有一份实现：`fcmd adr`（Rust）。`make adr` / `make adr-check` 只是转发别名，
+ADR 规则只有一份实现：`fcmd adr`（Rust，也可以写成 `fcmd dev adr`）。`make adr` / `make adr-check` 只是转发别名，
 所以任何有 `docs/adr` 的仓库装个 `fcmd` 就能校验，不需要再拷脚本（ADR 0015）。
 
 `fcmd adr` 是只读视图：列出还没落地的期（进行中 / 未开始）与代码落点，方便决定下一步做什么；
 它不替代校验，也不参与门禁。
 
-`fcmd adr check`（`make adr-check`）校验本目录，并入 `make check-fast`；
+`fcmd adr check`（`make adr-check`，也可写 `fcmd dev adr check`）校验本目录，并入 `make check-fast`；
 CI 里还有 `crates/fcmd-cli/tests/adr_repo.rs` 拿本仓库真跑一遍：
 
 - 文件名编号与标题编号一致、编号唯一；

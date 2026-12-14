@@ -1,9 +1,9 @@
 # S0001 CLI 契约
 
 规格编号：S0001
-来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
-最后核对：2026-12-14
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)
+来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/dev/release.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
+最后核对：2026-12-15
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-dev-release-command.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -21,6 +21,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `hash` | 开发 | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
 | `json` | 开发 | 校验、格式化、压缩 JSON | P0 |
 | `adr` | 开发 | ADR 一览与落地校验（`docs/adr`） | P1 |
+| `dev` | 开发 | 开发辅助命令组：`dev adr` 与 `adr` 等价；`dev release` 预演 / 执行发版 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
@@ -90,9 +91,9 @@ fcmd [全局开关] <工具> [工具参数]
 | `data` | object | 成功时的载荷，各工具自定义但字段名稳定 |
 | `error.kind` | string | `failure` / `precondition` / `data` / `internal`，与退出码一一对应 |
 | `error.message` | string | 允许改文案，不保证稳定 |
-| `error.details` | array | 可选；结构化明细，目前只有 `adr check` 使用，元素字段见该工具小节 |
+| `error.details` | array | 可选；结构化明细，目前 `adr check` 与 `dev release` 使用，元素字段见各工具小节 |
 
-`error.details` 是兼容扩展（[ADR 0015](../adr/0015-adr-command-and-check.md)）：不带它的错误信封与旧版逐字节一致，顶层仍是 `ok` / `tool` / `version` / `error`。
+`error.details` 是兼容扩展（[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-dev-release-command.md)）：不带它的错误信封与旧版逐字节一致，顶层仍是 `ok` / `tool` / `version` / `error`。
 
 错误信封写到 **stdout**（与 `data` 同一通道），这是为了让 `fcmd ... --json | jq` 在失败时也能解析；
 人读的错误写到 stderr。
@@ -140,7 +141,7 @@ fcmd [全局开关] <工具> [工具参数]
 
 ### `adr`
 
-`adr` 管理 `docs/adr`：默认是只读视图，`check` 子命令做落地校验。只读文件系统，不调 git、不联网。
+`adr` 管理 `docs/adr`：默认是只读视图，`check` 子命令做落地校验。只读文件系统，不调 git、不联网。也可以写成 `fcmd dev adr`，行为与 `fcmd adr` 完全相同。
 
 ```json
 {"ok":true,"tool":"adr","version":"0.5.0","data":{"adr_dir":"docs/adr","summary":{"adrs":15,"phases":24,"landed":18,"dropped":0,"in_progress":0,"not_started":6},"adrs":[{"file":"0011-release-only-on-cnb.md","number":"0011","title":"发版只走 CNB…","status":"Accepted","counts":{"landed":3,"dropped":0,"in_progress":1,"not_started":0},"phases":[{"id":"P1","state":"in_progress","code":"crates/fcmd-py","test":"—","commit":"—"}]}],"skipped":[]}}
@@ -153,6 +154,39 @@ fcmd [全局开关] <工具> [工具参数]
 - `rule` 取值：`file-name` / `number-duplicate` / `title-number-mismatch` / `status-missing` / `status-invalid` / `status-retired` / `landing-missing` / `landing-header` / `landing-empty` / `state-invalid` / `code-path-absent` / `code-path-missing` / `commit-empty` / `implemented-in-progress` / `handover-missing` / `handover-field` / `accepted-all-landed` / `proposed-has-landed`；
 - 目录不存在退出 3；只有警告退出 0；单份格式异常在视图里只跳过，并提示跑 `check`；
 - 文本模式下校验明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细。
+
+### `dev`
+
+`dev` 是开发辅助命令组，挂 `adr` 与 `release`：
+
+```text
+fcmd dev adr        [--root DIR] [--dir DIR] [--all]
+fcmd dev adr check  [--root DIR] [--dir DIR]
+fcmd dev release    [--root DIR] [--version X.Y.Z] [--apply] [--commit] [--tag] [--push]
+                    [--remote NAME] [--no-gates] [--force]
+```
+
+- `dev adr` 与 `fcmd adr` / `fcmd adr check` 共用同一份 `Args` 与 `run`，参数、输出、退出码完全一致；
+- `--json` 的 `tool` 仍是被调用的工具名（`adr` / `release`），不是容器名 `dev`；
+- `dev` 本身不产出数据；缺子命令是用法错误（2）。
+
+### `release`
+
+`dev release` 是发版工具：默认只读预演；`--apply` 写盘，`--commit` 跑门禁并提交，`--tag` 打 tag，`--push` 推分支与 tag，后一级隐含前一级。当前识别 fcmd 与 speeda 两种仓库布局（[ADR 0016](../adr/0016-dev-release-command.md)）。
+
+```json
+{"ok":true,"tool":"release","version":"0.4.2","data":{"project":"fcmd","root":".","stage":"plan","version":{"from":"0.4.2","to":"0.4.3","tag":"v0.4.3"},"checks":[{"id":"version","level":"ok","message":"版本落点一致：0.4.2 → 0.4.3"}],"steps":[{"id":"bump","status":"planned","detail":"Cargo.toml、Cargo.lock"}],"files":[],"next":["fcmd dev release --apply"]}}
+```
+
+- `--root` 默认 `.`；`--version` 默认当前版本 patch+1，`--apply` 之后沿用 `.git/fcmd-release` 里的同一版本；`--remote` 默认优先 `cnb`，其次 `origin`，再次唯一远端；
+- `data.stage` 稳定取值 `plan` / `apply` / `commit` / `tag` / `push`；`step.status` 取 `planned` / `done` / `skipped` / `failed`；
+- `data.version` 为 `{from,to,tag}`；`data.files` 是本次写过的路径；`data.next` 是下一步可执行命令；
+- `checks[].id` 稳定：`project` / `branch` / `worktree` / `version` / `tag` / `notes` / `readme` / `tag-flow` / `remote` / `gates`；`level` 取 `ok` / `warn` / `error`；
+- `steps[].id` 稳定：`bump` / `notes` / `gates` / `commit` / `tag` / `push`；
+- 预检有 error 时退出 3、`error.kind="precondition"`，`error.details[]` 每项 `{"id":"version","level":"error","message":"…"}`，`id` 与 `checks[].id` 一致；
+- 同版本 / 降级、非 `main` 分支、未填写的说明骨架需 `--force`；`--no-gates` 跳过 fmt / clippy / test；
+- speeda 的 `--tag` / `--push` 一律退出 3（tag 由 `make release` 在 OCI 制品校验后打）；
+- 文本模式：预检用 `✓` / `!` 标记，步骤与下一步分节输出。
 
 ### `wc`
 

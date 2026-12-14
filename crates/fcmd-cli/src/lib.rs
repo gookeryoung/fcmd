@@ -67,6 +67,8 @@ pub enum Commands {
     Json(tools::json::JsonArgs),
     /// ADR 一览与落地校验（docs/adr）
     Adr(tools::adr::AdrArgs),
+    /// 开发辅助命令组：adr、release
+    Dev(tools::dev::DevArgs),
     /// 统计行数、词数、字节数
     #[cfg(feature = "tool-wc")]
     Wc(tools::wc::WcArgs),
@@ -100,6 +102,7 @@ impl Commands {
             #[cfg(feature = "tool-json")]
             Self::Json(_) => tools::json::NAME,
             Self::Adr(_) => tools::adr::NAME,
+            Self::Dev(args) => tools::dev::tool_name(args),
             #[cfg(feature = "tool-wc")]
             Self::Wc(_) => tools::wc::NAME,
             #[cfg(feature = "tool-config")]
@@ -247,6 +250,7 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         #[cfg(feature = "tool-json")]
         Commands::Json(args) => tools::json::run(&ctx, args),
         Commands::Adr(args) => tools::adr::run(&ctx, args),
+        Commands::Dev(args) => tools::dev::run(&ctx, args),
         #[cfg(feature = "tool-wc")]
         Commands::Wc(args) => tools::wc::run(&ctx, args),
         #[cfg(feature = "tool-config")]

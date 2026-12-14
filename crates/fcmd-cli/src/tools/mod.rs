@@ -15,6 +15,7 @@ pub mod adr;
 pub mod completions;
 #[cfg(feature = "tool-config")]
 pub mod config;
+pub mod dev;
 #[cfg(feature = "tool-doctor")]
 pub mod doctor;
 #[cfg(feature = "tool-hash")]

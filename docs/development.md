@@ -23,6 +23,7 @@ make preflight      # 工具链 + 脏工作区 + 快速门禁，一条命令回�
 make check-fast     # 内环：台账 + 文档 + ADR + fmt + clippy（秒级）
 make check          # 提交前：check-fast + cargo test
 make adr            # ADR 未落地项一览（只读，不参与门禁；由 fcmd adr 提供）
+fcmd dev release    # 发版预演（只读；--apply/--commit/--tag/--push 逐级执行，见 docs/releasing.md）
 make feature-matrix # 工具级 feature：full / 最小 / 零工具 / 单工具
 make wheel-smoke    # 改了 pyproject / fcmd-py / python 时必跑
 make installer-smoke # 改了安装器 / 签名 / 二进制归档时必跑（Linux）
@@ -62,6 +63,9 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 不需要改：`fcmd tools`、`--help`、版本号、CI 配置。漏掉第 2–5 步任一处，`make feature-matrix`
 会在 full 或最小构建里报错。
 
+开发辅助类工具还可以挂到 `fcmd dev` 命令组：在 `tools/dev.rs` 加子命令变体并转发到原工具的
+`run`，不复制参数与逻辑；顶层入口保留，两个路径共用同一份实现（`adr` 是当前例子）。
+
 ## 5. 测试布局
 
 | 层 | 位置 | 要求 |
@@ -72,7 +76,7 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | wheel E2E | `scripts/ci/wheel-smoke.sh` | `uvx` / `python -m` / `import` / `fcmd.api` 四条安装路径 + binary 对照 |
 | 安装器 | `scripts/ci/installer-smoke.sh` | 真实安装 / 卸载 + 签名、哈希、缺签名三种拒绝路径 |
 | SDK | `python/tests/test_api.py` | 信封解析、错误 kind、stdin、用法错误 |
-| 治理 | `scripts/check_*.py` | 纯 stdlib，可在 CI 的 `python:3.13-slim` 跑；ADR 校验不在这里（由 `fcmd adr check` 负责） |
+| 治理 | `scripts/check_*.py` | 纯 stdlib，可在 CI 的 `python:3.13-slim` 跑；ADR 校验不在这里（由 `fcmd adr check` / `fcmd dev adr check` 负责） |
 
 测试约束（H7）：不联网、不读写真实 `~/.fcmd`、不依赖 GPU。
 需要数据目录时用 `FCMD_HOME` 指向临时目录。
