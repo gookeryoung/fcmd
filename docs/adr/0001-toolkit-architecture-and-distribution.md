@@ -152,7 +152,7 @@ uvx --from ./dist/crab_cli-0.1.0-...whl crab doctor   # 本地验证
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 进行中 | `crates/crab-core/src/lib.rs`、`crates/crab-cli/src/lib.rs`、`crates/crab-py/src/lib.rs`、`python/crab/__main__.py`、`scripts/make.sh`、`.cnb.yml` | `crates/crab-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | — |
+| P0 | 已落地 | `crates/crab-core/src/lib.rs`、`crates/crab-cli/src/lib.rs`、`crates/crab-py/src/lib.rs`、`python/crab/__main__.py`、`scripts/make.sh`、`.cnb.yml` | `crates/crab-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | `803b781` |
 | P1 | 未开始 | — | — | — |
 | P2 | 未开始 | — | — | — |
 
