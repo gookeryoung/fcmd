@@ -1,6 +1,6 @@
 # ADR 0008: 项目与发行包更名为 fcmd
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-14
 Related: `pyproject.toml`、`Cargo.toml`、`crates/fcmd-*`、`python/fcmd/`、`scripts/`、[S0001](../specs/0001-cli-contract.md)、[S0002](../specs/0002-distribution.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)、[ADR 0003](0003-license-platform-and-pypi-timing.md)
 
@@ -86,11 +86,11 @@ Related: `pyproject.toml`、`Cargo.toml`、`crates/fcmd-*`、`python/fcmd/`、`s
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 进行中 | `pyproject.toml`、`crates/fcmd-cli/src/lib.rs`、`python/fcmd/__main__.py` | `crates/fcmd-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | 待提交 |
+| P0 | 已落地 | `pyproject.toml`、`crates/fcmd-cli/src/lib.rs`、`python/fcmd/__main__.py` | `crates/fcmd-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | `36b6811` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 改名完成，等待首次发布
+- 当前阶段：P0 已完成，改名落地，等待首次发布
 - 已完成：仓库目录、三个 crate、Python 包、命令名、环境变量、数据目录、全仓文档口径
 - 下一步：在 PyPI 占用 `fcmd` 名，再按 `docs/releasing.md` 首次发版
 - 已知坑：发布前 `uvx fcmd` 不可用，本地验证要 `uvx --from ./dist/<wheel> fcmd`；`dist/` 里旧的 `crab_*` 产物不清理会混进校验
