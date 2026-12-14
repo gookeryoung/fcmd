@@ -10,9 +10,41 @@
 | 占用 PyPI 名 `fcmd` | pypi.org | 首个版本上传即占名，之后不可改名 |
 | 本机 PyPI 凭据 | `~/.pypirc` | `[pypi]` 段写 `username = __token__`、`password = pypi-...`；Windows 补发走 twine，它直接读这个文件。`uv publish` **不读** `~/.pypirc`，没有 `UV_PUBLISH_TOKEN` 时会卡在交互输入 |
 | 密钥仓库 `gkzhou/secrets` | cnb.cool | Web 端建 `pypi.yml` 写 `PYPI_TOKEN: "pypi-..."`，建议加 `allow_slugs: ["gkzhou/fcmd"]`、`allow_events: ["tag_push"]`；平台禁止 clone/push |
+| 发布签名密钥 | 密钥仓库 `gkzhou/secrets` 的 `pypi.yml` | 追加 `MINISIGN_SECRET_KEY` 两行私钥；公钥已写入 `scripts/minisign.pub` 与两个安装脚本。私钥不入库（H9），轮换见 §0.1 |
+| Windows 本机 minisign | 维护者机器 | `winget install --id jedisct1.minisign -e`；本机补发 Windows 二进制与签名时用 |
 | 给发版流水线加 `imports` | `.cnb.yml` | 三条发版流水线（`release-linux` / `release-aarch64` / `release-musllinux`）都 imports 同一个 `pypi.yml`；文件读不到会让 tag 流水线在解析配置时变红，改动前先确认文件在 |
 | 确认 CNB 仓库 slug | `.cnb.yml` | 发布流水线用 `CNB_REPO_SLUG` |
 | 许可证 | `Cargo.toml` / `pyproject.toml` | MIT，已就位 |
+
+### 0.1 发布签名密钥（minisign）
+
+安装器内置 Ed25519 公钥，`SHA256SUMS*.txt` 用对应私钥签名（ADR 0014 D3）。私钥只存两处：
+离线备份 + CNB 密钥仓库；公钥可以公开。
+
+首次生成（minisign 2.x 用 `-E` 强制 Ed25519；0.11/0.12 没有 `-E`，去掉即可）：
+
+```bash
+minisign -G -E -W -p minisign.pub -s minisign.key
+```
+
+把 `minisign.pub` 的**第二行**（`RW...`）同步到四处：
+
+- `scripts/minisign.pub`
+- `scripts/install.sh` 的 `MINISIGN_PUBKEY`
+- `scripts/install.ps1` 的 `$MinisignPubKey`
+- `docs/install.md` §4 的公钥
+
+再在密钥仓库 `pypi.yml` 追加：
+
+```yaml
+MINISIGN_SECRET_KEY: |
+  untrusted comment: minisign encrypted secret key
+  RW...
+```
+
+`make installer-smoke` 会校验两个安装脚本与 `scripts/minisign.pub` 同步。轮换密钥后，
+**旧版本 Release 的签名仍只认旧公钥**：新脚本装旧版本会验签失败，需要用当时的安装脚本，
+或保留旧公钥单独核对。不要删除已发布版本引用的旧公钥记录。
 
 ## 1. 版本与说明
 
@@ -30,9 +62,11 @@ make version          # 确认所有 crate 都继承 workspace 版本
 ## 2. 门禁
 
 ```bash
-make check           # fmt + clippy + 单测
-make wheel-smoke     # wheel 构建 + uvx / python -m / import
+make check           # fmt + clippy + 单测 + feature 矩阵
+make wheel-smoke     # wheel 构建 + uvx / python -m / import / fcmd.api
+make installer-smoke # 安装器安装 / 卸载 / 三种拒绝路径（Linux）
 make sdist           # sdist 构建 + 必需文件校验
+make binary          # 独立二进制归档（当前平台）
 make doc-lint        # 文档链接、表格、引用
 ```
 
@@ -53,10 +87,10 @@ git push origin main --tags
 
 | 流水线 | 触发 | 产物 |
 | --- | --- | --- |
-| `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 `manylinux_2_34` wheel + sdist → `SHA256SUMS.txt` → CNB Release → PyPI（Linux 组 + sdist） |
+| `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 `manylinux_2_34` wheel + sdist + Linux 二进制 tar.gz → `SHA256SUMS.txt` → minisign 签名 → 安装器冒烟 → CNB Release → PyPI（Linux 组 + sdist） |
 | `release-aarch64`（CNB） | `tag_push` | arm64 节点构建 `manylinux_2_34_aarch64` wheel → `SHA256SUMS-aarch64.txt` → 等 Release 就绪后补附件 → PyPI |
 | `release-musllinux`（CNB） | `tag_push` | Alpine 原生构建 `musllinux_1_2_x86_64` wheel → `SHA256SUMS-musllinux.txt` → 等 Release 就绪后补附件 → PyPI |
-| 本机 Windows | 手动 | `make wheel` → `uvx twine upload --skip-existing` 补 `win_amd64` |
+| 本机 Windows | 手动 | `make wheel` + `make binary` + `SHA256SUMS-windows.txt` + 签名 → 补 PyPI `win_amd64`、Release 的 zip / 清单 / 签名 |
 | `audit` | 本地 `make audit`（或每周手动） | `cargo audit` 结果 |
 
 仓库只有 CNB 一个远程，发版不经过 GitHub（ADR 0011）。PyPI 上的文件按平台拆分、互不重名：
@@ -72,16 +106,34 @@ CNB 侧 `uv publish --check-url`、本机侧 `uvx twine upload --skip-existing`�
 > 没注入 `PYPI_TOKEN` 时，`publish-pypi` 只打印一段说明就跳过，不会让发版失败。
 > 这时 Linux wheel 与 sdist 由 CNB 出 Release，PyPI 侧用本机令牌补发。
 
-> Windows wheel 固定在本机补。先 `make wheel` 产出 `dist/fcmd-<ver>-cp310-abi3-win_amd64.whl`，再：
->
-> ```powershell
-> uvx twine upload --skip-existing dist/fcmd-<ver>-cp310-abi3-win_amd64.whl
-> ```
->
-> 用 twine 而不是 `uv publish`：uv 不读 `~/.pypirc`，在非交互终端会卡在 token 输入并失败；
-> twine 直接复用 `~/.pypirc`（没有时可用 `$env:TWINE_USERNAME="__token__"` +
-> `$env:TWINE_PASSWORD` 临时注入）。`--skip-existing` 对应 `uv publish --check-url` 的幂等，
-> 少了它重发同版本会被 PyPI 以 `400 File already exists` 拒绝。
+> 没注入 `MINISIGN_SECRET_KEY` 时，`sign` 阶段会失败，整个 tag 流水线变红。这是有意的：
+> 安装器要求先验签后安装（ADR 0014 I1），不允许悄悄发布未签名产物。键的配置见 §0.1。
+
+### 4.1 Windows 补发（wheel + 二进制 + 签名）
+
+Windows 没有 CNB 构建节点：wheel 与 zip 都在维护者机器产出，Release 附件在 CNB 页面手动上传。
+先清空 `dist/`（避免把上一次的 Linux 产物算进 Windows 清单），再在 Git Bash 里：
+
+```bash
+make wheel
+make binary
+sh scripts/ci/checksum.sh SHA256SUMS-windows.txt
+MINISIGN_SECRET_KEY="$HOME/.fcmd-release/minisign.key" sh scripts/ci/sign.sh SHA256SUMS-windows.txt
+```
+
+PyPI 只补 wheel：
+
+```powershell
+uvx twine upload --skip-existing dist/fcmd-<ver>-cp310-abi3-win_amd64.whl
+```
+
+Release 页面上传四个文件：`fcmd-<ver>-x86_64-pc-windows-msvc.zip`、`win_amd64` wheel、
+`SHA256SUMS-windows.txt`、`SHA256SUMS-windows.txt.minisig`。
+
+用 twine 而不是 `uv publish`：uv 不读 `~/.pypirc`，在非交互终端会卡在 token 输入并失败；
+twine 直接复用 `~/.pypirc`（没有时可用 `$env:TWINE_USERNAME="__token__"` +
+`$env:TWINE_PASSWORD` 临时注入）。`--skip-existing` 对应 `uv publish --check-url` 的幂等，
+少了它重发同版本会被 PyPI 以 `400 File already exists` 拒绝。
 
 ## 5. 发布后核对
 
@@ -91,8 +143,10 @@ CNB 侧 `uv publish --check-url`、本机侧 `uvx twine upload --skip-existing`�
       `musllinux_1_2_x86_64` / `.tar.gz`（缺哪个写明由哪台机器补发）；
 - [ ] `cargo audit` 无未处理告警（`make audit`）；
 - [ ] 从 sdist 能装起来：`uvx --from ./dist/fcmd-<ver>.tar.gz fcmd --version`（需要 Rust 工具链）；
-- [ ] CNB Release 附件含 `SHA256SUMS.txt` / `RELEASE_NOTES.md` / 至少一个 `.whl`，以及
-      `SHA256SUMS-aarch64.txt` 与 `SHA256SUMS-musllinux.txt`（对应流水线跑通时）；
+- [ ] CNB Release 附件含 `SHA256SUMS.txt` / `SHA256SUMS.txt.minisig` / `RELEASE_NOTES.md` / 至少一个 `.whl` /
+      Linux 二进制 `*x86_64-unknown-linux-gnu.tar.gz`，以及 `SHA256SUMS-aarch64.txt` 与 `SHA256SUMS-musllinux.txt`（对应流水线跑通时）；
+- [ ] Windows 附件含 `fcmd-<ver>-x86_64-pc-windows-msvc.zip`、`SHA256SUMS-windows.txt` 与 `.minisig`；
+- [ ] 从 Release 跑一次 `install.sh` / `install.ps1`，`fcmd --version` 与 tag 一致；
 - [ ] `docs/releases/vX.Y.Z.md` 与 tag 一致。
 
 ## 6. 回滚
@@ -110,5 +164,7 @@ CNB 侧 `uv publish --check-url`、本机侧 `uvx twine upload --skip-existing`�
 - PyPI 的 sdist：旧项目占用了 0.1.0–0.3.22，这些版本发不了源码包；0.4.0 起恢复（`fcmd-0.4.0.tar.gz` 已上传）；
 - aarch64 / musllinux 已接入流水线（`release-aarch64` / `release-musllinux`），首个 tag 实跑通过后才算
   「已支持」；musl 构建要在 Alpine 里拉一份 Rust 工具链，首次约 200 MB；
-- 独立二进制的签名与安装器尚未做；
-- 密钥仓库的创建与令牌轮换只能在 CNB Web 端完成，无法纳入仓库脚本。
+- 独立二进制安装器只覆盖 Windows x86_64 与 Linux x86_64；macOS / aarch64 未做（ADR 0014 边界）；
+- Windows 没有 Authenticode 签名，SmartScreen 会提示；证书到位前只靠 minisign；
+- Linux 二进制在 Debian 12 构建，最低 glibc 未单独验证；老发行版优先 `uvx`；
+- 密钥仓库的创建与令牌 / 私钥轮换只能在 CNB Web 端完成，无法纳入仓库脚本。

@@ -3,7 +3,7 @@
 规格编号：S0002
 来源代码：`pyproject.toml`、`Cargo.toml`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/`
 最后核对：2026-12-14
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)、[ADR 0009](../adr/0009-cnb-pypi-publishing.md)、[ADR 0011](../adr/0011-release-only-on-cnb.md)、[ADR 0013](../adr/0013-version-and-build-consistency.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)、[ADR 0009](../adr/0009-cnb-pypi-publishing.md)、[ADR 0011](../adr/0011-release-only-on-cnb.md)、[ADR 0013](../adr/0013-version-and-build-consistency.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)
 相关约束：H1、H2、H3、H10
 
 > 这份规格描述「用户怎么装到 fcmd、装到的是什么」。发布步骤是操作指南，见 `docs/releasing.md`。
@@ -27,7 +27,23 @@
 | 长期安装 | `uv tool install fcmd` | `~/.local/bin/fcmd`（uv 管理） |
 | 项目依赖 | `uv add --dev fcmd` | 项目 `.venv` |
 | 本地 wheel | `uvx --from ./dist/fcmd-<ver>-cp310-abi3-<plat>.whl fcmd` | 同临时调用 |
-| 独立二进制 | `cargo build --release -p fcmd-cli` | 无 Python 依赖 |
+| 独立二进制（Release） | `install.ps1` / `install.sh`（见 [install.md](../install.md)） | `%LOCALAPPDATA%\fcmd\bin` / `~/.local/bin`，无 Python |
+| 本机构建二进制 | `cargo build --release -p fcmd-cli` | `target/release/fcmd`，开发用 |
+
+## 独立二进制与安装器
+
+P0 只覆盖 Windows x86_64 与 Linux x86_64（glibc），不提供 macOS / aarch64 安装器（ADR 0014）。
+
+| 平台 | 归档 | 安装目录 | 安装入口 |
+| --- | --- | --- | --- |
+| Windows | `fcmd-<version>-x86_64-pc-windows-msvc.zip` | `%LOCALAPPDATA%\fcmd\bin` | `scripts/install.ps1` |
+| Linux | `fcmd-<version>-x86_64-unknown-linux-gnu.tar.gz` | `~/.local/bin` | `scripts/install.sh` |
+
+发布附件还包含按平台的 `SHA256SUMS*.txt` 与 `<清单文件名>.minisig`。安装器内置 Ed25519 公钥：
+先验签、再校验归档哈希，任何一步失败都以非零退出且不写半成品；安装不要求管理员，PATH 只提示不代改，
+卸载只删二进制与空安装目录，不碰 `$FCMD_HOME`。手动验签与平台限制见 [install.md](../install.md)。
+
+Windows Authenticode 尚未接入，SmartScreen 提示按安装文档处理；它不阻塞 P0（ADR 0014 边界）。
 
 ## wheel 矩阵
 
@@ -53,12 +69,32 @@ wheel 标签再装包冒烟；0.4.2 首次三平台实跑全部通过，此后�
 没有匹配 wheel 时，`pip` / `uv` 会尝试从 sdist 构建，需要 Rust 工具链——这不是支持的路径，
 文档里必须明确「不要指望它」。
 
+## 工具级 feature
+
+wheel 与默认 `cargo build` 始终全量（`full`）；只有独立二进制可以裁剪：
+
+| feature | 作用 |
+| --- | --- |
+| `tool-doctor` / `tool-hash` / `tool-json` / `tool-wc` / `tool-config` / `tool-completions` | 编译对应子命令 |
+| `tool-tools` | 对称写法；`tools` 命令始终编译，本 feature 不控制任何东西 |
+| `full` | 聚合全部工具，默认开启 |
+
+```bash
+# 最小构建：只留 hash 与 tools
+cargo build --release --no-default-features --features tool-hash,tool-tools
+```
+
+`fcmd tools` 与 `--help` 只反映编译集；不按工具拆发行包（H1）。wheel 的构建脚本显式
+`--features full`，`uvx fcmd` 的行为不随构建变化（ADR 0014 I3）。
+CI 用 `scripts/ci/check-features.sh` 同时验证 full、最小、零工具与单工具四种构建。
+
 ## 版本
 
 - **唯一源**：`Cargo.toml` 的 `[workspace.package].version`。
 - `pyproject.toml` 写 `dynamic = ["version"]`，由 maturin 从 Cargo 读取。
 - `fcmd --version` 输出 `fcmd <version>`；信封里的 `version` 同源。
 - 发版 tag 形如 `v0.1.0`，与版本号严格一致。
+- 安装器按 `SHA256SUMS*.txt` 里的文件名选归档；归档、二进制与 wheel 来自同一个 tag，不引入第二条版本线（ADR 0014 D6）。
 
 `make version` 校验：每个 crate 都写 `version.workspace = true`，pyproject 没有静态版本。
 
@@ -95,17 +131,36 @@ code = main(["doctor", "--json"])   # 返回退出码，不调用 sys.exit
 | --- | --- | --- |
 | `fcmd.main(args: list[str] 或 None)` | 函数 | 传 `None` 时读取 `sys.argv[1:]`，返回退出码 |
 | `fcmd.__version__` | str | 与 `fcmd --version` 一致 |
+| `fcmd.api` | 模块 | 同一 wheel 内的 SDK：`call` / `hash` / `json_document` / `wc` |
 
 `main` 不抛业务异常：错误通过返回码与输出表达。
+
+### `fcmd.api` SDK
+
+```python
+from fcmd import api
+
+result = api.hash("README.md")
+if result.ok:
+    print(result.data["items"][0]["digest"])
+else:
+    print(result.error.kind, result.error.message)
+```
+
+- 每次调用都是一次 `python -m fcmd <工具> --json` 子进程，与命令行、uvx 走同一份 Rust 实现；
+- 返回 `Result`：`ok` / `tool` / `version` / `exit_code` / `data` / `error`，`error.kind` 与退出码沿用信封；
+- 工具失败返回 `ok=False`，不抛业务异常；只有拿不到 JSON 信封（用法错误、解释器缺失）才抛 `RuntimeError`；
+- 只做参数透传与信封解析，不复制 hash / json / wc 的业务（H4 / ADR 0014 I5）；
+- 不新增运行时依赖，SDK 随同一个 wheel 发布。
 
 ## CI 归属
 
 | 平台 | 负责 | 产物 |
 | --- | --- | --- |
-| CNB `release-linux` | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel + sdist + Release | CNB Release 附件 / PyPI（`manylinux_2_34_x86_64` + `.tar.gz` + `SHA256SUMS.txt`） |
+| CNB `release-linux` | 门禁（fmt / clippy / test / 治理 / feature 矩阵）+ Linux x86_64 glibc wheel + sdist + Linux 二进制归档 + 安装器冒烟 + minisign 签名 + Release | CNB Release 附件 / PyPI（`manylinux_2_34_x86_64` + `.tar.gz` + `SHA256SUMS.txt` + `SHA256SUMS.txt.minisig` + Linux 二进制 tar.gz） |
 | CNB `release-aarch64` | `cnb:arch:arm64:v8` 节点上的 aarch64 wheel | CNB Release 附件 / PyPI（`manylinux_2_34_aarch64` + `SHA256SUMS-aarch64.txt`） |
 | CNB `release-musllinux` | Alpine 3.20 原生构建的 musl wheel | CNB Release 附件 / PyPI（`musllinux_1_2_x86_64` + `SHA256SUMS-musllinux.txt`） |
-| 维护者的 Windows 机器 | Windows wheel（`make wheel` 后 `uvx twine upload --skip-existing` 补发） | PyPI（`win_amd64`） |
+| 维护者的 Windows 机器 | Windows wheel + Windows 二进制 zip + 本平台校验/签名 | PyPI（`win_amd64`）；CNB Release 手动补 `win_amd64` wheel、`fcmd-*.zip`、`SHA256SUMS-windows.txt` 与 `.minisig` |
 
 仓库只有 CNB 一个远程，`.github/` 里只留 `audit.yml` 作参考，不参与发版。
 CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Windows 节点，

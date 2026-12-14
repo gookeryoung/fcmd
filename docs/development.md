@@ -23,7 +23,9 @@ make preflight      # 工具链 + 脏工作区 + 快速门禁，一条命令回�
 make check-fast     # 内环：台账 + 文档 + ADR + fmt + clippy（秒级）
 make check          # 提交前：check-fast + cargo test
 make adr            # ADR 未落地项一览（只读，不参与门禁；由 fcmd adr 提供）
+make feature-matrix # 工具级 feature：full / 最小 / 零工具 / 单工具
 make wheel-smoke    # 改了 pyproject / fcmd-py / python 时必跑
+make installer-smoke # 改了安装器 / 签名 / 二进制归档时必跑（Linux）
 make audit          # 依赖漏洞审计（需要 cargo-audit）
 ```
 
@@ -42,20 +44,23 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | `crates/fcmd-core` | `Ctx` / `Printer` / `ExitCode` / `FcmdError` / `Runtime` | 不依赖 clap、pyo3；不放工具逻辑 |
 | `crates/fcmd-cli` | clap 命令树、工具注册表、`tools/*` | 只做解析与分发；业务在各工具模块 |
 | `crates/fcmd-py` | PyO3 薄壳，产出 `fcmd._fcmd` | 不写任何业务分支（H4） |
-| `python/fcmd` | `__init__` 与 console script | 只转调 `_fcmd.main` |
-| `scripts/` | 任务入口（`make.sh`）、治理门禁（Python）、CI 脚本（sh）、git 钩子 | 不削弱校验 |
+| `python/fcmd` | `__init__`、console script 与 `api.py` SDK | 只转调 `_fcmd.main` / 调 `--json`；不写业务 |
+| `python/tests` | `fcmd.api` 契约测试 | 纯 stdlib unittest，不联网（H7） |
+| `scripts/` | 任务入口（`make.sh`）、治理门禁（Python）、CI 脚本（sh）、安装器、git 钩子 | 不削弱校验 |
 | `docs/` | ADR / 规格书 / 指南 | 中文；不编造未验证的数据 |
 
 ## 4. 新增一个工具
 
 1. 在 `crates/fcmd-cli/src/tools/` 建 `<tool>.rs`，照 `hash.rs` 写 `NAME`、`Args`、`run`、`#[cfg(test)]`。
-2. 在 `tools/mod.rs` 里 `pub mod <tool>;`。
-3. 在 `crates/fcmd-cli/src/lib.rs` 的 `Commands` 枚举加一行（`fcmd tools` 与帮助自动出现）。
-4. 在 `crates/fcmd-cli/src/registry.rs` 的 `CATEGORIES` 里选分类（漏登记会被测试挡住）。
-5. 在 `crates/fcmd-cli/tests/cli_e2e.rs` 加一条契约测试（至少覆盖 `--json` 信封）。
-6. 在 [S0001](specs/0001-cli-contract.md) 的命令树表加一行；用户可见行为写进 `README.md`。
+2. 在 `crates/fcmd-cli/Cargo.toml` 加 `tool-<name> = []`，并加进 `full`；用到的依赖改成 `optional` 挂到该 feature。
+3. 在 `tools/mod.rs` 里 `#[cfg(feature = "tool-<name>")] pub mod <tool>;`。
+4. 在 `crates/fcmd-cli/src/lib.rs` 的 `Commands` 枚举加一行（带同一组 cfg；`name()` 与 dispatch 也要加）。
+5. 在 `crates/fcmd-cli/src/registry.rs` 的 `CATEGORIES` 加一行（带同一组 cfg；漏登记会被测试挡住）。
+6. 在 `crates/fcmd-cli/tests/cli_e2e.rs` 加一条契约测试（至少覆盖 `--json` 信封）。
+7. 在 [S0001](specs/0001-cli-contract.md) 的命令树表加一行；用户可见行为写进 `README.md`。
 
-不需要改：`--help`、版本号、CI 配置；`fcmd tools` 的条目由命令表推导，分类在 `registry.rs` 里选。
+不需要改：`fcmd tools`、`--help`、版本号、CI 配置。漏掉第 2–5 步任一处，`make feature-matrix`
+会在 full 或最小构建里报错。
 
 ## 5. 测试布局
 
@@ -64,7 +69,9 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | 单元 | 各模块 `#[cfg(test)]` | 纯函数、错误分类、已知向量 |
 | CLI E2E | `crates/fcmd-cli/tests/cli_e2e.rs` | 只依赖 `CARGO_BIN_EXE_fcmd`，不 mock |
 | 仓库自检 | `crates/fcmd-cli/tests/adr_repo.rs` | 本仓库 `docs/adr` 必须通过 `fcmd adr check` |
-| wheel E2E | `scripts/ci/wheel-smoke.sh` | `uvx` / `python -m` / `import` 三条安装路径 + binary 对照 |
+| wheel E2E | `scripts/ci/wheel-smoke.sh` | `uvx` / `python -m` / `import` / `fcmd.api` 四条安装路径 + binary 对照 |
+| 安装器 | `scripts/ci/installer-smoke.sh` | 真实安装 / 卸载 + 签名、哈希、缺签名三种拒绝路径 |
+| SDK | `python/tests/test_api.py` | 信封解析、错误 kind、stdin、用法错误 |
 | 治理 | `scripts/check_*.py` | 纯 stdlib，可在 CI 的 `python:3.13-slim` 跑；ADR 校验不在这里（由 `fcmd adr check` 负责） |
 
 测试约束（H7）：不联网、不读写真实 `~/.fcmd`、不依赖 GPU。
@@ -74,8 +81,10 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 
 ```bash
 make wheel          # dist/fcmd-<ver>-cp310-abi3-<platform>.whl
-make wheel-smoke    # 四条安装路径 + binary/wheel 同源对照
+make wheel-smoke    # 四条安装路径 + SDK 测试 + binary/wheel 同源对照
 make build          # target/release/fcmd（不经过 Python）
+make binary         # dist/fcmd-<ver>-<triple>.zip / .tar.gz（ADR 0014）
+make installer-smoke # 用临时密钥跑安装器；Linux 专用
 ```
 
 maturin 通过 `PYO3_PYTHON` 找解释器；`scripts/ci/build-wheel.sh` 会优先用 uv 管理的版本，

@@ -28,6 +28,10 @@ fcmd [全局开关] <工具> [工具参数]
 
 `fcmd` 不带子命令时把分类索引打印到 **stderr** 并退出 2；`fcmd tools` 把同一份索引打印到 stdout（`--json` 时为扁平数组）。
 
+> 上表是**默认构建**（wheel 与 `cargo build`）的命令集。独立二进制可以用 Cargo feature 裁剪工具（[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)）：
+> 被裁掉的命令不会出现在 `--help` 与 `fcmd tools` 里，`tools` 本身始终存在；wheel 始终全量，
+> `uvx fcmd` 的行为不随构建变化。
+
 ## 命令分类与颜色
 
 - 分类 id 稳定：`builtin` / `dev` / `text` / `image`；中文标题只用于人读展示。

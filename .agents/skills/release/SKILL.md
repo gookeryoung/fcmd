@@ -15,11 +15,13 @@ description: 'Use to prepare an fcmd release, and to run it once the user author
    workspace 版本、pyproject 没有静态版本。
 2. **发布说明**：写 `docs/releases/vX.Y.Z.md`，含「包含 / 更新 / 升级说明」三段；
    升级说明必须写清是否有 CLI 契约、退出码、配置字段的破坏性变更。
-3. **门禁**：`make check` 全绿；`make wheel-smoke` 通过（这是发版的硬条件）。
+3. **门禁**：`make check` 全绿；`make wheel-smoke` 通过（这是发版的硬条件）；
+   `make installer-smoke` 通过（Linux；改了安装器 / 签名 / 二进制归档时必跑）。
 4. **核对清单**：按 `docs/releasing.md` §5 逐项确认。拿到用户当轮授权后再打 tag、推送、
    建 Release、发布 PyPI；没授权就只交清单。
 5. **实发**（仅授权后）：`git tag -a vX.Y.Z` → 推送 `main` 与 tag → 等 CNB `release-linux`
-   建好 Release → 补发本机能产的 wheel / sdist（`uv publish --check-url`）→ 回填
+   建好 Release → 补发本机能产的 wheel / sdist / Windows 二进制与 `SHA256SUMS-windows.txt`
+   （`uv publish --check-url` / `uvx twine upload --skip-existing`，二进制手动上传 Release）→ 回填
    `docs/releases/`、ADR 落地状态与 S0002。
 
 ## 人工卡点

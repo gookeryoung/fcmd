@@ -1,7 +1,7 @@
 # fcmd
 
 **一个入口，一组工具。** Rust 实现全部逻辑，Python 只负责分发与编程接口：
-`uvx` 一条命令即可调用，也可以装成独立二进制。
+`uvx` 一条命令即可调用，也可以装成独立二进制（Windows / Linux x86_64，minisign 验签）。
 
 ```bash
 uvx fcmd tools
@@ -14,6 +14,27 @@ uvx fcmd completions bash > fcmd.bash
 > 发行名、命令名、导入名都是 `fcmd`（原名 `crab` 在 PyPI 上重名，见 ADR 0008），
 > 所以 `uvx fcmd` 直接可用，不需要 `--from`。
 > 支持 Windows 10+ x64 与 Linux x64（glibc 2.34+），不提供 macOS wheel。
+
+## 安装
+
+```bash
+uvx fcmd --version         # 临时调用
+uv tool install fcmd       # 长期安装
+```
+
+独立二进制不依赖 Python，安装器先验 minisign 签名再解包（详见 [docs/install.md](docs/install.md)）：
+
+```powershell
+# Windows（需要 minisign：winget install --id jedisct1.minisign -e）
+Invoke-WebRequest https://cnb.cool/gkzhou/fcmd/-/git/raw/main/scripts/install.ps1 -OutFile install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+```sh
+# Linux（需要 curl / tar / minisign）
+curl -fsSLO https://cnb.cool/gkzhou/fcmd/-/git/raw/main/scripts/install.sh
+sh install.sh
+```
 
 ## 现在有什么
 
@@ -30,19 +51,37 @@ uvx fcmd completions bash > fcmd.bash
 
 不带参数运行 `fcmd` 会打印同一份分类索引；终端里默认着色，遵循 `NO_COLOR` 与 `--color`。
 
+> 上表是默认构建（wheel 与 `cargo build`）的全集。独立二进制可以用 Cargo feature 裁剪工具，
+> `fcmd tools` 与 `--help` 只列编译进来的命令；`tools` 始终存在，wheel 始终全量（ADR 0014）。
+
 设计约束只有三条：**一个入口**（不按工具拆 PyPI 包）、**一套退出码**、**每个工具都有 `--json`**。
+
+脚本里也可以用同一份实现：
+
+```python
+from fcmd import api
+
+result = api.hash("README.md")
+if result.ok:
+    print(result.data["items"][0]["digest"])
+else:
+    print(result.error.kind, result.error.message)
+```
 
 ## 开发
 
 ```bash
-make preflight     # 开工体检
-make check-fast    # 秒级门禁：台账 + 文档 + ADR + fmt + clippy
-make check         # 完整门禁：加 cargo test
-make adr           # ADR 未落地项一览（只读；由 fcmd adr 提供）
-make wheel         # 构建 wheel（PyO3）
-make sdist         # 构建 sdist（源码包，校验文件齐全）
-make wheel-smoke   # 构建 + uvx 安装 + 冒烟
-make audit         # 依赖漏洞审计（RustSec）
+make preflight       # 开工体检
+make check-fast      # 秒级门禁：台账 + 文档 + ADR + fmt + clippy
+make check           # 完整门禁：加 cargo test
+make adr             # ADR 未落地项一览（只读；由 fcmd adr 提供）
+make feature-matrix  # full / 最小 / 零工具 / 单工具四种构建
+make wheel           # 构建 wheel（PyO3）
+make sdist           # 构建 sdist（源码包，校验文件齐全）
+make wheel-smoke     # 构建 + uvx 安装 + SDK 测试 + 同源对照
+make binary          # 独立二进制归档（zip / tar.gz）
+make installer-smoke # 安装器冒烟（Linux）
+make audit           # 依赖漏洞审计（RustSec）
 ```
 
 架构与决策见 `docs/adr/0001-toolkit-architecture-and-distribution.md`，
@@ -54,9 +93,10 @@ CLI 契约见 `docs/specs/0001-cli-contract.md`，环境与命令见 `docs/devel
 crates/fcmd-core/   共享运行时：上下文、输出信封、退出码
 crates/fcmd-cli/    clap 解析 + 工具注册表 + 各工具实现
 crates/fcmd-py/     PyO3 薄壳（无业务逻辑），产出 wheel 内的 _fcmd 扩展
-python/fcmd/        Python 包：console script 与 python -m fcmd
-scripts/            治理门禁、CI 脚本、git 钩子
-docs/               ADR / 规格书 / 开发与发布指南
+python/fcmd/        Python 包：console script、python -m fcmd 与 api SDK
+python/tests/       fcmd.api 的契约测试（stdlib unittest）
+scripts/            治理门禁、CI 脚本、安装器、git 钩子
+docs/               ADR / 规格书 / 开发、安装与发布指南
 ```
 
 ## 许可

@@ -1,6 +1,6 @@
 # ADR 0014: 独立二进制安装器、工具级 feature 开关与可选 SDK
 
-Status: Proposed
+Status: Implemented
 Date: 2026-12-14
 Related: `Cargo.toml`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/mod.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/`、`scripts/ci/`、[S0002](../specs/0002-distribution.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0013](0013-version-and-build-consistency.md)
 
@@ -73,6 +73,20 @@ ADR 0001 的 P2 原本包含三件事：独立二进制安装器（签名）、�
 - Windows Authenticode 需要代码签名证书；证书到位前只提供 minisign 签名，SmartScreen 提示按实际情况记录在安装文档。
 - 不拆 per-tool 发行包；feature 开关只裁剪同一个 `fcmd` 二进制。
 
+## 实现注记（2026-12-14）
+
+- 签名文件沿用现有清单命名：`SHA256SUMS.txt.minisig` / `SHA256SUMS-windows.txt.minisig`，
+  不另起 `SHA256SUMS.minisig`；签名对象仍是完整清单，安装器先验签再信任清单里的文件名。
+- `tool-tools` 是 no-op feature：`tools` 命令始终编译（I4），保留该 feature 只为让最小构建的
+  `--features tool-hash,tool-tools` 与工具名一一对应。
+- Windows 安装器不分发 minisign：缺失时给出 `winget install --id jedisct1.minisign -e` 并退出，
+  不引入未经校验的第三方二进制。
+- 发布密钥为 Ed25519（minisign 2.x 生成时必须 `-E`，否则默认是 SLH-DSA 与 `.minisig2`）。
+  公钥在 `scripts/minisign.pub` 并内置到两个安装脚本；私钥只在 CNB 密钥仓库的 `MINISIGN_SECRET_KEY`，
+  不入库（H9）。轮换步骤见 `docs/releasing.md` §0.1。
+- `install.sh` 支持 `--base-url`（镜像 / 离线目录），生产默认只从 CNB Release 下载；
+  验签在解包与写 PATH 之前完成。
+
 ## 测试清单
 
 | 层 | 覆盖 | 位置 |
@@ -100,13 +114,19 @@ ADR 0001 的 P2 原本包含三件事：独立二进制安装器（签名）、�
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 未开始 | — | — | — |
-| P1 | 未开始 | — | — | — |
-| P2 | 未开始 | — | — | — |
+| P0 | 已落地 | `scripts/install.sh`、`scripts/install.ps1`、`scripts/ci/verify-signature.sh`、`scripts/ci/sign.sh`、`scripts/ci/installer-smoke.sh`、`docs/install.md` | `scripts/ci/installer-smoke.sh`（安装 / 卸载 / 三类拒绝路径） | 7bf222c |
+| P1 | 已落地 | `crates/fcmd-cli/Cargo.toml`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/mod.rs`、`crates/fcmd-py/Cargo.toml`、`scripts/ci/check-features.sh` | `scripts/ci/check-features.sh`（四档构建，CI 每轮跑） | 1a484b5 |
+| P2 | 已落地 | `python/fcmd/api.py`、`python/tests/test_api.py`、`scripts/ci/wheel-smoke.sh` | `python/tests/test_api.py`（8 例，stdlib unittest） | 8a90537 |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：未开始（Proposed，待评审）
-- 已完成：无
-- 下一步：评审 D1–D6，确认 minisign 密钥托管、安装目录与 feature 默认值；通过后从 P0 开始
-- 已知坑：Windows Authenticode 证书采购周期长；feature 组合容易漏 cfg；安装脚本自身的引导校验要单独设计
+- 当前阶段：P0 / P1 / P2 全部实现；S0001 / S0002 / README / 开发与发布文档已同步。
+- 已完成：三档构建形态（wheel 全量、源码最小、独立二进制）、minisign 签名与两个安装器、
+  `fcmd.api` 与 SDK 测试、CI stage、`make feature-matrix` / `make installer-smoke` 门禁。
+- 下一步：① 把发布私钥写入 CNB 密钥仓库 `pypi.yml` 的 `MINISIGN_SECRET_KEY`（未配置时 `sign`
+  stage 会让 tag 流水线变红，这是 I1 的预期行为）；② 下一个 tag 实跑 `binary → checksum → sign →
+  installer-smoke`，并在 Windows 本机补发 zip 与 `SHA256SUMS-windows.txt`；③ 评估 Windows
+  Authenticode 与 macOS / aarch64 二进制（不在本 ADR 范围）。
+- 已知坑：minisign 2.x 默认 SLH-DSA，Ed25519 必须 `-E`，签名后缀也不同；Windows 机器需预装
+  minisign；工具级 feature 要在 `Cargo.toml`、`lib.rs`、`registry.rs`、`tools/mod.rs` 四处同时加
+  cfg，漏一处 `make feature-matrix` 会红；签名文件名为 `<清单>.minisig`。
