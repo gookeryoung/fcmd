@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/crab-cli/src/lib.rs`、`crates/crab-core/src/output.rs`、`crates/crab-core/src/error.rs`
 最后核对：2026-12-14
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5 / D6
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5 / D6、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
