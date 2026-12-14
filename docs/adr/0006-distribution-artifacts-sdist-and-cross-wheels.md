@@ -30,7 +30,7 @@ sdist 也能验证「Python shim + PyO3 壳 + Cargo 源」在同一条构建链�
 - **I2 标签匹配**：aarch64 wheel 必须是 `manylinux_2_17_aarch64`，musl wheel 必须是 `musllinux_1_2_x86_64`；
   CI 的 `Check wheel tag` 不匹配即失败。
 - **I3 未验证不宣称**：没有实机验证的产物只能写「CI 已构建」，不能写「已支持」。
-- **I4 发布开关不变**：扩展产物不改变 ADR 0003 的 `PUBLISH_PYPI` 默认关闭。
+- **I4 发布仍只在 tag**：扩展产物不改变发布触发面（ADR 0009 I4）；sdist 随 CNB 的 Linux 组一起发布。
 
 ## 方案
 

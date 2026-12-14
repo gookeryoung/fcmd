@@ -11,8 +11,8 @@ uvx fcmd config set output json
 uvx fcmd completions bash > fcmd.bash
 ```
 
-> PyPI 上的发行名、命令名、导入名都是 `fcmd`（原名 `crab` 在 PyPI 上重名，见 ADR 0008）。
-> P0 尚未发布到 PyPI；本地验证用 `uvx --from ./dist/<wheel 文件> fcmd ...`。
+> 发行名、命令名、导入名都是 `fcmd`（原名 `crab` 在 PyPI 上重名，见 ADR 0008），
+> 所以 `uvx fcmd` 直接可用，不需要 `--from`。
 > 支持 Windows 10+ x64 与 Linux x64（glibc 2.17+），不提供 macOS wheel。
 
 ## 现在有什么

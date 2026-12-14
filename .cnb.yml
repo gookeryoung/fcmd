@@ -216,9 +216,10 @@ x-py_paths: &py_paths
         cargo fmt --all -- --check
         echo "fmt 耗时 $(( $(date +%s) - start ))s"
 
-# tag 发版：重跑门禁 → 构建 Linux wheel → 校验 → CNB Release。
-# Windows wheel 由 GitHub Actions 负责（CNB 只有 Linux runner，PyO3 没法交叉到 MSVC）；
-# PyPI 发布默认关闭，等开发完成再开。两边同一个 tag。
+# tag 发版：重跑门禁 → 构建 Linux wheel 与 sdist → 校验 → CNB Release → 发布 PyPI。
+# 这里的 PyPI 发布只覆盖「Linux runner 能产出的部分」：manylinux x86_64 wheel + sdist；
+# 其余三类 wheel（win_amd64 / aarch64 / musllinux）由 GitHub Actions 发布，文件集合不重叠。
+# 令牌走密钥仓库 imports（见 docs/releasing.md §0），未注入时发布步骤跳过而不是失败。
 .pipeline_release: &pipeline_release
   name: release-linux
   runner:
@@ -244,6 +245,16 @@ x-py_paths: &py_paths
         start=$(date +%s)
         sh scripts/ci/ci-python.sh
         echo "wheel 耗时 $(( $(date +%s) - start ))s"
+    # sdist 用独立镜像：maturin sdist 只打包源码，不需要再进 Rust 镜像编译一遍。
+    - name: sdist
+      <<: *python_image
+      timeout: 15m
+      script: |
+        set -eu
+        start=$(date +%s)
+        python -m pip install --quiet 'maturin>=1.9,<2.0'
+        sh scripts/ci/build-sdist.sh
+        echo "sdist 耗时 $(( $(date +%s) - start ))s"
     - name: checksum
       <<: *alpine
       timeout: 10m
@@ -273,6 +284,7 @@ x-py_paths: &py_paths
         tag: $CNB_BRANCH
         attachments:
           - "./dist/*.whl"
+          - "./dist/*.tar.gz"
           - "./SHA256SUMS.txt"
           - "./RELEASE_NOTES.md"
           - "./README.md"
@@ -289,6 +301,20 @@ x-py_paths: &py_paths
         echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
     - name: print-release-assets
       script: echo "$FILES"
+    # PyPI 放在最后：CNB Release 已经建好、附件已回查，这里失败不会丢发版记录，
+    # 但会让流水线变红，提醒去修令牌或产物。
+    #
+    # 令牌：在密钥仓库建 pypi.yml（PYPI_TOKEN: pypi-...），再把下面这行 import 打开：
+    #   imports: https://cnb.cool/gkzhou/fcmd-secrets/-/blob/main/pypi.yml
+    # 未配置时脚本打印说明并跳过（exit 0），不会挡住发版。
+    - name: publish-pypi
+      <<: *python_image
+      timeout: 20m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/publish-pypi.sh
+        echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
 
 main:
   # PR：静态 + 单测 + 分发门禁（只在 wheel 相关改动时跑）+ 文档。

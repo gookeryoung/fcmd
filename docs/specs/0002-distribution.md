@@ -3,7 +3,7 @@
 规格编号：S0002
 来源代码：`pyproject.toml`、`Cargo.toml`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/`
 最后核对：2026-12-14
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3 / D7 / D8、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3 / D7 / D8、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)、[ADR 0009](../adr/0009-cnb-pypi-publishing.md)
 相关约束：H1、H2、H3、H10
 
 > 这份规格描述「用户怎么装到 fcmd、装到的是什么」。发布步骤是操作指南，见 `docs/releasing.md`。
@@ -97,7 +97,8 @@ code = main(["doctor", "--json"])   # 返回退出码，不调用 sys.exit
 
 | 平台 | 负责 | 产物 |
 | --- | --- | --- |
-| CNB | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel | CNB Release 附件 |
-| GitHub Actions | Windows wheel；Linux aarch64 glibc 与 x86_64 musl wheel；依赖审计；PyPI 发布（默认关闭，开发完成后开） | GitHub Release / PyPI / 审计结果 |
+| CNB | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel + sdist；PyPI 的 Linux 组 | CNB Release 附件 / PyPI（`manylinux_2_17_x86_64` + `.tar.gz`） |
+| GitHub Actions | Windows wheel；Linux aarch64 glibc 与 x86_64 musl wheel；依赖审计；PyPI 的其余三类 wheel | GitHub Release / PyPI（`win_amd64` / `aarch64` / `musllinux`）/ 审计结果 |
 
-两边由同一个 tag 触发，产物用同一份 `SHA256SUMS.txt` 校验。
+两边由同一个 tag 触发，产物用同一份 `SHA256SUMS.txt` 校验；PyPI 上文件名不重叠，
+由 `uv publish --check-url` 保证先后补发不冲突（ADR 0009）。

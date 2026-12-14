@@ -21,7 +21,7 @@ fcmd 从空目录起步，需要一套能约束人和 agent 的流程：怎么�
 | D2 | 角色协作 | 规划 / 实现 / 审查 / 环境 / 发布五张操作卡，一个任务只有一个写入者 | 并行改同一文件是最高频的协作事故 | 不设角色：agent 既写又自证审查，问题不会被发现 | `.agents/skills/*/SKILL.md` |
 | D3 | 门禁脚本语言 | 把 Node `.mjs` 改成 Python 标准库脚本 | CI 的 `python:3.13-slim` 直接能跑，不新增运行时；治理脚本无第三方包 | 保留 Node：多一个运行时、多一份依赖面；用 Rust 写治理脚本：每次门禁都要编译 | `scripts/check_constraints.py`、`scripts/check_docs.py`、`scripts/check_adr.py` |
 | D4 | 门禁分级 | 在 L0 文档 / L1 配置 / L2 代码之外增加 L3 分发 | wheel 打不出来、装不上，是 PyO3 项目最容易「本地绿、用户红」的环节 | 只保留 L0–L2：分发包坏了要到发版才发现 | `AGENTS.md` §3.2、`scripts/make.sh` |
-| D5 | CI 分工 | CNB 跑门禁与 Linux wheel；GitHub 只负责 Windows / 交叉 wheel、PyPI 与审计 | 两个平台都跑全门禁会重复且慢；各管一段，边界清楚 | 两边都跑全量：成本翻倍；只用一个平台：拿不到另一平台的产物 | `.cnb.yml`、`.github/workflows/` |
+| D5 | CI 分工 | CNB 跑门禁、Linux wheel、sdist 与 PyPI 的 Linux 组；GitHub 只负责 Windows / 交叉 wheel、PyPI 的其余三类与审计 | 两个平台都跑全门禁会重复且慢；各管一段，边界清楚 | 两边都跑全量：成本翻倍；只用一个平台：拿不到另一平台的产物 | `.cnb.yml`、`.github/workflows/` |
 | D6 | 提交策略 | 门禁全绿后同一轮提交并推送；多步改动攒一次 push | 避免把五次微调推成五条 CI；提交是默认动作，不需要逐次请示 | 每改一个文件就推：CI 排队、历史噪音大 | `AGENTS.md` §6.2 |
 
 ## 不变量
