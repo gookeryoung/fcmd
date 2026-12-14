@@ -73,7 +73,7 @@ P0 骨架完成后需要先把「怎么被使用、被谁使用、什么时候�
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `LICENSE`、`pyproject.toml`、`.github/workflows/release-wheels.yml`、`docs/specs/0002-distribution.md` | `scripts/ci/wheel-smoke.sh` | `b85da91` |
+| P0 | 已落地 | `LICENSE`、`pyproject.toml`、`docs/specs/0002-distribution.md`、`.cnb.yml`（原 GitHub 工作流已按 ADR 0011 删除） | `scripts/ci/wheel-smoke.sh` | `b85da91` |
 
 ## 交接（会话结束更新）
 

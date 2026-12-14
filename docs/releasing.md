@@ -53,27 +53,26 @@ git push origin main --tags
 | 流水线 | 触发 | 产物 |
 | --- | --- | --- |
 | `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 `manylinux_2_34` wheel + sdist → `SHA256SUMS.txt` → CNB Release → PyPI（有令牌时；Linux 组 + sdist） |
-| `release-wheels`（GitHub） | `v*` tag / 手动 | Windows wheel + aarch64 glibc / x86_64 musl wheel → GitHub Release + PyPI（这三类） |
-| `audit`（GitHub） | 每周一 / 依赖变更 / 手动 | `cargo audit` 结果；失败会阻断对应检查 |
+| 本机 Windows | 手动 | `make wheel` → `uv publish --check-url` 补 `win_amd64` |
+| `audit` | 本地 `make audit`（或每周手动） | `cargo audit` 结果 |
 
-PyPI 发布按平台拆分，文件名不重叠：CNB 发 `manylinux_2_34_x86_64` wheel 与 `.tar.gz`，
-GitHub 发其余 wheel（`win_amd64` / `manylinux_2_17_aarch64` / `musllinux_1_2_x86_64`）。
-两边读同一个 tag、同一份版本号，所以不会出现「PyPI 是 0.2.0、Release 是 0.1.9」。
-`uv publish --check-url` 会跳过已存在的文件，因此同一版本可以由两边先后补齐，重跑流水线也不会报错。
+仓库只有 CNB 一个远程，发版不经过 GitHub（ADR 0011）。PyPI 上的文件按平台拆分、互不重名：
+CNB 发 `manylinux_2_34_x86_64` wheel 与 `.tar.gz`，Windows 机器补 `win_amd64` wheel。
+两者读同一个 tag、同一份版本号，`uv publish --check-url` 会跳过已存在的文件，
+所以谁先谁后都行，重跑也不会报错。
 
 > 没注入 `PYPI_TOKEN` 时，`publish-pypi` 只打印一段说明就跳过，不会让发版失败。
-> `v0.1.0` 就是这样发出去的：CNB 出了 Release，两个 wheel 由本机用 `PYPI_TOKEN` 补发。
+> 这时 Linux wheel 与 sdist 由 CNB 出 Release，PyPI 侧用本机令牌补发。
 
-> 没有 GitHub 仓库时，Windows wheel 在本机构建后补发：
+> Windows wheel 固定在本机补：
 > `uv publish --check-url https://pypi.org/simple/fcmd/ dist/*win_amd64.whl`。
 
 ## 5. 发布后核对
 
 - [ ] `uvx fcmd --version` 输出新版本（换一台没装过 fcmd 的机器）；
 - [ ] `uvx fcmd doctor` 在 Windows 与 Linux 各跑一次；
-- [ ] 发布到 PyPI 后：页面上的 wheel 覆盖 `win_amd64` / `manylinux_2_34_x86_64`，条件具备时再加上 `manylinux_2_17_aarch64` / `musllinux_1_2_x86_64` 与 `.tar.gz`（缺少的文件写明由哪台机器补发）；
-- [ ] 交叉构建的 aarch64 / musllinux wheel 在对应平台各装一次（CI 只校验标签，不执行）；
-- [ ] `cargo audit` 无未处理告警（本地 `make audit` 或 GitHub `audit` 工作流）；
+- [ ] 发布到 PyPI 后：页面上的文件覆盖 `win_amd64` / `manylinux_2_34_x86_64` / `.tar.gz`（缺哪个写明由哪台机器补发）；
+- [ ] `cargo audit` 无未处理告警（`make audit`）；
 - [ ] 从 sdist 能装起来：`uvx --from ./dist/fcmd-<ver>.tar.gz fcmd --version`（需要 Rust 工具链）；
 - [ ] CNB Release 附件含 `SHA256SUMS.txt`、`RELEASE_NOTES.md`、至少一个 `.whl`；
 - [ ] `docs/releases/vX.Y.Z.md` 与 tag 一致。
@@ -88,9 +87,9 @@ GitHub 发其余 wheel（`win_amd64` / `manylinux_2_17_aarch64` / `musllinux_1_2
 
 ## 7. 已知缺口（P1）
 
-- Windows wheel 依赖 Windows 机器（GitHub Actions `windows-latest` 或本机），CNB 只有 Linux runner；
+- Windows wheel 依赖 Windows 机器：CNB 只有 `amd64` / `arm64:v8` 节点，没有 Windows 构建机（ADR 0011）；
 - CNB 产线产出 `manylinux_2_34`（glibc 2.34+，已按 ADR 0010 定为唯一基线）；Ubuntu 20.04 等老发行版只能从 sdist 构建；
 - PyPI 的 sdist：旧项目占用了 0.1.0–0.3.22，这些版本发不了源码包；0.4.0 起恢复（`fcmd-0.4.0.tar.gz` 已上传）；
-- aarch64 / musllinux wheel 由 x86_64 runner 交叉构建，CI 不执行安装冒烟，首次发版需人工验证；
+- aarch64 / musllinux 尚未接入：aarch64 要用 CNB 的 `cnb:arch:arm64:v8` 节点单开流水线，musl 要用 Alpine 镜像；接入后需在对应平台手工装一次；
 - 独立二进制的签名与安装器尚未做；
 - 密钥仓库的创建与令牌轮换只能在 CNB Web 端完成，无法纳入仓库脚本。

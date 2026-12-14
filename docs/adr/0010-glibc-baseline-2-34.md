@@ -70,7 +70,7 @@ Related: `.cnb.yml`、`.github/workflows/release-wheels.yml`、[S0002](../specs/
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `README.md`、`docs/specs/0002-distribution.md`、`.github/workflows/release-wheels.yml` | `scripts/ci/verify-release-assets.sh` | `d08d549` |
+| P0 | 已落地 | `README.md`、`docs/specs/0002-distribution.md`、`.cnb.yml`（原 GitHub 工作流已按 ADR 0011 删除） | `scripts/ci/verify-release-assets.sh` | `d08d549` |
 
 ## 交接（会话结束更新）
 

@@ -24,7 +24,7 @@ Related: `.cnb.yml`、`scripts/ci/publish-pypi.sh`、`scripts/ci/build-sdist.sh`
 
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 |---|---|---|---|---|---|
-| D1 | 发布职责 | 按平台拆分：CNB 发 `manylinux_2_34_x86_64` wheel + `fcmd-<ver>.tar.gz`；GitHub Actions 发 `win_amd64` / `aarch64` / `musllinux` 三类 wheel | 谁构建谁发布，文件集合不重叠，同一版本可由两边补齐 | 只让 CNB 发：Windows 与 aarch64/musl 用户没有可用 wheel；只让 GitHub 发：主仓在 CNB，发布被第二个平台卡住 | `.cnb.yml`、`.github/workflows/release-wheels.yml` |
+| D1 | 发布职责 | 按平台拆分：CNB 发 `manylinux_2_34_x86_64` wheel + `fcmd-<ver>.tar.gz`；`win_amd64` 由维护者的 Windows 机器补发（GitHub 已退出，见 [ADR 0011](0011-release-only-on-cnb.md)） | 谁构建谁发布，文件集合不重叠，同一版本可由两边补齐 | 只让 CNB 发：Windows 用户没有可用 wheel，而 CNB 无 Windows 节点；只让 GitHub 发：主仓在 CNB，发布被第二个平台卡住 | `.cnb.yml` |
 | D2 | 凭据 | PyPI API token 存 CNB 密钥仓库，`imports` 注入 `PYPI_TOKEN`；不用 Trusted Publishing | CNB 不支持 PyPI 的 OIDC 信任发布；密钥仓库是平台唯一的受审计入口（禁止本地 clone、Web 编辑、可限 `allow_events: tag_push`） | 令牌写进 `.cnb.yml`：违反 H9；每次手工上传：不可复现，也无法审计 | `.cnb.yml`、`scripts/ci/publish-pypi.sh` |
 | D3 | 幂等 | `uv publish --check-url https://pypi.org/simple/fcmd/`，已存在的文件自动跳过 | 同一版本可由不同机器分次补齐（先 CNB 后本机，或反之），重跑流水线不会报错 | 直接 `uv publish`：第二个发布者必然 400/403；自己查 index 比对：多一层易错逻辑 | `scripts/ci/publish-pypi.sh` |
 | D4 | 缺令牌行为 | 打印说明并跳过（`exit 0`），不把发版拖红 | 密钥仓库只能由账号本人在 Web 建，配置可能晚于代码；发版记录不该被发布步骤连坐 | 缺令牌即失败：首次配置期每次 tag 都红；静默跳过：没人知道没发布 | `scripts/ci/publish-pypi.sh` |
@@ -89,7 +89,7 @@ PyPI 放在最后：CNB Release 已经建好、附件已回查，即使发布失
 
 ### 边界与例外
 
-- Windows wheel 的自动化仍依赖 GitHub Actions；CNB 不产 Windows 产物，这是平台边界，不是遗漏。
+- Windows wheel 由维护者的 Windows 机器 `make wheel` + `uv publish` 补发（ADR 0011）；CNB 不产 Windows 产物，这是平台边界，不是遗漏。
 - 首次发版前不在 TestPyPI 演练——`--check-url` 对真实索引只读检查，发布失败会在流水线里明确报错。
 - 令牌轮换：在密钥仓库 Web 端改文件内容即可，引用方无需改配置。
 

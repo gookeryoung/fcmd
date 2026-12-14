@@ -35,17 +35,17 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 
 | 平台标签 | 产出环境 | 状态 |
 | --- | --- | --- |
-| `win_amd64` | GitHub Actions `windows-latest` 或本机 Windows | P0，0.1.0 / 0.1.1 / 0.4.0 已发布 |
+| `win_amd64` | 维护者的 Windows 机器（`make wheel`），PyO3 需 MSVC | P0，0.1.0 / 0.1.1 / 0.4.0 已发布 |
 | `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 / 0.1.1 / 0.4.0 已发布（glibc 2.34+，见 ADR 0010） |
-| `manylinux_2_17_aarch64` | GitHub Actions `ubuntu-22.04` 交叉构建 | P1（CI 已接入，待首次发版验证） |
-| `musllinux_1_2_x86_64` | GitHub Actions `ubuntu-22.04` 交叉构建 | P1（CI 已接入，待首次发版验证） |
+| `manylinux_2_34_aarch64` | CNB `cnb:arch:arm64:v8` 节点 | P1（未接入；CNB 原生支持 ARM） |
+| `musllinux_1_2_x86_64` | CNB Alpine 镜像 + `rust` | P1（未接入） |
 
 CNB 直接在 bookworm 上构建，产出的是 `manylinux_2_34`（glibc 2.34+）；[ADR 0010](../adr/0010-glibc-baseline-2-34.md)
 把 2.34 定为 Linux x86_64 的唯一基线，不再产 2.17 的 x86_64 wheel。Ubuntu 20.04 及更老的发行版
 没有可用 wheel，只能从 sdist 构建（需要 Rust）。
 
-aarch64 与 musllinux 的 wheel 由 x86_64 runner 交叉构建，CI 只校验文件名里的平台标签，
-**不在 runner 上执行**；首次发版必须按 `docs/releasing.md` 在对应平台手工装一次。
+aarch64 与 musllinux 还没接入：前者要用 CNB 的 `cnb:arch:arm64:v8` 节点单独跑一条流水线，
+后者要用 Alpine 镜像自己装 Rust；两者都不在 P0，接入时按 `docs/releasing.md` 在对应平台手工装一次。
 
 **macOS 不在支持范围内**：不产 `macosx_*` wheel，也不为它维护 runner。用户说明里写清这一点。
 
@@ -101,8 +101,11 @@ code = main(["doctor", "--json"])   # 返回退出码，不调用 sys.exit
 
 | 平台 | 负责 | 产物 |
 | --- | --- | --- |
-| CNB | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel + sdist；PyPI 的 Linux 组 | CNB Release 附件 / PyPI（`manylinux_2_34_x86_64` + `.tar.gz`） |
-| GitHub Actions | Windows wheel；Linux aarch64 glibc 与 x86_64 musl wheel；依赖审计；PyPI 的其余三类 wheel | GitHub Release / PyPI（`win_amd64` / `aarch64` / `musllinux`）/ 审计结果 |
+| CNB | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel + sdist + Release；PyPI 的 Linux 组 | CNB Release 附件 / PyPI（`manylinux_2_34_x86_64` + `.tar.gz`） |
+| 维护者的 Windows 机器 | Windows wheel（`make wheel` 后 `uv publish` 补发） | PyPI（`win_amd64`） |
 
-两边由同一个 tag 触发，产物用同一份 `SHA256SUMS.txt` 校验；PyPI 上文件名不重叠，
-由 `uv publish --check-url` 保证先后补发不冲突（ADR 0009）。
+仓库只有 CNB 一个远程，`.github/` 里只留 `audit.yml` 作参考，不参与发版。
+CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Windows 节点，
+而 PyO3 的 `win_amd64` 需要 MSVC 链接，所以 Windows wheel 只能在本机产出（ADR 0011）。
+
+PyPI 上文件名不重叠，由 `uv publish --check-url` 保证先后补发不冲突（ADR 0009）。
