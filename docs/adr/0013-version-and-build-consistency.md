@@ -24,7 +24,7 @@ Related: `Cargo.toml`、`pyproject.toml`、`crates/fcmd-py/src/lib.rs`、`script
 ## 不变量
 
 - **I1 版本单源**：任何 crate / pyproject 出现手写版本号即失败。→ H10
-- **I2 同源**：wheel 与二进制的同一命令 stdout（`doctor` 的 runtime 行除外）与退出码一致。→ H3
+- **I2 同源**：wheel 与二进制的同一命令 stdout（`doctor` 的 runtime 行与 Python 形态的解释器检查行除外）与退出码一致。→ H3
 - **I3 可复现**：同一 tag 构建出的 wheel 文件名、版本与入口一致；解释器由 uv 提供，maturin 有范围约束。
 - **I4 wheel 自包含**：`uvx --from <wheel> fcmd` 在无 Rust 工具链的机器上可用。→ H2
 - **I5 sdist 同源**：sdist 由同一份 Cargo / Python 源码构建（见 ADR 0006）。
@@ -53,7 +53,7 @@ Cargo.toml [workspace.package].version
 - `make wheel` → `scripts/ci/build-wheel.sh`；命令细节见 `docs/development.md`。
 - `make sdist` → `scripts/ci/build-sdist.sh`（ADR 0006）。
 - `make wheel-smoke` 覆盖四路安装，并构建独立二进制，对 `tools`、`hash`、`wc`、`completions` 的
-  文本与 JSON 比较 stdout 与退出码；`doctor` 排除 runtime 行。H3 由门禁而非人工比对保证。
+  文本与 JSON 比较 stdout 与退出码；`doctor` 不在对照列表内。H3 由门禁而非人工比对保证。
 
 ### 兼容与迁移
 
@@ -102,4 +102,4 @@ Cargo.toml [workspace.package].version
 - 已完成：版本单源、PyO3 薄壳、abi3-py310、uv 解释器、wheel-smoke 四路 + binary/wheel 同源对照
 - 下一步：无；新增工具时把对照命令补进 `wheel-smoke.sh` 的 `compare` 列表
 - 已知坑：`PYO3_PYTHON` 必须指向 uv 管理的解释器；Windows wheel 只能在 Windows 构建；
-  `doctor` 的 runtime 行是唯一允许不同的输出
+  `doctor` 的 runtime 行与 Python 形态的解释器检查行是唯一允许不同的输出

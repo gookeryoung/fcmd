@@ -20,7 +20,7 @@
 |---|---|---|---|
 | H1 | 只有一个 CLI 入口 `fcmd` 与一个 PyPI 发行包 `fcmd`；不得为单个工具新增发行包或第二个 console script | `人工:审查 pyproject.toml 的 [project.scripts]` | ADR 0001 D1 / D3、ADR 0008 |
 | H2 | wheel 必须自包含：`uvx --from <wheel> fcmd` 在没装 Rust 工具链的机器上可用，不依赖系统 Python 包 | `make wheel-smoke` | ADR 0001 D2 |
-| H3 | wheel 形态与独立二进制必须同源：同一命令的 stdout（除 doctor 的 runtime 行）与退出码一致 | `make wheel-smoke` | ADR 0001 D2、ADR 0013 I2 |
+| H3 | wheel 形态与独立二进制必须同源：同一命令的 stdout（除 doctor 的 runtime 行与 Python 形态的解释器检查行）与退出码一致 | `make wheel-smoke` | ADR 0001 D2、ADR 0013 I2 |
 | H4 | 工具实现只在 Rust：`python/` 与 `crates/fcmd-py` 不得出现参数解析、业务分支或输出格式 | `人工:审查 diff` | ADR 0001 D4 |
 
 ## 契约与稳定

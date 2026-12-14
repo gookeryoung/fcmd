@@ -115,8 +115,8 @@ fcmd/
 - **负向**：多一层 Python 启动开销（约几十毫秒）；wheel 构建比纯 Rust 多一套 Python 工具链。
 - **风险与缓解**：
   - PyO3 启动慢 → 预算 120 ms。2026-12-14 本机（Windows 11 / Python 3.13）实测
-    `fcmd --version`：uvx 路径 107–115 ms、独立二进制 17–25 ms（均含进程启动）。
-    超过预算就切 `bindings = "bin"`（D2 的退路已设计好）。
+    `fcmd --version`：wheel console script 25 次中位 65.8 ms（p95 72.8 ms），
+    独立二进制 18.2 ms（均含进程启动）。超过预算就切 `bindings = "bin"`（D2 的退路已设计好）。
   - `fcmd` 被抢注 → 发版前先占用（人工动作，见交接）。
 
 ## 落地状态（随实现更新）
@@ -124,13 +124,13 @@ fcmd/
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `crates/fcmd-core/src/lib.rs`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/__main__.py`、`scripts/make.sh`、`.cnb.yml` | `crates/fcmd-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | `803b781` |
-| P1 | 进行中 | `crates/fcmd-cli/src/tools/` | 各工具单测与 `cli_e2e.rs` | `83ea27a`、`f9af2fd` |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/mod.rs` | 各工具单测与 `cli_e2e.rs` | `02948fd`、`c83b8af`、`83ea27a` |
 | P2 | 未开始 | — | — | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P1（工具面扩展）
+- 当前阶段：P1 已完成；P2 未开始（暂不做）
 - 已完成：workspace / 三个 crate / 工具（doctor / hash / json / wc / config / completions / tools）/ wheel / uvx 冒烟 / 治理门禁 / 文档 / MIT 许可
-- 下一步：新增工具按 D5 注册；工具变大后再评估 P2
+- 下一步：P2（独立安装器 / feature 开关 / SDK）需单独立项，不在当前范围
 - 已知坑：maturin 构建需要 `PYO3_PYTHON`；Windows wheel 必须在 Windows 上构建；
   配置文件写坏时普通命令退出 3，`doctor` / `config` 仍可运行
