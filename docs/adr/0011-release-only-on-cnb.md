@@ -44,6 +44,10 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
 
 - Windows 机器不在线时，可以先发 Linux 组与 sdist，Windows wheel 后补——`--check-url` 会跳过已存在文件。
 - PyPI 令牌仍走密钥仓库（ADR 0009）；没有令牌时 release 流水线的发布步骤跳过，由本机补发。
+- musl 必须在 Alpine 原生构建：在 glibc 主机上用 `musl-gcc` 交叉会把 `libgcc_s` 的 glibc 依赖带进包
+  （`readelf` 可见 `libc.so.6` / `ld-linux-x86-64.so.2`），Alpine 装不上。
+- P1 的目标标签以 S0002 为准（`manylinux_2_34_aarch64`、`musllinux_1_2_x86_64`）；未在目标平台
+  实装前只写「CI 已构建」，不写「已支持」。
 
 ## 测试清单
 
