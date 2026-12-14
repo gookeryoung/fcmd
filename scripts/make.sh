@@ -78,6 +78,7 @@ crab 任务入口（make <目标>）
   make clippy             单独跑 clippy（-D warnings）
   make test               单独跑单测与 CLI E2E
   make doctor             工具链版本一览
+  make audit              依赖漏洞审计（RustSec advisory-db）
   make hooks              安装 git 钩子（core.hooksPath=scripts/hooks）
   make gate-report        快速门禁耗时趋势（p50 / p90，最近 5 次）
 
@@ -229,6 +230,18 @@ cmd_constraint_check() { run_py scripts/check_constraints.py; }
 
 cmd_adr_check() { run_py scripts/check_adr.py; }
 
+cmd_audit() {
+  require cargo
+  have cargo-audit || die "缺少 cargo-audit：cargo install cargo-audit --locked"
+  # 国内网络直连 GitHub 常被重置；允许用 CRAB_AUDIT_DB_URL 指向镜像。
+  if [ -n "${CRAB_AUDIT_DB_URL:-}" ]; then
+    info "advisory-db：$CRAB_AUDIT_DB_URL"
+    cargo audit --url "$CRAB_AUDIT_DB_URL"
+  else
+    cargo audit
+  fi
+}
+
 cmd_hooks() {
   [ -d scripts/hooks ] || die "找不到 scripts/hooks"
   chmod +x scripts/hooks/* 2>/dev/null || true
@@ -346,6 +359,7 @@ case "$CMD" in
   version) cmd_version ;;
   bump) cmd_bump ;;
   doctor) cmd_doctor ;;
+  audit) cmd_audit ;;
   preflight) cmd_preflight ;;
   check) cmd_check ;;
   check-fast) cmd_check_fast ;;

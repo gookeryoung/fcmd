@@ -23,6 +23,13 @@ make preflight      # 工具链 + 脏工作区 + 快速门禁，一条命令回�
 make check-fast     # 内环：台账 + 文档 + ADR + fmt + clippy（秒级）
 make check          # 提交前：check-fast + cargo test
 make wheel-smoke    # 改了 pyproject / crab-py / python 时必跑
+make audit          # 依赖漏洞审计（需要 cargo-audit）
+```
+
+国内直连 GitHub 拉 advisory-db 不稳定时，用镜像：
+
+```bash
+CRAB_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git make audit
 ```
 
 `make doctor` 只列工具链版本；`make gate-report` 看最近几次快速门禁的耗时趋势。

@@ -1,6 +1,10 @@
 name: release-wheels
 
-# Windows / Linux wheel 的产线（macOS 不在支持范围内，见 S0002）。
+# Windows / Linux wheel 的产线：Windows x64、Linux glibc 的 x86_64 / aarch64、
+# Linux musl 的 x86_64（macOS 不在支持范围内，见 S0002）。
+#
+# aarch64 与 musllinux 由 x86_64 runner 交叉构建：CI 只校验 wheel 标签，
+# 不在本机执行；首次发版需要在对应平台手工装一次（见 docs/releasing.md）。
 #
 # 为什么不在 CNB 做：PyO3 产物是平台原生的，Windows wheel 需要 MSVC 链接，
 # 无法在 Linux runner 上产出。这里只负责「构建」；CNB 仍负责门禁与 CNB Release。
@@ -29,9 +33,19 @@ jobs:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             manylinux: "2_17"
+            smoke: true
+          - os: ubuntu-22.04
+            target: aarch64-unknown-linux-gnu
+            manylinux: "2_17"
+            smoke: false
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-musl
+            manylinux: "musllinux_1_2"
+            smoke: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             manylinux: auto
+            smoke: true
 
     runs-on: ${{ matrix.os }}
 
@@ -58,8 +72,27 @@ jobs:
           args: --release --out dist
           sccache: "true"
 
-      # 同一条冒烟脚本，避免「wheel 能打出来但装不上」。
+      # 交叉出来的 wheel 不能在本 runner 上跑，只校验文件名里的平台标签。
+      - name: Check wheel tag
+        shell: bash
+        run: |
+          WHL=$(ls dist/*.whl | head -n 1)
+          case "${{ matrix.target }}" in
+            aarch64-unknown-linux-gnu) EXPECT="manylinux_2_17_aarch64" ;;
+            x86_64-unknown-linux-musl) EXPECT="musllinux_1_2_x86_64" ;;
+            *) EXPECT="" ;;
+          esac
+          if [ -n "$EXPECT" ]; then
+            case "$WHL" in
+              *"$EXPECT"*) ;;
+              *) echo "wheel 标签不符：$WHL 期望 $EXPECT" >&2; exit 1 ;;
+            esac
+          fi
+          ls -lh "$WHL"
+
+      # 同一条冒烟脚本，避免「wheel 能打出来但装不上」。只在本架构 runner 上跑。
       - name: Smoke test wheel
+        if: matrix.smoke
         shell: bash
         run: |
           WHL=$(ls dist/*.whl | head -n 1)

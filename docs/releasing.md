@@ -52,9 +52,9 @@ git push origin main --tags
 
 | 流水线 | 触发 | 产物 |
 | --- | --- | --- |
-| `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux wheel → `SHA256SUMS.txt` → CNB Release |
-| `release-wheels`（GitHub） | `v*` tag / 手动 | Windows wheel → GitHub Release；PyPI 发布由 `PUBLISH_PYPI=true` 控制，默认关闭 |
-| `ci-audit` | 每周一 | 依赖漏洞报告（P1） |
+| `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 glibc wheel → `SHA256SUMS.txt` → CNB Release |
+| `release-wheels`（GitHub） | `v*` tag / 手动 | Windows wheel + Linux aarch64 glibc / x86_64 musl wheel → GitHub Release；PyPI 发布由 `PUBLISH_PYPI=true` 控制，默认关闭 |
+| `audit`（GitHub） | 每周一 / 依赖变更 / 手动 | `cargo audit` 结果；失败会阻断对应检查 |
 
 两个平台消费同一个 tag，版本号来自同一个源，所以不会出现「PyPI 是 0.2.0、Release 是 0.1.9」。
 
@@ -62,7 +62,9 @@ git push origin main --tags
 
 - [ ] `uvx --from crab-cli crab --version` 输出新版本（换一台没装过 crab 的机器）；
 - [ ] `uvx --from crab-cli crab doctor` 在 Windows 与 Linux 各跑一次；
-- [ ] 发布到 PyPI 后：页面上的 wheel 只含 `win_amd64` / `manylinux_2_17_x86_64`，且同时有 `.tar.gz` 源码包；
+- [ ] 发布到 PyPI 后：页面上的 wheel 覆盖 `win_amd64` / `manylinux_2_17_x86_64` / `manylinux_2_17_aarch64` / `musllinux_1_2_x86_64`，且同时有 `.tar.gz` 源码包；
+- [ ] 交叉构建的 aarch64 / musllinux wheel 在对应平台各装一次（CI 只校验标签，不执行）；
+- [ ] `cargo audit` 无未处理告警（本地 `make audit` 或 GitHub `audit` 工作流）；
 - [ ] 从 sdist 能装起来：`uvx --from ./dist/crab_cli-<ver>.tar.gz crab --version`（需要 Rust 工具链）；
 - [ ] CNB Release 附件含 `SHA256SUMS.txt`、`RELEASE_NOTES.md`、至少一个 `.whl`；
 - [ ] `docs/releases/vX.Y.Z.md` 与 tag 一致。
@@ -78,5 +80,6 @@ git push origin main --tags
 ## 7. 已知缺口（P1）
 
 - Windows wheel 依赖 GitHub Actions（或本机 Windows）产出，CNB 只有 Linux runner；
-- musllinux（Alpine）与 aarch64 暂无 wheel，只能源码构建；
-- 独立二进制的签名与安装器尚未做。
+- aarch64 / musllinux wheel 由 x86_64 runner 交叉构建，CI 不执行安装冒烟，首次发版需人工验证；
+- 独立二进制的签名与安装器尚未做；
+- PyPI 发布仍默认关闭，等开发完成后再打开 `PUBLISH_PYPI`。

@@ -170,13 +170,13 @@ uvx --from ./dist/crab_cli-0.1.0-...whl crab doctor   # 本地验证
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `crates/crab-core/src/lib.rs`、`crates/crab-cli/src/lib.rs`、`crates/crab-py/src/lib.rs`、`python/crab/__main__.py`、`scripts/make.sh`、`.cnb.yml` | `crates/crab-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | `803b781` |
-| P1 | 进行中 | `crates/crab-core/src/config.rs`、`crates/crab-cli/src/tools/{config,completions}.rs`、`scripts/ci/build-sdist.sh`（已落地：config / completions / sdist） | `crates/crab-core/src/config.rs` 单测、`cli_e2e.rs` | `83ea27a` |
+| P1 | 进行中 | `crates/crab-core/src/config.rs`、`crates/crab-cli/src/tools/{config,completions}.rs`、`scripts/ci/build-sdist.sh`、`.github/workflows/{release-wheels,audit}.yml`（已落地：config / completions / sdist / audit / aarch64+musllinux wheel） | `crates/crab-core/src/config.rs` 单测、`cli_e2e.rs`、`cargo audit` | `83ea27a` |
 | P2 | 未开始 | — | — | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P1（配置、补全、sdist 已落地；其余分发项未开始）
-- 已完成：workspace / 三个 crate / 工具（doctor / hash / json / wc / config / completions / tools）/ wheel + sdist / uvx 冒烟 / 治理门禁 / 两套 CI 骨架 / 文档 / MIT 许可
-- 下一步：继续补工具；aarch64 / musllinux wheel；开 PyPI 发布（仓库变量 `PUBLISH_PYPI=true`）；依赖漏洞审计
+- 当前阶段：P1（配置、补全、sdist、依赖审计、aarch64/musllinux wheel 已接入）
+- 已完成：workspace / 三个 crate / 工具（doctor / hash / json / wc / config / completions / tools）/ wheel + sdist / uvx 冒烟 / 治理门禁 / 两套 CI 骨架 / 依赖审计 / 文档 / MIT 许可
+- 下一步：交叉 wheel 在对应平台首次实机验证；开 PyPI 发布（仓库变量 `PUBLISH_PYPI=true`，等开发完成）；继续补工具
 - 已知坑：`uvx` 必须带 `--from`（发行名 ≠ 命令名）；maturin 构建需要 `PYO3_PYTHON`；Windows wheel 必须在 Windows 上构建；
-  配置文件写坏时普通命令退出 3，`doctor` / `config` 仍可运行
+  配置文件写坏时普通命令退出 3，`doctor` / `config` 仍可运行；aarch64 / musllinux 交叉 wheel 只校验标签，不在 CI 执行

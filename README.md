@@ -38,6 +38,7 @@ make check         # 完整门禁：加 cargo test
 make wheel         # 构建 wheel（PyO3）
 make sdist         # 构建 sdist（源码包，校验文件齐全）
 make wheel-smoke   # 构建 + uvx 安装 + 冒烟
+make audit         # 依赖漏洞审计（RustSec）
 ```
 
 架构与决策见 `docs/adr/0001-toolkit-architecture-and-distribution.md`，

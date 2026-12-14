@@ -37,8 +37,11 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 | --- | --- | --- |
 | `win_amd64` | GitHub Actions `windows-latest` 或本机 Windows | P0 |
 | `manylinux_2_17_x86_64` | CNB / GitHub `ubuntu-22.04` | P0 |
-| `manylinux_2_17_aarch64` | 交叉构建或 arm runner | P1 |
-| `musllinux_1_2_x86_64` | Alpine 容器 | P1（Alpine 用户当前只能从源码构建） |
+| `manylinux_2_17_aarch64` | GitHub Actions `ubuntu-22.04` 交叉构建 | P1（CI 已接入，待首次发版验证） |
+| `musllinux_1_2_x86_64` | GitHub Actions `ubuntu-22.04` 交叉构建 | P1（CI 已接入，待首次发版验证） |
+
+aarch64 与 musllinux 的 wheel 由 x86_64 runner 交叉构建，CI 只校验文件名里的平台标签，
+**不在 runner 上执行**；首次发版必须按 `docs/releasing.md` 在对应平台手工装一次。
 
 **macOS 不在支持范围内**：不产 `macosx_*` wheel，也不为它维护 runner。用户说明里写清这一点。
 
@@ -94,7 +97,7 @@ code = main(["doctor", "--json"])   # 返回退出码，不调用 sys.exit
 
 | 平台 | 负责 | 产物 |
 | --- | --- | --- |
-| CNB | 门禁（fmt / clippy / test / 治理）+ Linux wheel | CNB Release 附件 |
-| GitHub Actions | Windows wheel；PyPI 发布（默认关闭，开发完成后开） | GitHub Release / PyPI |
+| CNB | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel | CNB Release 附件 |
+| GitHub Actions | Windows wheel；Linux aarch64 glibc 与 x86_64 musl wheel；依赖审计；PyPI 发布（默认关闭，开发完成后开） | GitHub Release / PyPI / 审计结果 |
 
 两边由同一个 tag 触发，产物用同一份 `SHA256SUMS.txt` 校验。

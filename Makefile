@@ -26,7 +26,7 @@ ARGS = $(if $(V),--version "$(V)") $(if $(DRY),--dry-run) $(if $(FORCE),--force)
 MKTASK = "$(BASH_BIN)" "scripts/make.sh"
 
 .DEFAULT_GOAL := help
-.PHONY: help version bump doctor preflight check check-fast fmt clippy test doc-lint constraint-check adr-check hooks gate-report wheel sdist wheel-smoke build clean
+.PHONY: help version bump doctor audit preflight check check-fast fmt clippy test doc-lint constraint-check adr-check hooks gate-report wheel sdist wheel-smoke build clean
 
 help:
 	@$(MKTASK) help
@@ -39,6 +39,9 @@ bump:
 
 doctor:
 	@$(MKTASK) doctor
+
+audit:
+	@$(MKTASK) audit
 
 preflight:
 	@$(MKTASK) preflight
