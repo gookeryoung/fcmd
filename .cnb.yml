@@ -115,6 +115,14 @@ x-py_paths: &py_paths
         start=$(date +%s)
         cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings
         echo "clippy 耗时 $(( $(date +%s) - start ))s"
+    # 工具级 feature（ADR 0014 P1）：full / 最小 / 单工具三种构建，确认 cfg 三处对齐。
+    - name: features
+      timeout: 25m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/check-features.sh
+        echo "features 耗时 $(( $(date +%s) - start ))s"
 
 .pipeline_test: &pipeline_test
   name: ci-test

@@ -85,6 +85,7 @@ fcmd 任务入口（make <目标>）
   make audit              依赖漏洞审计（RustSec advisory-db）
   make hooks              安装 git 钩子（core.hooksPath=scripts/hooks）
   make gate-report        快速门禁耗时趋势（p50 / p90，最近 5 次）
+  make feature-matrix     工具级 feature 矩阵（full / 最小 / 零工具 / 单工具）
 
 分发（本项目特有的 L3 门禁）
   make wheel              构建 abi3 wheel 到 dist/
@@ -238,6 +239,8 @@ cmd_adr() { require cargo; cargo run --quiet -p fcmd-cli -- adr; }
 
 cmd_adr_check() { require cargo; cargo run --quiet -p fcmd-cli -- adr check; }
 
+cmd_feature_matrix() { sh scripts/ci/check-features.sh; }
+
 cmd_audit() {
   require cargo
   have cargo-audit || die "缺少 cargo-audit：cargo install cargo-audit --locked"
@@ -380,6 +383,7 @@ case "$CMD" in
   adr-check) cmd_adr_check ;;
   hooks) cmd_hooks ;;
   gate-report) cmd_gate_report ;;
+  feature-matrix) cmd_feature_matrix ;;
   wheel) cmd_wheel ;;
   sdist) cmd_sdist ;;
   wheel-smoke) cmd_wheel_smoke ;;

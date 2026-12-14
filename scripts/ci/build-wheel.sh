@@ -19,9 +19,9 @@ if command -v uv >/dev/null 2>&1; then
     PY=$(uv python find 3.13)
   fi
   echo "解释器：$PY"
-  PYO3_PYTHON="$PY" uvx --from 'maturin>=1.9,<2.0' maturin build --release --out dist
+  PYO3_PYTHON="$PY" uvx --from 'maturin>=1.9,<2.0' maturin build --release --features full --out dist
 else
-  maturin build --release --out dist
+  maturin build --release --features full --out dist
 fi
 
 ls -lh dist/*.whl

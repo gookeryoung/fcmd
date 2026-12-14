@@ -8,11 +8,20 @@
 //!
 //! 不要在这里做动态加载：工具是编译期固定的，帮助、版本、`--json` 才能保持一致。
 
+// 工具级 feature（ADR 0014 P1）：模块、`Commands` 变体、registry 分类三处用同一组
+// `#[cfg(feature = "tool-<name>")]`；漏一处会被 full 与最小两种构建挡下来。
 pub mod adr;
+#[cfg(feature = "tool-completions")]
 pub mod completions;
+#[cfg(feature = "tool-config")]
 pub mod config;
+#[cfg(feature = "tool-doctor")]
 pub mod doctor;
+#[cfg(feature = "tool-hash")]
 pub mod hash;
+#[cfg(feature = "tool-json")]
 pub mod json;
-pub mod list;
+#[cfg(feature = "tool-wc")]
 pub mod wc;
+// `fcmd tools` 是索引入口，始终编译（I4）。
+pub mod list;

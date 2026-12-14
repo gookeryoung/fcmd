@@ -10,3 +10,4 @@ cd "$(dirname "$0")/../.."
 cargo fmt --all -- --check
 cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings
 cargo test -p fcmd-core -p fcmd-cli
+sh scripts/ci/check-features.sh

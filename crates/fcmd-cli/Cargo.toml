@@ -14,10 +14,33 @@ path = "src/lib.rs"
 name = "fcmd"
 path = "src/main.rs"
 
+[features]
+# 默认全量：`cargo build` / `cargo test` / 本地二进制行为与裁剪前一致（ADR 0014 D4）。
+default = ["full"]
+# wheel 与默认二进制都走 full；只有独立二进制可以 `--no-default-features` 裁剪。
+full = [
+  "tool-completions",
+  "tool-config",
+  "tool-doctor",
+  "tool-hash",
+  "tool-json",
+  "tool-wc",
+  "tool-tools",
+]
+# 一个工具一个开关，名称与 clap 子命令一致。
+# `tool-tools` 只是对称写法：`tools` 命令始终编译，索引不能为空（ADR 0014 I4）。
+tool-completions = ["dep:clap_complete"]
+tool-config = []
+tool-doctor = []
+tool-hash = ["dep:sha2"]
+tool-json = ["dep:serde_json"]
+tool-tools = []
+tool-wc = []
+
 [dependencies]
 clap.workspace = true
-clap_complete.workspace = true
+clap_complete = { workspace = true, optional = true }
 fcmd-core = { path = "../fcmd-core" }
 serde.workspace = true
-serde_json.workspace = true
-sha2.workspace = true
+serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }

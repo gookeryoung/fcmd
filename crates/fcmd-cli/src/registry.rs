@@ -19,14 +19,21 @@ pub enum Category {
 }
 
 /// 新增工具时在这里选分类；名称与 clap 子命令一致。
+/// 工具级 feature 与 `Commands` / `tools/mod.rs` 用同一组 cfg（ADR 0014 P1）。
 const CATEGORIES: &[(&str, Category)] = &[
+    #[cfg(feature = "tool-doctor")]
     ("doctor", Category::Builtin),
+    #[cfg(feature = "tool-config")]
     ("config", Category::Builtin),
+    #[cfg(feature = "tool-completions")]
     ("completions", Category::Builtin),
     ("tools", Category::Builtin),
     ("adr", Category::Dev),
+    #[cfg(feature = "tool-hash")]
     ("hash", Category::Dev),
+    #[cfg(feature = "tool-json")]
     ("json", Category::Dev),
+    #[cfg(feature = "tool-wc")]
     ("wc", Category::Text),
 ];
 

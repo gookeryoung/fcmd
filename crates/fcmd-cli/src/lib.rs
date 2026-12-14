@@ -57,18 +57,24 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Commands {
     /// 环境自检：运行形态、数据目录、解释器
+    #[cfg(feature = "tool-doctor")]
     Doctor(tools::doctor::DoctorArgs),
     /// 计算摘要：文件、目录批量或标准输入
+    #[cfg(feature = "tool-hash")]
     Hash(tools::hash::HashArgs),
     /// 校验、格式化或压缩 JSON
+    #[cfg(feature = "tool-json")]
     Json(tools::json::JsonArgs),
     /// ADR 一览与落地校验（docs/adr）
     Adr(tools::adr::AdrArgs),
     /// 统计行数、词数、字节数
+    #[cfg(feature = "tool-wc")]
     Wc(tools::wc::WcArgs),
     /// 读写 $FCMD_HOME/config.toml
+    #[cfg(feature = "tool-config")]
     Config(tools::config::ConfigArgs),
     /// 生成 bash / zsh / fish / PowerShell 补全脚本
+    #[cfg(feature = "tool-completions")]
     Completions(tools::completions::CompletionsArgs),
     /// 列出全部工具及其一句话说明
     Tools,
@@ -87,15 +93,33 @@ impl From<ColorWhen> for ColorMode {
 impl Commands {
     pub fn name(&self) -> &'static str {
         match self {
+            #[cfg(feature = "tool-doctor")]
             Self::Doctor(_) => tools::doctor::NAME,
+            #[cfg(feature = "tool-hash")]
             Self::Hash(_) => tools::hash::NAME,
+            #[cfg(feature = "tool-json")]
             Self::Json(_) => tools::json::NAME,
             Self::Adr(_) => tools::adr::NAME,
+            #[cfg(feature = "tool-wc")]
             Self::Wc(_) => tools::wc::NAME,
+            #[cfg(feature = "tool-config")]
             Self::Config(_) => tools::config::NAME,
+            #[cfg(feature = "tool-completions")]
             Self::Completions(_) => tools::completions::NAME,
             Self::Tools => tools::list::NAME,
         }
+    }
+}
+
+/// 这些命令必须在「配置是坏的」前提下也能运行：doctor 用于诊断，config 用于修。
+/// 两者都可能被 feature 裁掉，所以用 cfg 分支而不是 `matches!`。
+fn needs_raw_config(command: &Commands) -> bool {
+    match command {
+        #[cfg(feature = "tool-doctor")]
+        Commands::Doctor(_) => true,
+        #[cfg(feature = "tool-config")]
+        Commands::Config(_) => true,
+        _ => false,
     }
 }
 
@@ -200,7 +224,7 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
 
     // doctor 与 config 必须能在「配置是坏的」前提下运行：
     // 前者用来诊断，后者用来修。其余命令遇到坏配置直接退出 3，不静默忽略。
-    let diagnostics = matches!(subcommand, Commands::Doctor(_) | Commands::Config(_));
+    let diagnostics = needs_raw_config(subcommand);
     let tool = subcommand.name();
     let ctx = if diagnostics {
         Ctx::without_config(cli.json, cli.quiet, cli.verbose, mode)
@@ -216,12 +240,18 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
     };
 
     let result = match subcommand {
+        #[cfg(feature = "tool-doctor")]
         Commands::Doctor(args) => tools::doctor::run(&ctx, args, cli.verbose),
+        #[cfg(feature = "tool-hash")]
         Commands::Hash(args) => tools::hash::run(&ctx, args, cli.verbose),
+        #[cfg(feature = "tool-json")]
         Commands::Json(args) => tools::json::run(&ctx, args),
         Commands::Adr(args) => tools::adr::run(&ctx, args),
+        #[cfg(feature = "tool-wc")]
         Commands::Wc(args) => tools::wc::run(&ctx, args),
+        #[cfg(feature = "tool-config")]
         Commands::Config(args) => tools::config::run(&ctx, args),
+        #[cfg(feature = "tool-completions")]
         Commands::Completions(args) => tools::completions::run(&ctx, args),
         Commands::Tools => tools::list::run(&ctx),
     };

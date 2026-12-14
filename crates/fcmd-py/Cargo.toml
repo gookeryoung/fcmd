@@ -10,7 +10,14 @@ license.workspace = true
 name = "_fcmd"
 crate-type = ["cdylib"]
 
+[features]
+# wheel 必须始终全量（ADR 0014 I3）：默认与显式 `--features full` 都指向 fcmd-cli/full。
+default = ["full"]
+full = ["fcmd-cli/full"]
+
 [dependencies]
-fcmd-cli = { path = "../fcmd-cli" }
+# 固定 features = ["full"]：即使有人对 fcmd-py 用 --no-default-features，
+# wheel 也不会意外变窄。maturin 构建脚本另传 --features full，双保险。
+fcmd-cli = { path = "../fcmd-cli", default-features = false, features = ["full"] }
 fcmd-core = { path = "../fcmd-core" }
 pyo3 = { workspace = true, features = ["extension-module"] }
