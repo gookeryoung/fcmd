@@ -17,8 +17,8 @@ Related: `Cargo.toml`、`pyproject.toml`、`crates/*`、`.cnb.yml`、`.github/wo
    PyO3 扩展或「把二进制塞进包」二选一。
 2. **PyPI 名字已被占用**：2026-12-14 实际查询，`crab` 与 `crabtools` 均返回 200，
    `crab-cli` 返回 404。发行名与命令名因此不可能相同。
-3. **平台原生**：PyO3 产物是平台相关的（Windows / Linux / macOS 各一份），
-   而 CNB 的执行环境只有 Linux；macOS wheel 无法在 Linux 上交叉构建。
+3. **平台原生**：PyO3 产物是平台相关的，Windows 用 MSVC 链接、Linux 用 glibc；
+   CNB 的执行环境只有 Linux，产不出 Windows wheel。
 
 ## 决策记录
 
@@ -31,7 +31,7 @@ Related: `Cargo.toml`、`pyproject.toml`、`crates/*`、`.cnb.yml`、`.github/wo
 | D5 | 工具注册 | 编译期枚举 + 从 clap 命令树生成索引（`crab tools`） | 帮助、索引、E2E 三处不可能漂 | 动态插件加载：ABI 不稳、安全面变大；手工维护索引表：一定会漏 | `crates/crab-cli/src/tools/mod.rs`、`crates/crab-cli/src/tools/list.rs` |
 | D6 | 输出与退出码 | 每个工具支持 `--json`；信封固定 `ok`、`tool`、`version`、`data`（或 `error`）；退出码 0/1/2/3/4/70 | 脚本与 agent 只依赖稳定字段，不解析文案 | 各工具自定义 JSON：消费方要写 N 套解析；只输出文本：无法自动化 | `crates/crab-core/src/output.rs`、`crates/crab-core/src/error.rs` |
 | D7 | 版本源 | `Cargo.toml` 的 `[workspace.package].version` 是唯一源；maturin 读 Cargo 版本 | 二进制与 wheel 不可能不同版本 | 两处版本 + 同步脚本：同步脚本本身就是漂移源 | `Cargo.toml`、`pyproject.toml` |
-| D8 | CI 分工 | CNB 跑门禁与 Linux wheel；GitHub Actions 产 Windows / macOS wheel 并发布 PyPI；两者同一个 tag | macOS wheel 无法在 Linux 交叉构建；PyPI 用 GitHub OIDC 免令牌 | CNB 单点产全平台：没有 macOS runner，做不到；只发 GitHub：CNB 用户拿不到制品 | `.cnb.yml`、`.github/workflows/release-wheels.yml` |
+| D8 | CI 分工 | CNB 跑门禁与 Linux wheel；GitHub Actions 产 Windows wheel；PyPI 发布等开发完成后再开；两者同一个 tag | PyO3 需要平台原生链接；PyPI 用 GitHub OIDC 免令牌 | CNB 单点产全平台：只有 Linux runner，产不出 Windows wheel；只发 GitHub：CNB 用户拿不到制品 | `.cnb.yml`、`.github/workflows/release-wheels.yml` |
 | D9 | 治理文档 | 沿用 speeda 的三层结构（ADR 记决策 / 规格书记现状 / 指南记用法）+ `H#` 台账 | 已在其仓库验证过：文档漂移能被门禁抓住 | 单一长文档：读者无法判断哪段可信 | `docs/`、`scripts/check_*.py` |
 | D10 | 门禁分级 | L0 文档 / L1 配置 / L2 代码 / **L3 分发**（wheel 相关改动） | 分发是本项目最容易「本地绿、用户装不上」的环节 | 只有 L0–L2：wheel 打不出来时 CI 才发现 | `AGENTS.md` §3.2、`Makefile` |
 
@@ -117,7 +117,8 @@ uvx --from ./dist/crab_cli-0.1.0-...whl crab doctor   # 本地验证
 - **不引入异步运行时**：P0 工具都是本地同步操作（读写文件、算哈希），tokio 只会增加体积与启动开销。
   需要并发的工具在引入前先测启动预算。
 - **不做动态插件**：工具是编译期固定的；「扩展」通过新增 crate 与枚举项完成。
-- **不承诺 Windows 7 / 32 位**：目标平台是 Windows 10+ x64/arm64、Linux x64/aarch64、macOS 11+。
+- **不承诺 Windows 7 / 32 位 / macOS**：目标平台是 Windows 10+ x64 与 Linux x64；
+  arm64、musllinux 见 P1。
 
 ## 测试清单
 
@@ -160,7 +161,7 @@ uvx --from ./dist/crab_cli-0.1.0-...whl crab doctor   # 本地验证
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0（骨架与分发链路已跑通，待首次提交）
-- 已完成：workspace / 三个 crate / 三个工具 / wheel 构建与 uvx 冒烟 / 治理门禁 / 两套 CI 骨架 / 文档
-- 下一步：首次提交；在 PyPI 占用 `crab-cli`；补 Windows / macOS wheel 的 GitHub 发布；实测启动开销
-- 已知坑：`uvx` 必须带 `--from`（发行名 ≠ 命令名）；maturin 构建需要 `PYO3_PYTHON`；CNB 无 macOS runner
+- 当前阶段：P0（骨架与分发链路已跑通，首次提交已完成）
+- 已完成：workspace / 三个 crate / 三个工具 / wheel 构建与 uvx 冒烟 / 治理门禁 / 两套 CI 骨架 / 文档 / MIT 许可
+- 下一步：写 P1 工具；开 PyPI 发布（仓库变量 PUBLISH_PYPI=true）；补 Linux aarch64 / musllinux wheel
+- 已知坑：`uvx` 必须带 `--from`（发行名 ≠ 命令名）；maturin 构建需要 `PYO3_PYTHON`；Windows wheel 必须在 Windows 上构建

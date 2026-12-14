@@ -1,13 +1,14 @@
 name: release-wheels
 
-# Windows / macOS / Linux wheel 的产线。
+# Windows / Linux wheel 的产线（macOS 不在支持范围内，见 S0002）。
 #
-# 为什么不在 CNB 做：PyO3 产物是平台原生的，macOS wheel 无法在 Linux 上交叉构建。
-# 这里只负责「构建 + 发布 PyPI」；CNB 仍负责门禁与 CNB Release（见 .cnb.yml）。
+# 为什么不在 CNB 做：PyO3 产物是平台原生的，Windows wheel 需要 MSVC 链接，
+# 无法在 Linux runner 上产出。这里只负责「构建」；CNB 仍负责门禁与 CNB Release。
 #
-# 首次使用前需要人工配置：
+# PyPI 发布默认关闭（开发期不发布）。准备好的那天：
 #   1. PyPI 上为 crab-cli 配置 Trusted Publishing（绑定本仓库与本工作流）；
-#   2. 仓库 Settings → Actions 允许 GitHub OIDC（pypi-publish 需要 id-token: write）。
+#   2. 仓库 Settings → Variables 增加 PUBLISH_PYPI=true；
+#   3. 推一个 v* tag。
 
 on:
   push:
@@ -30,9 +31,6 @@ jobs:
             manylinux: "2_17"
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            manylinux: auto
-          - os: macos-14
-            target: aarch64-apple-darwin
             manylinux: auto
 
     runs-on: ${{ matrix.os }}
@@ -77,7 +75,8 @@ jobs:
   publish:
     name: publish
     needs: wheels
-    if: startsWith(github.ref, 'refs/tags/')
+    # 开发期不发布 PyPI：仓库变量 PUBLISH_PYPI=true 才启用（见文件头说明）。
+    if: startsWith(github.ref, 'refs/tags/') && vars.PUBLISH_PYPI == 'true'
     runs-on: ubuntu-latest
     permissions:
       id-token: write # PyPI Trusted Publishing 需要

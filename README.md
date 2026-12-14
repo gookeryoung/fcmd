@@ -11,6 +11,7 @@ uvx --from crab-cli crab doctor --json
 
 > PyPI 上的发行名是 `crab-cli`，命令行名是 `crab`（两者不同名，uvx 需要 `--from`）。
 > P0 尚未发布到 PyPI；本地验证用 `uvx --from ./dist/<wheel 文件> crab ...`。
+> 支持 Windows 10+ x64 与 Linux x64（glibc 2.17+），不提供 macOS wheel。
 
 ## 现在有什么
 
@@ -48,4 +49,4 @@ docs/               ADR / 规格书 / 开发与发布指南
 
 ## 许可
 
-待定（发版前必须确认，见 ADR 0001「未决」）。
+MIT，见 [LICENSE](LICENSE)。

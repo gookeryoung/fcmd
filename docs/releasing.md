@@ -7,10 +7,11 @@
 
 | 事项 | 位置 | 说明 |
 | --- | --- | --- |
-| 占用 PyPI 名 `crab-cli` | pypi.org | 名字被别人抢注后只能改名 |
+| 占用 PyPI 名 `crab-cli` | pypi.org | 开发完成、准备首发时再做 |
 | 配置 PyPI Trusted Publishing | PyPI → Publishing | 绑定 GitHub 仓库与 `release-wheels.yml`，不存 token |
+| 打开 PyPI 发布开关 | 仓库 Settings → Variables | `PUBLISH_PYPI=true`；默认不设，发布 job 直接跳过 |
 | 确认 CNB 仓库 slug | `.cnb.yml` | 发布流水线用 `CNB_REPO_SLUG` |
-| 许可证 | `Cargo.toml` / `pyproject.toml` | 当前未定，发版前必须补 |
+| 许可证 | `Cargo.toml` / `pyproject.toml` | MIT，已就位 |
 
 ## 1. 版本与说明
 
@@ -51,7 +52,7 @@ git push origin main --tags
 | 流水线 | 触发 | 产物 |
 | --- | --- | --- |
 | `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux wheel → `SHA256SUMS.txt` → CNB Release |
-| `release-wheels`（GitHub） | `v*` tag / 手动 | Windows、macOS、Linux wheel → PyPI → GitHub Release |
+| `release-wheels`（GitHub） | `v*` tag / 手动 | Windows wheel → GitHub Release；PyPI 发布由 `PUBLISH_PYPI=true` 控制，默认关闭 |
 | `ci-audit` | 每周一 | 依赖漏洞报告（P1） |
 
 两个平台消费同一个 tag，版本号来自同一个源，所以不会出现「PyPI 是 0.2.0、Release 是 0.1.9」。
@@ -60,7 +61,7 @@ git push origin main --tags
 
 - [ ] `uvx --from crab-cli crab --version` 输出新版本（换一台没装过 crab 的机器）；
 - [ ] `uvx --from crab-cli crab doctor` 在 Windows 与 Linux 各跑一次；
-- [ ] PyPI 页面显示的 wheel 平台齐全；
+- [ ] 发布到 PyPI 后：页面上的 wheel 只含 `win_amd64` / `manylinux_2_17_x86_64`；
 - [ ] CNB Release 附件含 `SHA256SUMS.txt`、`RELEASE_NOTES.md`、至少一个 `.whl`；
 - [ ] `docs/releases/vX.Y.Z.md` 与 tag 一致。
 
@@ -74,6 +75,6 @@ git push origin main --tags
 
 ## 7. 已知缺口（P1）
 
-- Windows / macOS wheel 依赖 GitHub Actions，CNB 单点发不出全平台；
+- Windows wheel 依赖 GitHub Actions（或本机 Windows）产出，CNB 只有 Linux runner；
 - musllinux（Alpine）与 aarch64 暂无 wheel，只能源码构建；
 - 独立二进制的签名与安装器尚未做。

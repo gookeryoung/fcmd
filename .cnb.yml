@@ -217,7 +217,8 @@ x-py_paths: &py_paths
         echo "fmt 耗时 $(( $(date +%s) - start ))s"
 
 # tag 发版：重跑门禁 → 构建 Linux wheel → 校验 → CNB Release。
-# Windows / macOS wheel 由 GitHub Actions 负责（CNB 没有 macOS runner），两边同一个 tag。
+# Windows wheel 由 GitHub Actions 负责（CNB 只有 Linux runner，PyO3 没法交叉到 MSVC）；
+# PyPI 发布默认关闭，等开发完成再开。两边同一个 tag。
 .pipeline_release: &pipeline_release
   name: release-linux
   runner:

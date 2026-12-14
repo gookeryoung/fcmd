@@ -35,11 +35,12 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 
 | 平台标签 | 产出环境 | 状态 |
 | --- | --- | --- |
-| `win_amd64` | GitHub Actions `windows-latest` | P0（工作流已就位） |
+| `win_amd64` | GitHub Actions `windows-latest` 或本机 Windows | P0 |
 | `manylinux_2_17_x86_64` | CNB / GitHub `ubuntu-22.04` | P0 |
-| `macosx_11_0_arm64` | GitHub `macos-14` | P1 |
 | `manylinux_2_17_aarch64` | 交叉构建或 arm runner | P1 |
 | `musllinux_1_2_x86_64` | Alpine 容器 | P1（Alpine 用户当前只能从源码构建） |
+
+**macOS 不在支持范围内**：不产 `macosx_*` wheel，也不为它维护 runner。用户说明里写清这一点。
 
 没有匹配 wheel 时，`pip` / `uv` 会尝试从 sdist 构建，需要 Rust 工具链——这不是支持的路径，
 文档里必须明确「不要指望它」。
@@ -87,6 +88,6 @@ code = main(["doctor", "--json"])   # 返回退出码，不调用 sys.exit
 | 平台 | 负责 | 产物 |
 | --- | --- | --- |
 | CNB | 门禁（fmt / clippy / test / 治理）+ Linux wheel | CNB Release 附件 |
-| GitHub Actions | Windows / macOS wheel + PyPI 发布 | PyPI、GitHub Release |
+| GitHub Actions | Windows wheel；PyPI 发布（默认关闭，开发完成后开） | GitHub Release / PyPI |
 
 两边由同一个 tag 触发，产物用同一份 `SHA256SUMS.txt` 校验。

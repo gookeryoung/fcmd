@@ -4,6 +4,7 @@ description = "crab 的 PyO3 扩展：把同一个 CLI 装进 wheel，供 uvx / 
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [lib]
 name = "_crab"

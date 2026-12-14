@@ -9,6 +9,7 @@ default-members = ["crates/crab-core", "crates/crab-cli"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
+license = "MIT"
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive", "string"] }
