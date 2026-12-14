@@ -33,7 +33,7 @@ tool-completions = ["dep:clap_complete"]
 tool-config = []
 tool-doctor = []
 tool-hash = ["dep:sha2"]
-tool-json = ["dep:serde_json"]
+tool-json = []
 tool-tools = []
 tool-wc = []
 
@@ -42,5 +42,5 @@ clap.workspace = true
 clap_complete = { workspace = true, optional = true }
 fcmd-core = { path = "../fcmd-core" }
 serde.workspace = true
-serde_json = { workspace = true, optional = true }
+serde_json.workspace = true
 sha2 = { workspace = true, optional = true }
