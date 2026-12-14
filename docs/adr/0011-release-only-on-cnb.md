@@ -68,7 +68,8 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
   只会在用户 `pip install` 时变成「找不到匹配版本」，必须当场红。
 - 每个平台一份校验文件：同名 `SHA256SUMS.txt` 传进同一个 Release 会互相覆盖，只剩最后一组。
 - 首个实跑 `v0.4.2`（`8337bd9`，构建 `cnb-j8i-1k9qgp5h2`）：三条流水线 2m5s 全绿，Release 上传附件 9 个；
-  PyPI 五个文件齐备（三个 Linux wheel + sdist + 本机补的 `win_amd64`）。
+  PyPI 四个文件（三个 Linux wheel + sdist），`win_amd64` 由本机补发——本机补发改用
+  `uvx twine upload --skip-existing`，因为 `uv publish` 不读 `~/.pypirc`，非交互终端会卡在 token 输入。
 
 ## 测试清单
 

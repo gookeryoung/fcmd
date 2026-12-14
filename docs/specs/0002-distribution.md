@@ -105,7 +105,7 @@ code = main(["doctor", "--json"])   # 返回退出码，不调用 sys.exit
 | CNB `release-linux` | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel + sdist + Release | CNB Release 附件 / PyPI（`manylinux_2_34_x86_64` + `.tar.gz` + `SHA256SUMS.txt`） |
 | CNB `release-aarch64` | `cnb:arch:arm64:v8` 节点上的 aarch64 wheel | CNB Release 附件 / PyPI（`manylinux_2_34_aarch64` + `SHA256SUMS-aarch64.txt`） |
 | CNB `release-musllinux` | Alpine 3.20 原生构建的 musl wheel | CNB Release 附件 / PyPI（`musllinux_1_2_x86_64` + `SHA256SUMS-musllinux.txt`） |
-| 维护者的 Windows 机器 | Windows wheel（`make wheel` 后 `uv publish` 补发） | PyPI（`win_amd64`） |
+| 维护者的 Windows 机器 | Windows wheel（`make wheel` 后 `uvx twine upload --skip-existing` 补发） | PyPI（`win_amd64`） |
 
 仓库只有 CNB 一个远程，`.github/` 里只留 `audit.yml` 作参考，不参与发版。
 CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Windows 节点，
@@ -113,4 +113,5 @@ CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Wind
 三条 CNB 发版流水线并行：Release 由 `release-linux` 创建，另外两条等它就绪后再补附件；
 校验文件按平台各写一份，避免同名附件在 Release 里互相覆盖。
 
-PyPI 上文件名不重叠，由 `uv publish --check-url` 保证先后补发不冲突（ADR 0009）。
+PyPI 上文件名不重叠，两端各自幂等：CNB 侧 `uv publish --check-url`，本机侧
+`uvx twine upload --skip-existing`，先后补发不冲突（ADR 0009）。

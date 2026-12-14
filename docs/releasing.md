@@ -8,6 +8,7 @@
 | 事项 | 位置 | 说明 |
 | --- | --- | --- |
 | 占用 PyPI 名 `fcmd` | pypi.org | 首个版本上传即占名，之后不可改名 |
+| 本机 PyPI 凭据 | `~/.pypirc` | `[pypi]` 段写 `username = __token__`、`password = pypi-...`；Windows 补发走 twine，它直接读这个文件。`uv publish` **不读** `~/.pypirc`，没有 `UV_PUBLISH_TOKEN` 时会卡在交互输入 |
 | 密钥仓库 `gkzhou/secrets` | cnb.cool | Web 端建 `pypi.yml` 写 `PYPI_TOKEN: "pypi-..."`，建议加 `allow_slugs: ["gkzhou/fcmd"]`、`allow_events: ["tag_push"]`；平台禁止 clone/push |
 | 给发版流水线加 `imports` | `.cnb.yml` | 三条发版流水线（`release-linux` / `release-aarch64` / `release-musllinux`）都 imports 同一个 `pypi.yml`；文件读不到会让 tag 流水线在解析配置时变红，改动前先确认文件在 |
 | 确认 CNB 仓库 slug | `.cnb.yml` | 发布流水线用 `CNB_REPO_SLUG` |
@@ -55,13 +56,14 @@ git push origin main --tags
 | `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 `manylinux_2_34` wheel + sdist → `SHA256SUMS.txt` → CNB Release → PyPI（Linux 组 + sdist） |
 | `release-aarch64`（CNB） | `tag_push` | arm64 节点构建 `manylinux_2_34_aarch64` wheel → `SHA256SUMS-aarch64.txt` → 等 Release 就绪后补附件 → PyPI |
 | `release-musllinux`（CNB） | `tag_push` | Alpine 原生构建 `musllinux_1_2_x86_64` wheel → `SHA256SUMS-musllinux.txt` → 等 Release 就绪后补附件 → PyPI |
-| 本机 Windows | 手动 | `make wheel` → `uv publish --check-url` 补 `win_amd64` |
+| 本机 Windows | 手动 | `make wheel` → `uvx twine upload --skip-existing` 补 `win_amd64` |
 | `audit` | 本地 `make audit`（或每周手动） | `cargo audit` 结果 |
 
 仓库只有 CNB 一个远程，发版不经过 GitHub（ADR 0011）。PyPI 上的文件按平台拆分、互不重名：
 CNB 发 `manylinux_2_34_x86_64`、`manylinux_2_34_aarch64`、`musllinux_1_2_x86_64` 三个 wheel 与 `.tar.gz`，
 Windows 机器补 `win_amd64` wheel。三条 CNB 流水线读同一个 tag、同一份版本号，
-`uv publish --check-url` 会跳过已存在的文件，所以谁先谁后都行，重跑也不会报错。
+CNB 侧 `uv publish --check-url`、本机侧 `uvx twine upload --skip-existing`，两边都会跳过已存在的文件，
+所以谁先谁后都行，重跑也不会报错。
 
 三条 tag 流水线并行：Release 由 `release-linux` 创建，另外两条在上传附件前轮询等待
 （最多 30 分钟），所以某个平台先跑完不会 404。校验文件按平台各一份
@@ -70,8 +72,16 @@ Windows 机器补 `win_amd64` wheel。三条 CNB 流水线读同一个 tag、同
 > 没注入 `PYPI_TOKEN` 时，`publish-pypi` 只打印一段说明就跳过，不会让发版失败。
 > 这时 Linux wheel 与 sdist 由 CNB 出 Release，PyPI 侧用本机令牌补发。
 
-> Windows wheel 固定在本机补：
-> `uv publish --check-url https://pypi.org/simple/fcmd/ dist/*win_amd64.whl`。
+> Windows wheel 固定在本机补。先 `make wheel` 产出 `dist/fcmd-<ver>-cp310-abi3-win_amd64.whl`，再：
+>
+> ```powershell
+> uvx twine upload --skip-existing dist/fcmd-<ver>-cp310-abi3-win_amd64.whl
+> ```
+>
+> 用 twine 而不是 `uv publish`：uv 不读 `~/.pypirc`，在非交互终端会卡在 token 输入并失败；
+> twine 直接复用 `~/.pypirc`（没有时可用 `$env:TWINE_USERNAME="__token__"` +
+> `$env:TWINE_PASSWORD` 临时注入）。`--skip-existing` 对应 `uv publish --check-url` 的幂等，
+> 少了它重发同版本会被 PyPI 以 `400 File already exists` 拒绝。
 
 ## 5. 发布后核对
 
