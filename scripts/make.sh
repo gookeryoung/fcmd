@@ -92,6 +92,8 @@ fcmd 任务入口（make <目标>）
   make sdist              构建 sdist 到 dist/ 并校验必需文件齐全
   make wheel-smoke        wheel + uvx / python -m / import 四路冒烟 + 同源对照
   make build              构建独立二进制（target/release/fcmd）
+  make binary             构建独立二进制归档（zip / tar.gz，ADR 0014）
+  make installer-smoke    安装器冒烟（Linux：正常安装 + 三种拒绝路径）
 
 版本
   make version            校验版本只有一个源（Cargo.toml 的 [workspace.package]）
@@ -241,6 +243,10 @@ cmd_adr_check() { require cargo; cargo run --quiet -p fcmd-cli -- adr check; }
 
 cmd_feature_matrix() { sh scripts/ci/check-features.sh; }
 
+cmd_binary() { sh scripts/ci/build-binary-archive.sh; }
+
+cmd_installer_smoke() { sh scripts/ci/installer-smoke.sh; }
+
 cmd_audit() {
   require cargo
   have cargo-audit || die "缺少 cargo-audit：cargo install cargo-audit --locked"
@@ -384,6 +390,8 @@ case "$CMD" in
   hooks) cmd_hooks ;;
   gate-report) cmd_gate_report ;;
   feature-matrix) cmd_feature_matrix ;;
+  binary) cmd_binary ;;
+  installer-smoke) cmd_installer_smoke ;;
   wheel) cmd_wheel ;;
   sdist) cmd_sdist ;;
   wheel-smoke) cmd_wheel_smoke ;;

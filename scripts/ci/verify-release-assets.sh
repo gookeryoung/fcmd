@@ -55,6 +55,17 @@ else
     echo "missing release asset: RELEASE_NOTES.md" >&2
     missing=1
   fi
+  # ADR 0014 P0：Linux 独立二进制 + 校验文件的签名必须一起在 Release 里。
+  if ! printf '%s' "$json" |
+    grep -Eq '"name"[[:space:]]*:[[:space:]]*"[^"]*x86_64-unknown-linux-gnu\.tar\.gz"'; then
+    echo "missing release asset: *x86_64-unknown-linux-gnu.tar.gz" >&2
+    missing=1
+  fi
+  if ! printf '%s' "$json" |
+    grep -Eq '"name"[[:space:]]*:[[:space:]]*"SHA256SUMS\.txt\.minisig"'; then
+    echo "missing release asset: SHA256SUMS.txt.minisig" >&2
+    missing=1
+  fi
 fi
 
 if [ "$missing" -ne 0 ]; then
@@ -65,5 +76,5 @@ fi
 if [ -n "$expected" ]; then
   echo "release $TAG assets OK（$sums + *$expected*.whl）"
 else
-  echo "release $TAG assets OK（校验文件 + 说明 + 至少一个 wheel）"
+  echo "release $TAG assets OK（wheel + Linux 二进制 + 校验文件/签名 + 说明）"
 fi

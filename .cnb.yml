@@ -290,6 +290,14 @@ x-py_paths: &py_paths
         sh scripts/ci/ci-python.sh manylinux_2_34_x86_64
         PATH="$HOME/.local/bin:$PATH" sh scripts/ci/build-sdist.sh
         echo "wheel+sdist 耗时 $(( $(date +%s) - start ))s"
+    # 独立二进制归档（ADR 0014 P0）：Linux x86_64，供 install.sh 使用。
+    - name: binary
+      timeout: 20m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/build-binary-archive.sh
+        echo "binary 耗时 $(( $(date +%s) - start ))s"
     - name: checksum
       <<: *alpine
       timeout: 10m
@@ -298,6 +306,26 @@ x-py_paths: &py_paths
         start=$(date +%s)
         sh scripts/ci/checksum.sh
         echo "checksum 耗时 $(( $(date +%s) - start ))s"
+    # 用临时密钥跑真实安装/卸载与三种拒绝路径；不需要生产私钥。
+    - name: installer-smoke
+      <<: *alpine
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        apk add --no-cache minisign curl
+        sh scripts/ci/installer-smoke.sh
+        echo "installer-smoke 耗时 $(( $(date +%s) - start ))s"
+    # 私钥从密钥仓库 pypi.yml 的 MINISIGN_SECRET_KEY 注入；缺失时发版失败（I1 先验签后安装）。
+    - name: sign
+      <<: *alpine
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        apk add --no-cache minisign
+        sh scripts/ci/sign.sh SHA256SUMS.txt
+        echo "sign 耗时 $(( $(date +%s) - start ))s"
     - name: release-notes
       <<: *alpine
       timeout: 10m
@@ -320,7 +348,9 @@ x-py_paths: &py_paths
         attachments:
           - "./dist/*.whl"
           - "./dist/*.tar.gz"
+          - "./dist/*.zip"
           - "./SHA256SUMS.txt"
+          - "./SHA256SUMS.txt.minisig"
           - "./RELEASE_NOTES.md"
           - "./README.md"
       exports:
