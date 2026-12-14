@@ -36,9 +36,13 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 | 平台标签 | 产出环境 | 状态 |
 | --- | --- | --- |
 | `win_amd64` | GitHub Actions `windows-latest` 或本机 Windows | P0 |
-| `manylinux_2_17_x86_64` | CNB / GitHub `ubuntu-22.04` | P0 |
+| `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 已发布（glibc 2.34+） |
+| `manylinux_2_17_x86_64` | GitHub Actions `ubuntu-22.04`（maturin manylinux 容器） | P1（工作流已写，仓库尚未接通） |
 | `manylinux_2_17_aarch64` | GitHub Actions `ubuntu-22.04` 交叉构建 | P1（CI 已接入，待首次发版验证） |
 | `musllinux_1_2_x86_64` | GitHub Actions `ubuntu-22.04` 交叉构建 | P1（CI 已接入，待首次发版验证） |
+
+CNB 直接在 bookworm 上构建，产出的是 `manylinux_2_34`（glibc 2.34+）；要拿到 2.17 兼容的 wheel，
+必须走 GitHub Actions 的 maturin manylinux 容器。两者文件名不同，可以并存于同一个版本。
 
 aarch64 与 musllinux 的 wheel 由 x86_64 runner 交叉构建，CI 只校验文件名里的平台标签，
 **不在 runner 上执行**；首次发版必须按 `docs/releasing.md` 在对应平台手工装一次。
@@ -97,7 +101,7 @@ code = main(["doctor", "--json"])   # 返回退出码，不调用 sys.exit
 
 | 平台 | 负责 | 产物 |
 | --- | --- | --- |
-| CNB | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel + sdist；PyPI 的 Linux 组 | CNB Release 附件 / PyPI（`manylinux_2_17_x86_64` + `.tar.gz`） |
+| CNB | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel + sdist；PyPI 的 Linux 组 | CNB Release 附件 / PyPI（`manylinux_2_34_x86_64` + `.tar.gz`） |
 | GitHub Actions | Windows wheel；Linux aarch64 glibc 与 x86_64 musl wheel；依赖审计；PyPI 的其余三类 wheel | GitHub Release / PyPI（`win_amd64` / `aarch64` / `musllinux`）/ 审计结果 |
 
 两边由同一个 tag 触发，产物用同一份 `SHA256SUMS.txt` 校验；PyPI 上文件名不重叠，

@@ -1,6 +1,6 @@
 # ADR 0009: PyPI 发布并入 CNB 发版流水线
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-14
 Related: `.cnb.yml`、`scripts/ci/publish-pypi.sh`、`scripts/ci/build-sdist.sh`、`.github/workflows/release-wheels.yml`、[S0002](../specs/0002-distribution.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)、[ADR 0003](0003-license-platform-and-pypi-timing.md)、[ADR 0006](0006-distribution-artifacts-sdist-and-cross-wheels.md)
 
@@ -24,7 +24,7 @@ Related: `.cnb.yml`、`scripts/ci/publish-pypi.sh`、`scripts/ci/build-sdist.sh`
 
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 |---|---|---|---|---|---|
-| D1 | 发布职责 | 按平台拆分：CNB 发 `manylinux_2_17_x86_64` wheel + `fcmd-<ver>.tar.gz`；GitHub Actions 发 `win_amd64` / `aarch64` / `musllinux` 三类 wheel | 谁构建谁发布，文件集合天然不重叠，同一版本可由两边补齐 | 只让 CNB 发：Windows 用户只能从 sdist 编译（需要 Rust）；只让 GitHub 发：主仓在 CNB，发布被第二个平台卡住 | `.cnb.yml`、`.github/workflows/release-wheels.yml` |
+| D1 | 发布职责 | 按平台拆分：CNB 发 `manylinux_2_34_x86_64` wheel + `fcmd-<ver>.tar.gz`；GitHub Actions 发 `win_amd64` / `manylinux_2_17_x86_64` / `aarch64` / `musllinux` 四类 wheel | 谁构建谁发布，文件集合不重叠（2_34 与 2_17 文件名不同，可并存），同一版本可由两边补齐 | 只让 CNB 发：Windows 与 glibc 2.17 用户没有可用 wheel；只让 GitHub 发：主仓在 CNB，发布被第二个平台卡住 | `.cnb.yml`、`.github/workflows/release-wheels.yml` |
 | D2 | 凭据 | PyPI API token 存 CNB 密钥仓库，`imports` 注入 `PYPI_TOKEN`；不用 Trusted Publishing | CNB 不支持 PyPI 的 OIDC 信任发布；密钥仓库是平台唯一的受审计入口（禁止本地 clone、Web 编辑、可限 `allow_events: tag_push`） | 令牌写进 `.cnb.yml`：违反 H9；每次手工上传：不可复现，也无法审计 | `.cnb.yml`、`scripts/ci/publish-pypi.sh` |
 | D3 | 幂等 | `uv publish --check-url https://pypi.org/simple/fcmd/`，已存在的文件自动跳过 | 同一版本可由不同机器分次补齐（先 CNB 后本机，或反之），重跑流水线不会报错 | 直接 `uv publish`：第二个发布者必然 400/403；自己查 index 比对：多一层易错逻辑 | `scripts/ci/publish-pypi.sh` |
 | D4 | 缺令牌行为 | 打印说明并跳过（`exit 0`），不把发版拖红 | 密钥仓库只能由账号本人在 Web 建，配置可能晚于代码；发版记录不该被发布步骤连坐 | 缺令牌即失败：首次配置期每次 tag 都红；静默跳过：没人知道没发布 | `scripts/ci/publish-pypi.sh` |
@@ -76,9 +76,10 @@ PyPI 放在最后：CNB Release 已经建好、附件已回查，即使发布失
 
 ### 首次发布（v0.1.0）
 
-- CNB 发布 `manylinux_2_17_x86_64` wheel 与 sdist；
-- 本机 Windows 补发 `win_amd64` wheel（GitHub 仓库尚未接入），靠 `--check-url` 与 CNB 互补；
-- 两类文件合起来构成 PyPI 上的完整 0.1.0。
+- CNB 构建并发布 `manylinux_2_34_x86_64` wheel 与 sdist；
+- Windows 机器补发 `win_amd64` wheel，靠 `--check-url` 与 CNB 互补；
+- 实际结果：两个 wheel 都上了 PyPI；sdist 被 PyPI 拒绝——`fcmd-0.1.0.tar.gz` 这个文件名曾被一个
+  已删除的历史项目使用，PyPI 不允许复用（见「实施结果」）。
 
 ### 兼容与迁移
 
@@ -114,15 +115,26 @@ PyPI 放在最后：CNB Release 已经建好、附件已回查，即使发布失
 - **风险与缓解**：令牌泄漏——密钥仓库禁止 clone/push、可限 `allow_events: tag_push`，轮换只改一处；
   误发版本——发布只在 tag，且 gate 会校验 tag 与版本一致。
 
+## 实施结果（2026-12-14，v0.1.0）
+
+| 项 | 结果 |
+| --- | --- |
+| CNB 发版流水线 | 通过：门禁 → `manylinux_2_34_x86_64` wheel + sdist → SHA256SUMS → CNB Release（附件含 wheel、sdist、校验文件、发布说明） |
+| PyPI wheel | `fcmd-0.1.0-cp310-abi3-win_amd64.whl` 与 `fcmd-0.1.0-cp310-abi3-manylinux_2_34_x86_64.whl` 均已上传 |
+| PyPI sdist | **失败**：`fcmd-0.1.0.tar.gz` 被 PyPI 判定为「文件名曾被使用后删除」，不可复用；0.1.0 只能是 wheel-only，sdist 从 0.1.1 恢复 |
+| CNB 内发布步骤 | 因密钥仓库未配置，按设计跳过（打印提示，不阻塞发版）；令牌配置后重跑 tag 流水线即可补齐 |
+| glibc 基线 | CNB 直连 bookworm 构建，实际标签 `manylinux_2_34`；2.17 兼容 wheel 需 GitHub 的 manylinux 容器，工作流已写但仓库未接通 |
+
 ## 落地状态（随实现更新）
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 进行中 | `.cnb.yml`、`scripts/ci/publish-pypi.sh`、`scripts/ci/build-sdist.sh` | `scripts/ci/verify-release-assets.sh` | 待提交 |
+| P0 | 已落地 | `.cnb.yml`、`scripts/ci/publish-pypi.sh`、`scripts/ci/build-sdist.sh` | `scripts/ci/verify-release-assets.sh` | `942dcf4` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 配置完成，等待首次发版的令牌配置与实发
+- 当前阶段：P0 已落地；0.1.0 已发布到 PyPI（两个 wheel），sdist 因文件名冲突留到 0.1.1
 - 已完成：release 流水线增加 sdist 与 PyPI 发布步骤；缺令牌时跳过；发布走密钥仓库 imports
-- 下一步：建密钥仓库 `fcmd-secrets` 并加 `imports`，之后每个 tag 自动发布 Linux 组
-- 已知坑：密钥仓库只能在 Web 建（Git 禁 clone/push）；`uvx fcmd` 在首包上传前不可用
+- 下一步：建密钥仓库 `fcmd-secrets` 并加 `imports`；0.1.1 恢复 sdist；补 2.17 / aarch64 / musllinux wheel
+- 已知坑：密钥仓库只能在 Web 建（Git 禁 clone/push）；PyPI 文件名一旦用过（即使删除）不可复用；
+  CNB 直连构建的 glibc 基线是 2.34，不是 2.17

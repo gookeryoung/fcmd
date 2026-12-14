@@ -18,8 +18,8 @@ P0 骨架完成后需要先把「怎么被使用、被谁使用、什么时候�
 |---|---|---|---|---|---|
 | D1 | 许可证 | MIT，版权行 `Copyright (c) 2026 fcmd contributors` | 用户指定；MIT 短、兼容性好，适合工具集 | Apache-2.0：专利条款更完整，但通知与合规成本更高；GPL：与「随手 uvx 调用」的定位冲突 | `LICENSE`、`Cargo.toml`、`pyproject.toml` |
 | D2 | 许可元数据写法 | Cargo 用 `license = "MIT"`；pyproject 用 PEP 639 的 `license = "MIT"` + `license-files = ["LICENSE"]` | 新版 maturin 接受，wheel 元数据是 `License-Expression: MIT`，LICENSE 进包 | 旧的 `License :: OSI Approved` classifier：PEP 639 下已冗余；只写文件不写元数据：PyPI 页面看不到 | `pyproject.toml` |
-| D3 | 平台边界 | Windows 10+ x64 与 Linux x64（glibc 2.17+）；不产 macOS wheel | 用户指定；PyO3 产物平台原生，多一个平台就多一套 runner 与验证成本 | macOS universal2：需要额外 runner、公证与实机验证；Windows 7 / 32 位：用户量小、工具链不再支持 | `docs/specs/0002-distribution.md` |
-| D4 | PyPI 发布时机 | 首次发布随首个 `v*` tag 启动：CNB 发 Linux x86_64 wheel 与 sdist，GitHub 发其余三类 wheel | 用户要求正式发版；发布与版本绑定，见 [ADR 0009](0009-cnb-pypi-publishing.md) | 保留仓库变量开关：多一层容易忘的配置；更早发布：版本不可覆盖，产物与元数据未自检 | `.cnb.yml`、`.github/workflows/release-wheels.yml` |
+| D3 | 平台边界 | Windows 10+ x64 与 Linux x64（目标 glibc 2.17+；CNB 产线实际产出 `manylinux_2_34`，标签以 S0002 为准）；不产 macOS wheel | 用户指定；PyO3 产物平台原生，多一个平台就多一套 runner 与验证成本 | macOS universal2：需要额外 runner、公证与实机验证；Windows 7 / 32 位：用户量小、工具链不再支持 | `docs/specs/0002-distribution.md` |
+| D4 | PyPI 发布时机 | 首次发布随首个 `v*` tag 启动：CNB 发 Linux x86_64 wheel 与 sdist，GitHub 发其余四类 wheel（含 2.17 兼容） | 用户要求正式发版；发布与版本绑定，见 [ADR 0009](0009-cnb-pypi-publishing.md) | 保留仓库变量开关：多一层容易忘的配置；更早发布：版本不可覆盖，产物与元数据未自检 | `.cnb.yml`、`.github/workflows/release-wheels.yml` |
 | D5 | 发行名 | `fcmd`，命令名同为 `fcmd` | 项目按 [ADR 0008](0008-rename-project-to-fcmd.md) 定名 `fcmd`，发行名与命令名统一；原名 `crab` 在 PyPI 已被占用 | 保留一个不同的发行名：`uvx` 每次都要 `--from`；发布到私有索引：用户拿不到 | `pyproject.toml`、`README.md` |
 
 ## 不变量
@@ -77,7 +77,8 @@ P0 骨架完成后需要先把「怎么被使用、被谁使用、什么时候�
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已完成；首个版本已按 [ADR 0009](0009-cnb-pypi-publishing.md) 启动发布
+- 当前阶段：P0 已完成；v0.1.0 已发布到 PyPI（Windows + Linux 两个 wheel），sdist 因文件名冲突留到 0.1.1
 - 已完成：MIT 三处元数据、Win/Linux 矩阵、tag 触发的发布链路、文档口径
-- 下一步：交叉 wheel 在对应平台实机验证；补 Windows wheel 的自动化发布
-- 已知坑：发布前 `uvx fcmd` 找不到包，本地验证要用 `uvx --from ./dist/<wheel> fcmd`；PyPI 同版本不能覆盖
+- 下一步：接 GitHub 仓库补 2.17 / aarch64 / musllinux wheel；0.1.1 恢复 sdist
+- 已知坑：发布前 `uvx fcmd` 找不到包，本地验证要用 `uvx --from ./dist/<wheel> fcmd`；PyPI 同版本不能覆盖，
+  且**文件名一旦用过（即使文件被删除）也不能复用**

@@ -32,7 +32,7 @@ Related: `Cargo.toml`、`pyproject.toml`、`crates/*`、`.cnb.yml`、`.github/wo
 | D5 | 工具注册 | 编译期枚举 + 从 clap 命令树生成索引（`fcmd tools`） | 帮助、索引、E2E 三处不可能漂 | 动态插件加载：ABI 不稳、安全面变大；手工维护索引表：一定会漏 | `crates/fcmd-cli/src/tools/mod.rs`、`crates/fcmd-cli/src/tools/list.rs` |
 | D6 | 输出与退出码 | 每个工具支持 `--json`；信封固定 `ok`、`tool`、`version`、`data`（或 `error`）；退出码 0/1/2/3/4/70 | 脚本与 agent 只依赖稳定字段，不解析文案 | 各工具自定义 JSON：消费方要写 N 套解析；只输出文本：无法自动化 | `crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs` |
 | D7 | 版本源 | `Cargo.toml` 的 `[workspace.package].version` 是唯一源；maturin 读 Cargo 版本 | 二进制与 wheel 不可能不同版本 | 两处版本 + 同步脚本：同步脚本本身就是漂移源 | `Cargo.toml`、`pyproject.toml` |
-| D8 | CI 分工 | CNB 跑门禁、Linux x86_64 wheel 与 sdist，并发布 PyPI 的 Linux 组；GitHub Actions 产其余三类 wheel 并发布到 PyPI；两者同一个 tag | PyO3 需要平台原生链接；谁构建谁发布，PyPI 上的文件名不重叠 | CNB 单点产全平台：只有 Linux runner，产不出 Windows wheel；只发 GitHub：CNB 用户拿不到制品 | `.cnb.yml`、`.github/workflows/release-wheels.yml`、[ADR 0009](0009-cnb-pypi-publishing.md) |
+| D8 | CI 分工 | CNB 跑门禁、Linux x86_64 wheel 与 sdist，并发布 PyPI 的 Linux 组；GitHub Actions 产其余四类 wheel（含 2.17 兼容）并发布到 PyPI；两者同一个 tag | PyO3 需要平台原生链接；谁构建谁发布，PyPI 上的文件名不重叠 | CNB 单点产全平台：只有 Linux runner，产不出 Windows wheel；只发 GitHub：CNB 用户拿不到制品 | `.cnb.yml`、`.github/workflows/release-wheels.yml`、[ADR 0009](0009-cnb-pypi-publishing.md) |
 | D9 | 治理文档 | 沿用 speeda 的三层结构（ADR 记决策 / 规格书记现状 / 指南记用法）+ `H#` 台账 | 已在其仓库验证过：文档漂移能被门禁抓住 | 单一长文档：读者无法判断哪段可信 | `docs/`、`scripts/check_*.py` |
 | D10 | 门禁分级 | L0 文档 / L1 配置 / L2 代码 / **L3 分发**（wheel 相关改动） | 分发是本项目最容易「本地绿、用户装不上」的环节 | 只有 L0–L2：wheel 打不出来时 CI 才发现 | `AGENTS.md` §3.2、`Makefile` |
 
@@ -137,7 +137,7 @@ uvx --from ./dist/fcmd-0.1.0-...whl fcmd doctor   # 本地验证
 | 期 | 内容 | 风险 |
 | --- | --- | --- |
 | **P0** | workspace + 三个 crate + `doctor`/`hash`/`tools` + wheel + uvx 冒烟 + 治理门禁 + 两套 CI 骨架 + 文档 | 低：已在本机跑通 |
-| **P1** | 配置文件（`$FCMD_HOME/config.toml`）、更多工具、shell 补全、sdist、aarch64 / musllinux wheel、PyPI 自动发布、依赖漏洞审计 | 中：wheel 矩阵扩大，构建时间与秘密管理变复杂 |
+| **P1** | 配置文件（`$FCMD_HOME/config.toml`）、更多工具、shell 补全、aarch64 / musllinux wheel、0.1.1 恢复 sdist、依赖漏洞审计 | 中：wheel 矩阵扩大，构建时间与秘密管理变复杂 |
 | **P2** | 独立二进制安装器（签名）、工具级 feature 开关（裁剪体积）、可选 SDK 增强 | 中：签名与供应链需要额外人工流程 |
 
 ## 后果
