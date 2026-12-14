@@ -37,6 +37,12 @@ pub enum FcmdError {
     Precondition(String),
     #[error("{0}")]
     Data(String),
+    /// 数据错误 + 结构化明细：`--json` 下放进 `error.details`（ADR 0015）。
+    #[error("{message}")]
+    DataDetailed {
+        message: String,
+        details: serde_json::Value,
+    },
     #[error("{0}")]
     Internal(String),
 }
@@ -54,6 +60,14 @@ impl FcmdError {
         Self::Data(message.into())
     }
 
+    /// 与 [`data`](Self::data) 同样的分类，但带一份可被程序消费的明细。
+    pub fn data_with_details(message: impl Into<String>, details: serde_json::Value) -> Self {
+        Self::DataDetailed {
+            message: message.into(),
+            details,
+        }
+    }
+
     pub fn internal(message: impl Into<String>) -> Self {
         Self::Internal(message.into())
     }
@@ -62,7 +76,7 @@ impl FcmdError {
         match self {
             Self::Failure(_) => ExitCode::Failure,
             Self::Precondition(_) => ExitCode::Precondition,
-            Self::Data(_) => ExitCode::Data,
+            Self::Data(_) | Self::DataDetailed { .. } => ExitCode::Data,
             Self::Internal(_) => ExitCode::Internal,
         }
     }
@@ -72,8 +86,16 @@ impl FcmdError {
         match self {
             Self::Failure(_) => "failure",
             Self::Precondition(_) => "precondition",
-            Self::Data(_) => "data",
+            Self::Data(_) | Self::DataDetailed { .. } => "data",
             Self::Internal(_) => "internal",
+        }
+    }
+
+    /// 错误附带的结构化明细；只有需要的工具（目前是 `adr`）会填。
+    pub fn details(&self) -> Option<&serde_json::Value> {
+        match self {
+            Self::DataDetailed { details, .. } => Some(details),
+            _ => None,
         }
     }
 }
@@ -100,5 +122,17 @@ mod tests {
         let err = FcmdError::precondition("缺少 bwrap");
         assert_eq!(err.kind(), "precondition");
         assert_eq!(err.exit_code(), ExitCode::Precondition);
+    }
+
+    #[test]
+    fn detailed_data_error_keeps_kind_and_exit_code() {
+        let err = FcmdError::data_with_details("校验未通过", serde_json::json!([{"rule": "x"}]));
+        assert_eq!(err.kind(), "data");
+        assert_eq!(err.exit_code(), ExitCode::Data);
+        assert_eq!(err.to_string(), "校验未通过");
+        assert_eq!(
+            err.details().map(|value| value[0]["rule"].clone()),
+            Some(serde_json::json!("x"))
+        );
     }
 }

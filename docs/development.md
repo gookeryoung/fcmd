@@ -22,7 +22,7 @@ Windows 上 `make` 必须能找到 Git for Windows 的 `bash.exe`；`Makefile` �
 make preflight      # 工具链 + 脏工作区 + 快速门禁，一条命令回答「能不能开工」
 make check-fast     # 内环：台账 + 文档 + ADR + fmt + clippy（秒级）
 make check          # 提交前：check-fast + cargo test
-make adr            # ADR 未落地项一览（只读，不参与门禁）
+make adr            # ADR 未落地项一览（只读，不参与门禁；由 fcmd adr 提供）
 make wheel-smoke    # 改了 pyproject / fcmd-py / python 时必跑
 make audit          # 依赖漏洞审计（需要 cargo-audit）
 ```
@@ -43,7 +43,7 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | `crates/fcmd-cli` | clap 命令树、工具注册表、`tools/*` | 只做解析与分发；业务在各工具模块 |
 | `crates/fcmd-py` | PyO3 薄壳，产出 `fcmd._fcmd` | 不写任何业务分支（H4） |
 | `python/fcmd` | `__init__` 与 console script | 只转调 `_fcmd.main` |
-| `scripts/` | 治理门禁（Python）、CI 脚本（sh）、git 钩子 | 不削弱校验 |
+| `scripts/` | 任务入口（`make.sh`）、治理门禁（Python）、CI 脚本（sh）、git 钩子 | 不削弱校验 |
 | `docs/` | ADR / 规格书 / 指南 | 中文；不编造未验证的数据 |
 
 ## 4. 新增一个工具
@@ -51,10 +51,11 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 1. 在 `crates/fcmd-cli/src/tools/` 建 `<tool>.rs`，照 `hash.rs` 写 `NAME`、`Args`、`run`、`#[cfg(test)]`。
 2. 在 `tools/mod.rs` 里 `pub mod <tool>;`。
 3. 在 `crates/fcmd-cli/src/lib.rs` 的 `Commands` 枚举加一行（`fcmd tools` 与帮助自动出现）。
-4. 在 `crates/fcmd-cli/tests/cli_e2e.rs` 加一条契约测试（至少覆盖 `--json` 信封）。
-5. 在 [S0001](specs/0001-cli-contract.md) 的命令树表加一行；用户可见行为写进 `README.md`。
+4. 在 `crates/fcmd-cli/src/registry.rs` 的 `CATEGORIES` 里选分类（漏登记会被测试挡住）。
+5. 在 `crates/fcmd-cli/tests/cli_e2e.rs` 加一条契约测试（至少覆盖 `--json` 信封）。
+6. 在 [S0001](specs/0001-cli-contract.md) 的命令树表加一行；用户可见行为写进 `README.md`。
 
-不需要改：`fcmd tools`、`--help`、版本号、CI 配置。
+不需要改：`--help`、版本号、CI 配置；`fcmd tools` 的条目由命令表推导，分类在 `registry.rs` 里选。
 
 ## 5. 测试布局
 
@@ -62,8 +63,9 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | --- | --- | --- |
 | 单元 | 各模块 `#[cfg(test)]` | 纯函数、错误分类、已知向量 |
 | CLI E2E | `crates/fcmd-cli/tests/cli_e2e.rs` | 只依赖 `CARGO_BIN_EXE_fcmd`，不 mock |
+| 仓库自检 | `crates/fcmd-cli/tests/adr_repo.rs` | 本仓库 `docs/adr` 必须通过 `fcmd adr check` |
 | wheel E2E | `scripts/ci/wheel-smoke.sh` | `uvx` / `python -m` / `import` 三条安装路径 + binary 对照 |
-| 治理 | `scripts/check_*.py` | 纯 stdlib，可在 CI 的 `python:3.13-slim` 跑 |
+| 治理 | `scripts/check_*.py` | 纯 stdlib，可在 CI 的 `python:3.13-slim` 跑；ADR 校验不在这里（由 `fcmd adr check` 负责） |
 
 测试约束（H7）：不联网、不读写真实 `~/.fcmd`、不依赖 GPU。
 需要数据目录时用 `FCMD_HOME` 指向临时目录。

@@ -75,8 +75,8 @@ fcmd 任务入口（make <目标>）
   make check-fast         秒级门禁：台账 + 文档 + ADR + fmt + clippy（不含测试）
   make check              完整门禁：check-fast + cargo test
   make doc-lint           文档门禁：链接 / 锚点 / 表格列数 / 引用 / 体积
-  make adr                ADR 一览：只列未落地的期（进行中 / 未开始）与代码落点
-  make adr-check          ADR 落地校验：Status、代码落点存在性、提交号
+  make adr                ADR 一览：只列未落地的期（fcmd adr，首次会编译）
+  make adr-check          ADR 落地校验：Status、代码落点、提交号（fcmd adr check）
   make constraint-check   硬约束台账校验（docs/CONSTRAINTS.md）
   make fmt                格式化（cargo fmt --all）
   make clippy             单独跑 clippy（-D warnings）
@@ -99,8 +99,8 @@ fcmd 任务入口（make <目标>）
   make bump V=0.2.0 DRY=1 预演，不写盘
 
 说明
-  治理门禁是三个纯 stdlib 的 Python 脚本（scripts/check_*.py），
-  CI 与本地 pre-commit 走同一入口 scripts/ci/governance.sh。
+  治理门禁里台账 / 文档是纯 stdlib 的 Python 脚本（scripts/check_*.py）；
+  ADR 校验由 `fcmd adr check` 提供（Rust，首次会编译），不再有第二份脚本。
   发布流程见 docs/releasing.md；发版由人工执行，agent 不代跑。
 EOF
 }
@@ -182,7 +182,7 @@ cmd_check_fast() {
 
   _gate_step "constraints" run_py scripts/check_constraints.py || rc=1
   _gate_step "docs" run_py scripts/check_docs.py || rc=1
-  _gate_step "adr" run_py scripts/check_adr.py || rc=1
+  _gate_step "adr" cargo run --quiet -p fcmd-cli -- adr check || rc=1
   _gate_step "fmt" cargo fmt --all -- --check || rc=1
   _gate_step "clippy" cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings || rc=1
 
@@ -232,10 +232,11 @@ cmd_doc_lint() { run_py scripts/check_docs.py; }
 
 cmd_constraint_check() { run_py scripts/check_constraints.py; }
 
-# 只读视图：哪些 ADR 期还没落地、卡在哪。格式校验仍由 make adr-check 负责。
-cmd_adr() { run_py scripts/adr_status.py; }
+# ADR 规则只有一份实现：fcmd adr（Rust，ADR 0015）。make 只做转发别名；
+# 首次调用会编译 debug 二进制，直接跑 `cargo run -p fcmd-cli -- adr` 等价。
+cmd_adr() { require cargo; cargo run --quiet -p fcmd-cli -- adr; }
 
-cmd_adr_check() { run_py scripts/check_adr.py; }
+cmd_adr_check() { require cargo; cargo run --quiet -p fcmd-cli -- adr check; }
 
 cmd_audit() {
   require cargo
@@ -254,7 +255,7 @@ cmd_hooks() {
   chmod +x scripts/hooks/* 2>/dev/null || true
   git config core.hooksPath scripts/hooks
   info "已设置 core.hooksPath=scripts/hooks"
-  info "提交时会跑：治理门禁（台账 + 文档 + ADR）与 cargo fmt --check"
+  info "提交时会跑：治理门禁（台账 + 文档）与 cargo fmt --check"
   info "卸载：git config --unset core.hooksPath"
 }
 

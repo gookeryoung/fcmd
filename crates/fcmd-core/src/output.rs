@@ -39,6 +39,9 @@ struct OkEnvelope<'a, T: Serialize> {
 struct ErrorBody<'a> {
     kind: &'a str,
     message: &'a str,
+    /// 可选明细：只有需要结构化定位的工具会填（ADR 0015）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<&'a serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -142,6 +145,7 @@ impl Printer {
                 error: ErrorBody {
                     kind: err.kind(),
                     message: &err.to_string(),
+                    details: err.details(),
                 },
             };
             if let Ok(text) = serde_json::to_string(&envelope) {

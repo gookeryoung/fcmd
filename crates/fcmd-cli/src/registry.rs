@@ -24,6 +24,7 @@ const CATEGORIES: &[(&str, Category)] = &[
     ("config", Category::Builtin),
     ("completions", Category::Builtin),
     ("tools", Category::Builtin),
+    ("adr", Category::Dev),
     ("hash", Category::Dev),
     ("json", Category::Dev),
     ("wc", Category::Text),

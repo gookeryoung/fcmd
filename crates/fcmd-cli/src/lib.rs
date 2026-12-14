@@ -62,6 +62,8 @@ pub enum Commands {
     Hash(tools::hash::HashArgs),
     /// 校验、格式化或压缩 JSON
     Json(tools::json::JsonArgs),
+    /// ADR 一览与落地校验（docs/adr）
+    Adr(tools::adr::AdrArgs),
     /// 统计行数、词数、字节数
     Wc(tools::wc::WcArgs),
     /// 读写 $FCMD_HOME/config.toml
@@ -88,6 +90,7 @@ impl Commands {
             Self::Doctor(_) => tools::doctor::NAME,
             Self::Hash(_) => tools::hash::NAME,
             Self::Json(_) => tools::json::NAME,
+            Self::Adr(_) => tools::adr::NAME,
             Self::Wc(_) => tools::wc::NAME,
             Self::Config(_) => tools::config::NAME,
             Self::Completions(_) => tools::completions::NAME,
@@ -216,6 +219,7 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Doctor(args) => tools::doctor::run(&ctx, args, cli.verbose),
         Commands::Hash(args) => tools::hash::run(&ctx, args, cli.verbose),
         Commands::Json(args) => tools::json::run(&ctx, args),
+        Commands::Adr(args) => tools::adr::run(&ctx, args),
         Commands::Wc(args) => tools::wc::run(&ctx, args),
         Commands::Config(args) => tools::config::run(&ctx, args),
         Commands::Completions(args) => tools::completions::run(&ctx, args),

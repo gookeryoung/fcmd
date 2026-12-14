@@ -8,6 +8,7 @@
 //!
 //! 不要在这里做动态加载：工具是编译期固定的，帮助、版本、`--json` 才能保持一致。
 
+pub mod adr;
 pub mod completions;
 pub mod config;
 pub mod doctor;

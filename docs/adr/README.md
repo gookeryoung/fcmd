@@ -40,20 +40,30 @@ git 已经能做归档，仓库不需要第二套。
 
 ## 编号
 
-四位数字，从 `0001` 起，单调递增，不复用。
+文件名 `NNNN-<topic>.md`：四位数字、kebab-case，单调递增、不复用；
+标题里的 `ADR NNNN` 必须与文件名一致。这三条由校验器负责（`file-name` / `number-duplicate` /
+`title-number-mismatch`）。
 
 ## 校验
 
-`make adr` 是只读视图：列出还没落地的期（进行中 / 未开始）与代码落点，方便决定下一步做什么；
+ADR 规则只有一份实现：`fcmd adr`（Rust）。`make adr` / `make adr-check` 只是转发别名，
+所以任何有 `docs/adr` 的仓库装个 `fcmd` 就能校验，不需要再拷脚本（ADR 0015）。
+
+`fcmd adr` 是只读视图：列出还没落地的期（进行中 / 未开始）与代码落点，方便决定下一步做什么；
 它不替代校验，也不参与门禁。
 
-`make adr-check` 校验本目录（并入 `make check-fast` 与 CI 的 governance stage）：
+`fcmd adr check`（`make adr-check`）校验本目录，并入 `make check-fast`；
+CI 里还有 `crates/fcmd-cli/tests/adr_repo.rs` 拿本仓库真跑一遍：
 
+- 文件名编号与标题编号一致、编号唯一；
 - `Status` 只能是 `Proposed` / `Accepted` / `Implemented`；
 - 「落地状态」表存在且表头正确，状态只取 未开始 / 进行中 / 已落地 / 未采用；
 - **标「已落地」的期，代码落点里的路径必须真实存在，提交列必须填 commit sha**；
 - `Status=Implemented` 时不允许还有「进行中」的期；
 - 「交接」小节必须有「当前阶段」与「下一步」。
+
+`--json` 失败时明细在 `error.details[]`（`level` / `rule` / `file` / `phase` / `message`）：
+按 `rule` 判定，不要匹配文案。
 
 这条校验是本目录唯一的可信度来源：没有它的落地表只是自我声明。
 

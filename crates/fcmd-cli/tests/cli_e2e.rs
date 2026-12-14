@@ -417,3 +417,127 @@ fn completions_json_envelope_carries_script() {
             .contains("_fcmd")
     );
 }
+
+// ---------------------------------------------------------------- adr
+
+fn adr_doc(landed_path: &str, commit: &str) -> String {
+    format!(
+        "# ADR 0001: 示例决策\n\nStatus: Accepted\n\n## 落地状态\n\n\
+         | 期 | 状态 | 代码落点 | 测试 | 提交 |\n\
+         | --- | --- | --- | --- | --- |\n\
+         | P0 | 已落地 | `{landed_path}` | `tests/a.rs` | `{commit}` |\n\
+         | P1 | 未开始 | `src/lib.rs` | — | — |\n\n\
+         ## 交接\n\n- 当前阶段：P1\n- 下一步：实现\n"
+    )
+}
+
+fn adr_fixture(name: &str, body: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("fcmd-e2e-adr-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("docs/adr")).expect("建 ADR 目录");
+    std::fs::create_dir_all(root.join("src")).expect("建 src");
+    std::fs::write(root.join("src/lib.rs"), "").expect("写源文件");
+    std::fs::write(root.join("docs/adr/0001-demo.md"), body).expect("写 ADR");
+    root
+}
+
+#[test]
+fn adr_view_json_reports_pending_phases() {
+    let root = adr_fixture("view", &adr_doc("src/lib.rs", "abc1234"));
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) = run(&["adr", "--root", root_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert!(!stdout.contains('\u{1b}'), "--json 不得含 ANSI");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "adr");
+    assert_eq!(value["data"]["adr_dir"], "docs/adr");
+    assert_eq!(value["data"]["summary"]["adrs"], 1);
+    assert_eq!(value["data"]["summary"]["landed"], 1);
+    assert_eq!(value["data"]["summary"]["not_started"], 1);
+    assert_eq!(value["data"]["adrs"][0]["status"], "Accepted");
+    assert_eq!(value["data"]["adrs"][0]["phases"][0]["state"], "landed");
+    assert_eq!(
+        value["data"]["adrs"][0]["phases"][1]["state"],
+        "not_started"
+    );
+}
+
+#[test]
+fn adr_check_passes_on_clean_document() {
+    let root = adr_fixture("check-ok", &adr_doc("src/lib.rs", "abc1234"));
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) = run(&["adr", "check", "--root", root_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["data"]["checked"]["adrs"], 1);
+    assert_eq!(value["data"]["checked"]["landed"], 1);
+    assert_eq!(value["data"]["problems"].as_array().map(Vec::len), Some(0));
+}
+
+#[test]
+fn adr_check_reports_details_on_broken_document() {
+    let root = adr_fixture("check-fail", &adr_doc("src/missing.rs", "—"));
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) = run(&["adr", "check", "--root", root_text, "--json"]);
+    assert_eq!(code, 4, "校验不通过是数据错误；stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["tool"], "adr");
+    assert_eq!(value["error"]["kind"], "data");
+
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    let rules: Vec<&str> = details
+        .iter()
+        .filter_map(|detail| detail["rule"].as_str())
+        .collect();
+    assert!(rules.contains(&"code-path-missing"), "实际：{rules:?}");
+    assert!(rules.contains(&"commit-empty"), "实际：{rules:?}");
+    assert_eq!(details[0]["file"], "docs/adr/0001-demo.md");
+    assert_eq!(details[0]["phase"], "P0");
+}
+
+#[test]
+fn adr_missing_directory_is_precondition() {
+    let root = adr_fixture("missing-dir", &adr_doc("src/lib.rs", "abc1234"));
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let missing = root.join("docs/none");
+
+    let (code, _, _) = run(&[
+        "adr",
+        "--root",
+        root_text,
+        "--dir",
+        missing.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 3);
+    let (code, _, _) = run(&[
+        "adr",
+        "check",
+        "--root",
+        root_text,
+        "--dir",
+        missing.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 3);
+}
+
+#[test]
+fn tools_index_lists_adr_under_dev() {
+    let (code, stdout, _) = run(&["tools", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let tools = value["data"]["tools"].as_array().expect("tools 不是数组");
+    let adr = tools
+        .iter()
+        .find(|tool| tool["name"] == "adr")
+        .expect("索引里没有 adr");
+    assert_eq!(adr["category"], "dev");
+}

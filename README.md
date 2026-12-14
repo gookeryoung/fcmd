@@ -22,6 +22,7 @@ uvx fcmd completions bash > fcmd.bash
 | `fcmd doctor` | 环境自检：运行形态、平台、数据目录可写性、解释器版本 |
 | `fcmd hash` | 文件 / 标准输入的 SHA-256 / SHA-512，`--json` 可批量 |
 | `fcmd json` | 校验、格式化、压缩 JSON（文件或标准输入） |
+| `fcmd adr` | ADR 一览与落地校验（任何有 `docs/adr` 的仓库；`--json` 给 agent） |
 | `fcmd wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
 | `fcmd config` | 读写 `$FCMD_HOME/config.toml`（`output` / `color` / `quiet`） |
 | `fcmd completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
@@ -37,7 +38,7 @@ uvx fcmd completions bash > fcmd.bash
 make preflight     # 开工体检
 make check-fast    # 秒级门禁：台账 + 文档 + ADR + fmt + clippy
 make check         # 完整门禁：加 cargo test
-make adr           # ADR 未落地项一览（只读）
+make adr           # ADR 未落地项一览（只读；由 fcmd adr 提供）
 make wheel         # 构建 wheel（PyO3）
 make sdist         # 构建 sdist（源码包，校验文件齐全）
 make wheel-smoke   # 构建 + uvx 安装 + 冒烟

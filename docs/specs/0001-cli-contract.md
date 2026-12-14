@@ -1,9 +1,9 @@
 # S0001 CLI 契约
 
 规格编号：S0001
-来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
+来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-14
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -20,6 +20,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
 | `hash` | 开发 | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
 | `json` | 开发 | 校验、格式化、压缩 JSON | P0 |
+| `adr` | 开发 | ADR 一览与落地校验（`docs/adr`） | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
@@ -61,6 +62,8 @@ fcmd [全局开关] <工具> [工具参数]
 
 **这张表是 ABI。** 新增码必须写新 ADR 并升 minor。
 
+`adr check` 发现 ADR 不合规按「输入数据不合法」返回 4：它不是运行失败（1），也不是用法错误（2）。
+
 ## JSON 信封
 
 成功：
@@ -83,6 +86,9 @@ fcmd [全局开关] <工具> [工具参数]
 | `data` | object | 成功时的载荷，各工具自定义但字段名稳定 |
 | `error.kind` | string | `failure` / `precondition` / `data` / `internal`，与退出码一一对应 |
 | `error.message` | string | 允许改文案，不保证稳定 |
+| `error.details` | array | 可选；结构化明细，目前只有 `adr check` 使用，元素字段见该工具小节 |
+
+`error.details` 是兼容扩展（[ADR 0015](../adr/0015-adr-command-and-check.md)）：不带它的错误信封与旧版逐字节一致，顶层仍是 `ok` / `tool` / `version` / `error`。
 
 错误信封写到 **stdout**（与 `data` 同一通道），这是为了让 `fcmd ... --json | jq` 在失败时也能解析；
 人读的错误写到 stderr。
@@ -127,6 +133,22 @@ fcmd [全局开关] <工具> [工具参数]
 - JSON 不合法是数据错误（4），`error.message` 带行号与列号；
 - 字段顺序不保证与输入一致（serde_json 默认按字典序输出）；
 - 文本模式输出格式化结果；`--check` 在文本模式下只打一行成功标记。
+
+### `adr`
+
+`adr` 管理 `docs/adr`：默认是只读视图，`check` 子命令做落地校验。只读文件系统，不调 git、不联网。
+
+```json
+{"ok":true,"tool":"adr","version":"0.5.0","data":{"adr_dir":"docs/adr","summary":{"adrs":15,"phases":24,"landed":18,"dropped":0,"in_progress":0,"not_started":6},"adrs":[{"file":"0011-release-only-on-cnb.md","number":"0011","title":"发版只走 CNB…","status":"Accepted","counts":{"landed":3,"dropped":0,"in_progress":1,"not_started":0},"phases":[{"id":"P1","state":"in_progress","code":"crates/fcmd-py","test":"—","commit":"—"}]}],"skipped":[]}}
+```
+
+- `--root` 默认 `.`，`--dir` 默认 `<root>/docs/adr`；代码落点相对 `--root` 解析，`\` 归一成 `/`；
+- 视图的 `--json` 始终全量（`--all` 只影响文本）；`state` 是稳定 id：`landed` / `dropped` / `in_progress` / `not_started`；
+- 校验通过时 `data` 为 `{"adr_dir":…,"checked":{"adrs":15,"phases":24,"landed":18},"problems":[],"warnings":[…]}`；
+- 校验不通过时退出 4、`error.kind="data"`，`error.details[]` 每项为 `{"level":"error|warn","rule":"…","file":"docs/adr/…","phase":"P1","message":"…"}`；`phase` 只在该条明确对应某期时出现，`rule` 稳定、文案可变；
+- `rule` 取值：`file-name` / `number-duplicate` / `title-number-mismatch` / `status-missing` / `status-invalid` / `status-retired` / `landing-missing` / `landing-header` / `landing-empty` / `state-invalid` / `code-path-absent` / `code-path-missing` / `commit-empty` / `implemented-in-progress` / `handover-missing` / `handover-field` / `accepted-all-landed` / `proposed-has-landed`；
+- 目录不存在退出 3；只有警告退出 0；单份格式异常在视图里只跳过，并提示跑 `check`；
+- 文本模式下校验明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细。
 
 ### `wc`
 
