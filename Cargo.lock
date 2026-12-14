@@ -180,7 +180,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "fcmd-cli"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "clap",
  "clap_complete",
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "fcmd-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anstream",
  "dirs",
@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "fcmd-py"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "fcmd-cli",
  "fcmd-core",
