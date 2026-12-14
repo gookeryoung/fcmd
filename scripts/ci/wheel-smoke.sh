@@ -19,7 +19,7 @@ uvx --refresh --from "$WHL" fcmd --version
 
 echo "== 2/6 uvx tools --json（必须是全量工具）"
 uvx --refresh --from "$WHL" fcmd tools --json |
-  uv run --no-project python -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool"]=="tools", d; names={t["name"] for t in d["data"]["tools"]}; assert names=={"doctor","hash","json","wc","config","completions","tools"}, names'
+  uv run --no-project python -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool"]=="tools", d; names={t["name"] for t in d["data"]["tools"]}; assert names=={"doctor","hash","json","wc","config","completions","tools","adr"}, names'
 
 echo "== 3/6 python -m fcmd"
 uv run --no-project --with "$WHL" python -m fcmd --version

@@ -78,7 +78,8 @@ ADR 0001 的 P2 原本包含三件事：独立二进制安装器（签名）、�
 - 签名文件沿用现有清单命名：`SHA256SUMS.txt.minisig` / `SHA256SUMS-windows.txt.minisig`，
   不另起 `SHA256SUMS.minisig`；签名对象仍是完整清单，安装器先验签再信任清单里的文件名。
 - `tool-tools` 是 no-op feature：`tools` 命令始终编译（I4），保留该 feature 只为让最小构建的
-  `--features tool-hash,tool-tools` 与工具名一一对应。
+  `--features tool-hash,tool-tools` 与工具名一一对应。`adr`（ADR 0015）同样始终编译，没有
+  `tool-adr` 开关；它是治理入口，裁剪掉会让 `fcmd adr check` 在最小二进制里失效。
 - Windows 安装器不分发 minisign：缺失时给出 `winget install --id jedisct1.minisign -e` 并退出，
   不引入未经校验的第三方二进制。
 - 发布密钥为 Ed25519（minisign 2.x 生成时必须 `-E`，否则默认是 SLH-DSA 与 `.minisig2`）。

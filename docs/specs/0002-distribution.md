@@ -77,10 +77,11 @@ wheel 与默认 `cargo build` 始终全量（`full`）；只有独立二进制�
 | --- | --- |
 | `tool-doctor` / `tool-hash` / `tool-json` / `tool-wc` / `tool-config` / `tool-completions` | 编译对应子命令 |
 | `tool-tools` | 对称写法；`tools` 命令始终编译，本 feature 不控制任何东西 |
+| — | `adr` 是治理入口（ADR 0015），与 `tools` 一样始终编译，没有开关 |
 | `full` | 聚合全部工具，默认开启 |
 
 ```bash
-# 最小构建：只留 hash 与 tools
+# 最小构建：只留 hash、tools 与 adr
 cargo build --release --no-default-features --features tool-hash,tool-tools
 ```
 
