@@ -24,9 +24,14 @@ fi
 
 if ! command -v uv >/dev/null 2>&1; then
   echo "安装 uv…"
-  curl -LsSf https://astral.sh/uv/install.sh | sh
-  PATH="$HOME/.local/bin:$PATH"
-  export PATH
+  # python:3.13-slim 里没有 curl，优先用 pip 装（uv 在 PyPI 有 wheel）。
+  if command -v pip >/dev/null 2>&1; then
+    pip install --quiet --disable-pip-version-check uv
+  else
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    PATH="$HOME/.local/bin:$PATH"
+    export PATH
+  fi
 fi
 
 uv --version
