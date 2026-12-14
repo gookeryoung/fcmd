@@ -1,7 +1,7 @@
 # 发布指南
 
-> 发版是**人工动作**：agent 只准备，不打 tag、不推送、不建 Release、不发布 PyPI
-> （见 `.agents/skills/release/SKILL.md`）。本文件是给人看的检查单。
+> 发版默认由人执行；agent 拿到**当轮明确授权**后，可以打 tag、推送、建 Release 与发布 PyPI
+> （见 `.agents/skills/release/SKILL.md`）。本文件是两种角色共用的检查单。
 
 ## 0. 一次性配置（首次发版前）
 
@@ -46,18 +46,18 @@ git tag -a v0.2.0 -m "release v0.2.0"
 git push origin main --tags
 ```
 
-> agent 可以做到「提交 + 推送分支」，但**打 tag 必须由人执行**。
+> 打 tag 需要当轮授权；没授权时只提交并推送分支。
 
 ## 4. CI 会做什么
 
 | 流水线 | 触发 | 产物 |
 | --- | --- | --- |
 | `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 `manylinux_2_34` wheel + sdist → `SHA256SUMS.txt` → CNB Release → PyPI（有令牌时；Linux 组 + sdist） |
-| `release-wheels`（GitHub） | `v*` tag / 手动 | Windows wheel + `manylinux_2_17_x86_64` + aarch64 glibc / x86_64 musl wheel → GitHub Release + PyPI（这四类） |
+| `release-wheels`（GitHub） | `v*` tag / 手动 | Windows wheel + aarch64 glibc / x86_64 musl wheel → GitHub Release + PyPI（这三类） |
 | `audit`（GitHub） | 每周一 / 依赖变更 / 手动 | `cargo audit` 结果；失败会阻断对应检查 |
 
 PyPI 发布按平台拆分，文件名不重叠：CNB 发 `manylinux_2_34_x86_64` wheel 与 `.tar.gz`，
-GitHub 发其余 wheel（`win_amd64` / `manylinux_2_17_x86_64` / `manylinux_2_17_aarch64` / `musllinux_1_2_x86_64`）。
+GitHub 发其余 wheel（`win_amd64` / `manylinux_2_17_aarch64` / `musllinux_1_2_x86_64`）。
 两边读同一个 tag、同一份版本号，所以不会出现「PyPI 是 0.2.0、Release 是 0.1.9」。
 `uv publish --check-url` 会跳过已存在的文件，因此同一版本可以由两边先后补齐，重跑流水线也不会报错。
 
@@ -71,7 +71,7 @@ GitHub 发其余 wheel（`win_amd64` / `manylinux_2_17_x86_64` / `manylinux_2_17
 
 - [ ] `uvx fcmd --version` 输出新版本（换一台没装过 fcmd 的机器）；
 - [ ] `uvx fcmd doctor` 在 Windows 与 Linux 各跑一次；
-- [ ] 发布到 PyPI 后：页面上的 wheel 覆盖 `win_amd64` / `manylinux_2_34_x86_64`，条件具备时再加上 `manylinux_2_17_x86_64` / `manylinux_2_17_aarch64` / `musllinux_1_2_x86_64` 与 `.tar.gz`（缺少的文件写明由哪台机器补发）；
+- [ ] 发布到 PyPI 后：页面上的 wheel 覆盖 `win_amd64` / `manylinux_2_34_x86_64`，条件具备时再加上 `manylinux_2_17_aarch64` / `musllinux_1_2_x86_64` 与 `.tar.gz`（缺少的文件写明由哪台机器补发）；
 - [ ] 交叉构建的 aarch64 / musllinux wheel 在对应平台各装一次（CI 只校验标签，不执行）；
 - [ ] `cargo audit` 无未处理告警（本地 `make audit` 或 GitHub `audit` 工作流）；
 - [ ] 从 sdist 能装起来：`uvx --from ./dist/fcmd-<ver>.tar.gz fcmd --version`（需要 Rust 工具链）；
@@ -89,7 +89,7 @@ GitHub 发其余 wheel（`win_amd64` / `manylinux_2_17_x86_64` / `manylinux_2_17
 ## 7. 已知缺口（P1）
 
 - Windows wheel 依赖 Windows 机器（GitHub Actions `windows-latest` 或本机），CNB 只有 Linux runner；
-- CNB 产线产出 `manylinux_2_34`（glibc 2.34+），2.17 兼容 wheel 要由 GitHub 的 manylinux 容器补；
+- CNB 产线产出 `manylinux_2_34`（glibc 2.34+，已按 ADR 0010 定为唯一基线）；Ubuntu 20.04 等老发行版只能从 sdist 构建；
 - `v0.1.0` 在 PyPI 上只有两个 wheel：`fcmd-0.1.0.tar.gz` 这个文件名被一个已删除的历史项目占用，
   PyPI 不允许复用文件名，sdist 只能从下一个版本恢复；
 - aarch64 / musllinux wheel 由 x86_64 runner 交叉构建，CI 不执行安装冒烟，首次发版需人工验证；

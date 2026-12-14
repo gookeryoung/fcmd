@@ -1,14 +1,15 @@
 name: release-wheels
 
-# Windows / Linux wheel 的产线：Windows x64、Linux glibc 的 x86_64 / aarch64、
-# Linux musl 的 x86_64（macOS 不在支持范围内，见 S0002）。
+# Windows / Linux wheel 的产线：Windows x64、Linux aarch64 glibc、Linux musl x86_64
+# （macOS 不在支持范围内，见 S0002）。x86_64 glibc 不在这里产出：基线是 manylinux_2_34，
+# 由 CNB 直接构建（ADR 0010）。
 #
 # aarch64 与 musllinux 由 x86_64 runner 交叉构建：CI 只校验 wheel 标签，
 # 不在本机执行；首次发版需要在对应平台手工装一次（见 docs/releasing.md）。
 #
 # 为什么不在 CNB 做：PyO3 产物是平台原生的，Windows wheel 需要 MSVC 链接，
 # 无法在 Linux runner 上产出。本工作流负责这三类 wheel 的构建与发布；
-# Linux x86_64 glibc wheel 与 sdist 由 CNB 的发版流水线负责（ADR 0009）。
+# Linux x86_64 的 manylinux_2_34 wheel 与 sdist 由 CNB 的发版流水线负责（ADR 0009）。
 #
 # PyPI 分工：本工作流只上传自己产出的 win_amd64 / aarch64 / musllinux 三个文件，
 # 与 CNB 上传的 manylinux x86_64 wheel、sdist 文件名不重叠；两边都用
@@ -31,10 +32,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            manylinux: "2_17"
-            smoke: true
           - os: ubuntu-22.04
             target: aarch64-unknown-linux-gnu
             manylinux: "2_17"

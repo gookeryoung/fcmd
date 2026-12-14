@@ -6,8 +6,8 @@ Related: `scripts/ci/build-sdist.sh`、`.github/workflows/release-wheels.yml`、
 
 ## 背景
 
-P0 只产两个 wheel：`win_amd64` 与 `manylinux_2_17_x86_64`（CNB 端实际产出的是 `manylinux_2_34`，
-标签以 [S0002](../specs/0002-distribution.md) 为准）。这覆盖了大多数 Win + Linux 用户，
+P0 只产两个 wheel：`win_amd64` 与 `manylinux_2_34_x86_64`（最初按 2_17 规划，因 CNB 无 Docker
+改为接受 2.34，见 [ADR 0010](0010-glibc-baseline-2-34.md)）。这覆盖了大多数 Win + Linux 用户，
 但还有两类人装不上：arm64 Linux（云厂商 ARM 实例、树莓派 64 位）与 Alpine（musl）。
 PyPI 上如果没有对应 wheel，他们只能从源码构建，而源码构建需要 Rust 工具链。
 

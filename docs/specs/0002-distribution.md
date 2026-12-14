@@ -35,14 +35,14 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 
 | 平台标签 | 产出环境 | 状态 |
 | --- | --- | --- |
-| `win_amd64` | GitHub Actions `windows-latest` 或本机 Windows | P0 |
-| `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 已发布（glibc 2.34+） |
-| `manylinux_2_17_x86_64` | GitHub Actions `ubuntu-22.04`（maturin manylinux 容器） | P1（工作流已写，仓库尚未接通） |
+| `win_amd64` | GitHub Actions `windows-latest` 或本机 Windows | P0，0.1.0 已发布 |
+| `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 已发布（glibc 2.34+，见 ADR 0010） |
 | `manylinux_2_17_aarch64` | GitHub Actions `ubuntu-22.04` 交叉构建 | P1（CI 已接入，待首次发版验证） |
 | `musllinux_1_2_x86_64` | GitHub Actions `ubuntu-22.04` 交叉构建 | P1（CI 已接入，待首次发版验证） |
 
-CNB 直接在 bookworm 上构建，产出的是 `manylinux_2_34`（glibc 2.34+）；要拿到 2.17 兼容的 wheel，
-必须走 GitHub Actions 的 maturin manylinux 容器。两者文件名不同，可以并存于同一个版本。
+CNB 直接在 bookworm 上构建，产出的是 `manylinux_2_34`（glibc 2.34+）；[ADR 0010](../adr/0010-glibc-baseline-2-34.md)
+把 2.34 定为 Linux x86_64 的唯一基线，不再产 2.17 的 x86_64 wheel。Ubuntu 20.04 及更老的发行版
+没有可用 wheel，只能从 sdist 构建（需要 Rust）。
 
 aarch64 与 musllinux 的 wheel 由 x86_64 runner 交叉构建，CI 只校验文件名里的平台标签，
 **不在 runner 上执行**；首次发版必须按 `docs/releasing.md` 在对应平台手工装一次。
