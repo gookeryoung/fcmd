@@ -1,6 +1,6 @@
 # ADR 0011: 发版只走 CNB，Windows wheel 由本机补发
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-14
 Related: `.cnb.yml`、`.github/workflows/`、[S0002](../specs/0002-distribution.md)、[ADR 0009](0009-cnb-pypi-publishing.md)、[ADR 0010](0010-glibc-baseline-2-34.md)
 
