@@ -69,11 +69,11 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 进行中 | `.cnb.yml`、`.github/workflows/`、`docs/releasing.md`、`docs/specs/0002-distribution.md` | `scripts/ci/wheel-smoke.sh` | 待提交 |
+| P0 | 已落地 | `.cnb.yml`、`.github/workflows/`、`docs/releasing.md`、`docs/specs/0002-distribution.md` | `scripts/ci/wheel-smoke.sh` | `feea54c` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0
-- 已完成：删掉 GitHub 发版工作流；S0002 / 发布指南改为「CNB + 本机 Windows」
+- 当前阶段：P0 已落地
+- 已完成：删掉 GitHub 发版工作流；S0002 / 发布指南改为「CNB + 本机 Windows」；ADR 0009 D1 同步
 - 下一步：P1 接 aarch64 / musllinux；观察 Windows 补发是否值得脚本化
 - 已知坑：CNB 没有 Windows 节点；`cnb:arch:arm64:v8` 需要单独流水线，不能和 amd64 共用 workspace
