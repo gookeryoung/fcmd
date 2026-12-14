@@ -152,7 +152,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/ci-python.sh
+        sh scripts/ci/ci-python.sh manylinux_2_34_x86_64
         echo "ci-python 耗时 $(( $(date +%s) - start ))s"
 
 # 纯文档 / agent 配置改动：只跑治理门禁，不编 Rust。1 核足够。
@@ -249,7 +249,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/ci-python.sh
+        sh scripts/ci/ci-python.sh manylinux_2_34_x86_64
         PATH="$HOME/.local/bin:$PATH" sh scripts/ci/build-sdist.sh
         echo "wheel+sdist 耗时 $(( $(date +%s) - start ))s"
     - name: checksum
@@ -311,6 +311,127 @@ x-py_paths: &py_paths
         sh scripts/ci/publish-pypi.sh
         echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
 
+# tag 发版（aarch64）：CNB 原生 arm64 节点，产出 manylinux_2_34_aarch64。
+# 与 release-linux 并行：runner 架构不同，不能共用一条流水线的 workspace。
+# Release 由 release-linux 创建，这里等它就绪后只补本平台附件（ADR 0011 P1）。
+# 不复用 amd64 的 cargo/target 卷：架构不同，混用只会让 cargo 全量重编。
+.pipeline_release_aarch64: &pipeline_release_aarch64
+  name: release-aarch64
+  imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
+  runner:
+    tags: "cnb:arch:arm64:v8"
+    cpus: 4
+  docker: *rust_image
+  env:
+    <<: *cargo_mirror
+  stages:
+    # 不在 arm 上重复整套门禁：发版闸在 release-linux 跑过；这条流水线要证明的是
+    # 「本平台能构建、装得上、跑得动」，由 ci-python.sh 的构建 + 四路冒烟覆盖。
+    - name: wheel
+      timeout: 60m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/ci-python.sh manylinux_2_34_aarch64
+        echo "wheel 耗时 $(( $(date +%s) - start ))s"
+    - name: checksum
+      <<: *alpine
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/checksum.sh SHA256SUMS-aarch64.txt
+        echo "checksum 耗时 $(( $(date +%s) - start ))s"
+    - name: wait-release
+      <<: *alpine
+      timeout: 40m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/wait-release.sh
+        echo "wait-release 耗时 $(( $(date +%s) - start ))s"
+    - name: upload-release-assets
+      image: cnbcool/attachments:latest
+      settings:
+        tag: $CNB_BRANCH
+        attachments:
+          - "./dist/*.whl"
+          - "./SHA256SUMS-aarch64.txt"
+    - name: verify-release-assets
+      <<: *alpine
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/verify-release-assets.sh manylinux_2_34_aarch64 SHA256SUMS-aarch64.txt
+        echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
+    - name: publish-pypi
+      <<: *python_image
+      timeout: 20m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/publish-pypi.sh
+        echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
+
+# tag 发版（musllinux）：必须 Alpine 原生构建，理由见 scripts/ci/build-wheel-musl.sh。
+# 与 release-linux 并行，附件同样等 Release 就绪后补。
+.pipeline_release_musllinux: &pipeline_release_musllinux
+  name: release-musllinux
+  imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
+  runner:
+    cpus: 4
+  docker: *alpine
+  env:
+    <<: *cargo_mirror
+  stages:
+    - name: wheel
+      timeout: 60m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/build-wheel-musl.sh
+        echo "wheel 耗时 $(( $(date +%s) - start ))s"
+    - name: checksum
+      <<: *alpine
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/checksum.sh SHA256SUMS-musllinux.txt
+        echo "checksum 耗时 $(( $(date +%s) - start ))s"
+    - name: wait-release
+      <<: *alpine
+      timeout: 40m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/wait-release.sh
+        echo "wait-release 耗时 $(( $(date +%s) - start ))s"
+    - name: upload-release-assets
+      image: cnbcool/attachments:latest
+      settings:
+        tag: $CNB_BRANCH
+        attachments:
+          - "./dist/*.whl"
+          - "./SHA256SUMS-musllinux.txt"
+    - name: verify-release-assets
+      <<: *alpine
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/verify-release-assets.sh musllinux_1_2_x86_64 SHA256SUMS-musllinux.txt
+        echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
+    - name: publish-pypi
+      <<: *python_image
+      timeout: 20m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/publish-pypi.sh
+        echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
+
 main:
   # PR：静态 + 单测 + 分发门禁（只在 wheel 相关改动时跑）+ 文档。
   pull_request:
@@ -352,3 +473,5 @@ $:
           type: vscode:go
   tag_push:
     - *pipeline_release
+    - *pipeline_release_aarch64
+    - *pipeline_release_musllinux

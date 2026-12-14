@@ -2,14 +2,29 @@
 # 发版门禁：上传后回查 Release 附件清单。
 #
 # 背景：附件上传插件对不存在的路径只告警不失败，流水线仍然绿，Release 却少包。
-# 这里至少要求三件事：校验文件在、发布说明在、至少一个 wheel 在。
+#
+# 用法：
+#   sh scripts/ci/verify-release-assets.sh
+#     不带参数（release-linux）：要求 SHA256SUMS.txt、RELEASE_NOTES.md 与任意 wheel。
+#   sh scripts/ci/verify-release-assets.sh <wheel 标签子串> <校验文件名>
+#     （release-aarch64 / release-musllinux）：只要求本平台的 wheel 与本平台校验文件。
+#     发布说明由 release-linux 负责，这两条流水线可能先于它上传完，不能在这里要求。
 set -eu
 
 cd "$(dirname "$0")/../.."
 
+expected=${1:-}
+sums=${2:-SHA256SUMS.txt}
+if [ -n "$expected" ] && [ -z "${2:-}" ]; then
+  echo "用法: verify-release-assets.sh [<wheel 标签子串> <校验文件名>]" >&2
+  exit 2
+fi
+
 API=${CNB_API_ENDPOINT:-https://api.cnb.cool}
-REPO=${CNB_REPO_SLUG_LOWERCASE:-$CNB_REPO_SLUG}
-TAG=${CNB_BRANCH}
+REPO=${CNB_REPO_SLUG_LOWERCASE:-${CNB_REPO_SLUG:-}}
+TAG=${CNB_BRANCH:-}
+[ -n "$REPO" ] || { echo "缺少 CNB_REPO_SLUG" >&2; exit 1; }
+[ -n "$TAG" ] || { echo "缺少 CNB_BRANCH（tag 名）" >&2; exit 1; }
 
 command -v curl >/dev/null 2>&1 || apk add --no-cache curl >/dev/null
 
@@ -19,16 +34,27 @@ json=$(curl -fsS \
   "$API/$REPO/-/releases/tags/$TAG")
 
 missing=0
-for name in "SHA256SUMS.txt" "RELEASE_NOTES.md"; do
-  if ! printf '%s' "$json" | grep -Eq "\"name\"[[:space:]]*:[[:space:]]*\"$name\""; then
-    echo "missing release asset: $name" >&2
+if ! printf '%s' "$json" | grep -Eq "\"name\"[[:space:]]*:[[:space:]]*\"$sums\""; then
+  echo "missing release asset: $sums" >&2
+  missing=1
+fi
+
+if [ -n "$expected" ]; then
+  if ! printf '%s' "$json" |
+    grep -Eq "\"name\"[[:space:]]*:[[:space:]]*\"[^\"]*${expected}[^\"]*\.whl\""; then
+    echo "missing release asset: *${expected}*.whl" >&2
     missing=1
   fi
-done
-
-if ! printf '%s' "$json" | grep -Eq '"name"[[:space:]]*:[[:space:]]*"[^"]+\.whl"'; then
-  echo "missing release asset: *.whl" >&2
-  missing=1
+else
+  if ! printf '%s' "$json" | grep -Eq '"name"[[:space:]]*:[[:space:]]*"[^"]+\.whl"'; then
+    echo "missing release asset: *.whl" >&2
+    missing=1
+  fi
+  if ! printf '%s' "$json" |
+    grep -Eq '"name"[[:space:]]*:[[:space:]]*"RELEASE_NOTES\.md"'; then
+    echo "missing release asset: RELEASE_NOTES.md" >&2
+    missing=1
+  fi
 fi
 
 if [ "$missing" -ne 0 ]; then
@@ -36,4 +62,8 @@ if [ "$missing" -ne 0 ]; then
   exit 1
 fi
 
-echo "release $TAG assets OK（校验文件 + 说明 + 至少一个 wheel）"
+if [ -n "$expected" ]; then
+  echo "release $TAG assets OK（$sums + *$expected*.whl）"
+else
+  echo "release $TAG assets OK（校验文件 + 说明 + 至少一个 wheel）"
+fi

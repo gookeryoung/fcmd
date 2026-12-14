@@ -35,17 +35,18 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 
 | 平台标签 | 产出环境 | 状态 |
 | --- | --- | --- |
-| `win_amd64` | 维护者的 Windows 机器（`make wheel`），PyO3 需 MSVC | P0，0.1.0 / 0.1.1 / 0.4.0 已发布 |
-| `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 / 0.1.1 / 0.4.0 已发布（glibc 2.34+，见 ADR 0010） |
-| `manylinux_2_34_aarch64` | CNB `cnb:arch:arm64:v8` 节点 | P1（未接入；CNB 原生支持 ARM） |
-| `musllinux_1_2_x86_64` | CNB Alpine 镜像 + `rust` | P1（未接入） |
+| `win_amd64` | 维护者的 Windows 机器（`make wheel`），PyO3 需 MSVC | P0，0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 已发布 |
+| `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 已发布（glibc 2.34+，见 ADR 0010） |
+| `manylinux_2_34_aarch64` | CNB `release-aarch64`（`cnb:arch:arm64:v8`） | P1，流水线已接入；首个 tag 实跑后改为「已发布」 |
+| `musllinux_1_2_x86_64` | CNB `release-musllinux`（Alpine 3.20 原生构建） | P1，流水线已接入；首个 tag 实跑后改为「已发布」 |
 
 CNB 直接在 bookworm 上构建，产出的是 `manylinux_2_34`（glibc 2.34+）；[ADR 0010](../adr/0010-glibc-baseline-2-34.md)
 把 2.34 定为 Linux x86_64 的唯一基线，不再产 2.17 的 x86_64 wheel。Ubuntu 20.04 及更老的发行版
 没有可用 wheel，只能从 sdist 构建（需要 Rust）。
 
-aarch64 与 musllinux 还没接入：前者要用 CNB 的 `cnb:arch:arm64:v8` 节点单独跑一条流水线，
-后者要用 Alpine 镜像自己装 Rust；两者都不在 P0，接入时按 `docs/releasing.md` 在对应平台手工装一次。
+aarch64 与 musllinux 已由 [ADR 0011](../adr/0011-release-only-on-cnb.md) 的 P1 接入：前者走 CNB 的
+`cnb:arch:arm64:v8` 节点，后者在 Alpine 3.20 里用 rustup 装的 1.100.0 原生构建。两条流水线都先断言
+wheel 标签再装包冒烟；首个 tag 实跑通过前，状态只写「流水线已接入」，不写「已支持」。
 
 **macOS 不在支持范围内**：不产 `macosx_*` wheel，也不为它维护 runner。用户说明里写清这一点。
 
@@ -101,11 +102,15 @@ code = main(["doctor", "--json"])   # 返回退出码，不调用 sys.exit
 
 | 平台 | 负责 | 产物 |
 | --- | --- | --- |
-| CNB | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel + sdist + Release；PyPI 的 Linux 组 | CNB Release 附件 / PyPI（`manylinux_2_34_x86_64` + `.tar.gz`） |
+| CNB `release-linux` | 门禁（fmt / clippy / test / 治理）+ Linux x86_64 glibc wheel + sdist + Release | CNB Release 附件 / PyPI（`manylinux_2_34_x86_64` + `.tar.gz` + `SHA256SUMS.txt`） |
+| CNB `release-aarch64` | `cnb:arch:arm64:v8` 节点上的 aarch64 wheel | CNB Release 附件 / PyPI（`manylinux_2_34_aarch64` + `SHA256SUMS-aarch64.txt`） |
+| CNB `release-musllinux` | Alpine 3.20 原生构建的 musl wheel | CNB Release 附件 / PyPI（`musllinux_1_2_x86_64` + `SHA256SUMS-musllinux.txt`） |
 | 维护者的 Windows 机器 | Windows wheel（`make wheel` 后 `uv publish` 补发） | PyPI（`win_amd64`） |
 
 仓库只有 CNB 一个远程，`.github/` 里只留 `audit.yml` 作参考，不参与发版。
 CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Windows 节点，
 而 PyO3 的 `win_amd64` 需要 MSVC 链接，所以 Windows wheel 只能在本机产出（ADR 0011）。
+三条 CNB 发版流水线并行：Release 由 `release-linux` 创建，另外两条等它就绪后再补附件；
+校验文件按平台各写一份，避免同名附件在 Release 里互相覆盖。
 
 PyPI 上文件名不重叠，由 `uv publish --check-url` 保证先后补发不冲突（ADR 0009）。

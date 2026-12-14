@@ -1,6 +1,6 @@
 # ADR 0011: 发版只走 CNB，Windows wheel 由本机补发
 
-Status: Implemented
+Status: Accepted
 Date: 2026-12-14
 Related: `.cnb.yml`、`.github/workflows/`、[S0002](../specs/0002-distribution.md)、[ADR 0009](0009-cnb-pypi-publishing.md)、[ADR 0010](0010-glibc-baseline-2-34.md)
 
@@ -25,6 +25,7 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
 | D3 | GitHub 工作流 | 删除 `release-wheels.yml`；`.github/` 只留 `audit.yml` 参考，不参与发版 | 死代码会误导后来者按不存在的产线排期 | 保留并标注「未启用」：仍然占着文档与检索噪音 | `.github/workflows/` |
 | D4 | aarch64 / musllinux | P1 再做；aarch64 用 CNB `cnb:arch:arm64:v8` 节点，musl 用 Alpine 镜像自装 Rust | CNB 原生支持 ARM；两者都需要独立流水线与实机验证，不属于本轮 | 在 amd64 上交叉编译：没有 Docker，工具链要自己拼 | `S0002`、`docs/releasing.md` |
 | D5 | 文件集合 | 每个 tag：CNB 出 `manylinux_2_34_x86_64.whl` + `.tar.gz` + `SHA256SUMS.txt`；本机出 `win_amd64.whl` | 四个文件互不重名，`uv publish --check-url` 幂等 | 只发 sdist：Windows 用户要装 Rust | `docs/releasing.md` §4/§5 |
+| D6 | P1 产物与附件 | aarch64 / musllinux 各开一条 tag 流水线；`release-linux` 建 Release，另两条等它就绪后补附件；校验文件按平台分开 | 三条流水线并行，runner 架构不同、无法共享 workspace；同名附件会在 Release 里互相覆盖 | 塞进 `release-linux` 一条流水线：runner 架构在流水线级别固定，做不到 | `.cnb.yml`、`scripts/ci/wait-release.sh`、`scripts/ci/checksum.sh` |
 
 ## 不变量
 
@@ -37,8 +38,8 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
 
 ### 兼容与迁移
 
-无破坏性变更：已经发布的 0.1.0 / 0.1.1 / 0.4.0 文件不受影响。之后的发版不再产生
-`manylinux_2_17_*` 与 `musllinux_*`，直到 P1 接入。
+无破坏性变更：已经发布的 0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 文件不受影响。之后的发版不再产生
+`manylinux_2_17_*`；`musllinux_*` 与 aarch64 由 P1 恢复（见下）。
 
 ### 边界与例外
 
@@ -49,10 +50,30 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
 - P1 的目标标签以 S0002 为准（`manylinux_2_34_aarch64`、`musllinux_1_2_x86_64`）；未在目标平台
   实装前只写「CI 已构建」，不写「已支持」。
 
+### P1 实施（2026-12-14）
+
+三条 `tag_push` 流水线并行，产物与附件按平台拆开：
+
+| 流水线 | 构建环境 | 产物 | 附件 |
+| --- | --- | --- | --- |
+| `release-linux` | `cnb:arch:amd64`（bookworm） | `manylinux_2_34_x86_64` wheel + sdist | `SHA256SUMS.txt`、说明、README |
+| `release-aarch64` | `cnb:arch:arm64:v8`（bookworm） | `manylinux_2_34_aarch64` wheel | `SHA256SUMS-aarch64.txt` |
+| `release-musllinux` | `alpine:3.20` 原生构建 | `musllinux_1_2_x86_64` wheel | `SHA256SUMS-musllinux.txt` |
+
+- Release 由 `release-linux` 创建；另两条在上传前轮询 `releases/tags/<tag>`（默认最多 30 分钟），
+  避免先跑完时上传 404。PyPI 侧三条各自 `--check-url` 补自己那份，文件名不重叠。
+- musl 在 Alpine 原生构建：`apk` 装 Python 头文件，`rustup` 固定 1.100.0（Alpine 仓库的 Rust 低于
+  MSRV 1.90），dist 走 rsproxy 镜像。绝不在 glibc 主机上 `musl-gcc` 交叉。
+- 三条流水线都先跑 `scripts/ci/check-wheel-tag.sh`：标签由构建主机决定，错了不会在构建时报错，
+  只会在用户 `pip install` 时变成「找不到匹配版本」，必须当场红。
+- 每个平台一份校验文件：同名 `SHA256SUMS.txt` 传进同一个 Release 会互相覆盖，只剩最后一组。
+
 ## 测试清单
 
 - 手动：`make wheel` + `make wheel-smoke` 在 Windows 上通过；
+- 手动：`check-wheel-tag.sh` 在 dist 为空、wheel 多于一个、标签不符时失败；
 - CI：`release-linux` 在 tag 上产出 Release，附件含 wheel / sdist / SHA256SUMS；
+- CI：首个 tag 跑通 `release-aarch64` 与 `release-musllinux`，附件含本平台 wheel 与校验文件；
 - 文档：`make doc-lint` + `make adr-check`。
 
 ## 分期
@@ -74,10 +95,14 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `.cnb.yml`、`.github/workflows/`、`docs/releasing.md`、`docs/specs/0002-distribution.md` | `scripts/ci/wheel-smoke.sh` | `feea54c` |
+| P1 | 进行中 | `.cnb.yml`、`scripts/ci/build-wheel-musl.sh`、`scripts/ci/check-wheel-tag.sh`、`scripts/ci/wait-release.sh` | 待首个 tag 跑通 `release-aarch64` / `release-musllinux` | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已落地
-- 已完成：删掉 GitHub 发版工作流；S0002 / 发布指南改为「CNB + 本机 Windows」；ADR 0009 D1 同步
-- 下一步：P1 接 aarch64 / musllinux；观察 Windows 补发是否值得脚本化
-- 已知坑：CNB 没有 Windows 节点；`cnb:arch:arm64:v8` 需要单独流水线，不能和 amd64 共用 workspace
+- 当前阶段：P0 已落地；P1 的流水线与脚本已就绪，等首个 tag 实跑
+- 已完成：P1 三条流水线（x86_64 / aarch64 / musllinux）拆开并行；musl 在 Alpine 原生构建；
+  Release 附件按平台等待与补传；wheel 标签断言
+- 下一步：下一个 `v*` tag 观察 `release-aarch64` / `release-musllinux`；通过后把 P1 改为「已落地」
+  并回填提交号，S0002 的状态同步改为「已发布」
+- 已知坑：CNB 没有 Windows 节点；`cnb:arch:arm64:v8` 不能和 amd64 共用 workspace 与 target 缓存；
+  Alpine 仓库的 Rust 低于 MSRV；三条流水线并行时 Release 可能尚未创建

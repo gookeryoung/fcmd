@@ -139,6 +139,7 @@ PyPI 放在最后：CNB Release 已经建好、附件已回查，即使发布失
 - 已完成：release 流水线增加 sdist 与 PyPI 发布步骤；缺令牌时跳过；`imports` 已打开；
   0.4.1 由 CNB 自动发布 `manylinux_2_34_x86_64` wheel + `fcmd-0.4.1.tar.gz`，
   SHA256 与 Release 附件一致；`win_amd64` 由本机补发
-- 下一步：补 aarch64 / musllinux wheel（ADR 0011 的 P1）
+- 下一步：aarch64 / musllinux wheel 已由 ADR 0011 的 P1 接入（`release-aarch64` / `release-musllinux`），
+  待首个 tag 实跑验证
 - 已知坑：密钥仓库只能在 Web 建（Git 禁 clone/push）；PyPI 文件名一旦用过（即使删除）不可复用；
   CNB 直连构建的 glibc 基线是 2.34，不是 2.17
