@@ -146,7 +146,7 @@ mod tests {
     use super::*;
 
     fn quiet_ctx() -> Ctx {
-        Ctx::resolve(false, true, 0, crate::context::ColorMode::Never)
+        Ctx::without_config(false, true, 0, Some(crate::context::ColorMode::Never))
     }
 
     #[test]

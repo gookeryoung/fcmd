@@ -43,7 +43,8 @@ Related: `Cargo.toml`、`pyproject.toml`、`crates/*`、`.cnb.yml`、`.github/wo
 - **I4 注册表自证**：`crab tools` 的列表由 clap 命令树生成，不允许出现第二份工具清单。
 - **I5 版本单源**：任何 crate / pyproject 出现手写版本号即失败。→ H10
 - **I6 测试隔离**：测试只写 `CRAB_HOME` 指向的临时目录，不联网、不读真实 `~/.crab`。→ H7
-- **I7 静默写盘**：P0 工具对用户目录的唯一写操作是 `doctor` 的写探针（建目录 + 写删一个临时文件）。
+- **I7 静默写盘**：P0 工具对用户目录的唯一写操作是 `doctor` 的写探针（建目录 + 写删一个临时文件）；
+  `config set` / `unset` 只在用户显式调用时写 `$CRAB_HOME/config.toml`。→ H9
 - **I8 构建可复现**：wheel 构建的解释器由 uv 提供，maturin 版本有范围约束，abi3 保证一个 wheel 覆盖 3.10+。
 
 ## 方案
@@ -151,17 +152,31 @@ uvx --from ./dist/crab_cli-0.1.0-...whl crab doctor   # 本地验证
   - `crab-cli` 被抢注 → 发版前先占用（人工动作，见交接）。
   - 两个发布者不一致 → 同一个 tag、同一份 `SHA256SUMS.txt`，发布后回查附件。
 
+### P1 依赖增量（2026-12-14）
+
+配置与补全各引入一个库，都是 MIT / Apache-2.0 双许可、纯 Rust、无 `unsafe`：
+
+| 依赖 | 版本 | 用途 | 代价 |
+| --- | --- | --- | --- |
+| `toml` | 0.8.23 | 解析 `$CRAB_HOME/config.toml`（serde） | 间接带 `toml_edit` / `winnow` / `indexmap` 等 9 个包 |
+| `clap_complete` | 4.6 | 从同一棵 clap 命令树生成补全 | 复用 clap，不引入第二份命令定义 |
+
+两者都满足 MSRV 1.90（`toml` 0.8 要求 1.66+）。Windows wheel 从 481 KB 增至 708 KB（+227 KB），
+`uvx` 启动实测 108–122 ms，仍在 120 ms 预算附近；若后续超预算，优先把 `toml` 换成更小的解析器
+或改成惰性加载，而不是牺牲 `--json` 契约。
+
 ## 落地状态（随实现更新）
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `crates/crab-core/src/lib.rs`、`crates/crab-cli/src/lib.rs`、`crates/crab-py/src/lib.rs`、`python/crab/__main__.py`、`scripts/make.sh`、`.cnb.yml` | `crates/crab-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | `803b781` |
-| P1 | 未开始 | — | — | — |
+| P1 | 进行中 | `crates/crab-core/src/config.rs`、`crates/crab-cli/src/tools/{config,completions}.rs`、`scripts/ci/build-sdist.sh`（已落地：config / completions / sdist） | `crates/crab-core/src/config.rs` 单测、`cli_e2e.rs` | 待填 |
 | P2 | 未开始 | — | — | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0（骨架与分发链路已跑通，首次提交已完成）
-- 已完成：workspace / 三个 crate / 三个工具 / wheel 构建与 uvx 冒烟 / 治理门禁 / 两套 CI 骨架 / 文档 / MIT 许可
-- 下一步：写 P1 工具；开 PyPI 发布（仓库变量 PUBLISH_PYPI=true）；补 Linux aarch64 / musllinux wheel
-- 已知坑：`uvx` 必须带 `--from`（发行名 ≠ 命令名）；maturin 构建需要 `PYO3_PYTHON`；Windows wheel 必须在 Windows 上构建
+- 当前阶段：P1（配置、补全、sdist 已落地；其余分发项未开始）
+- 已完成：workspace / 三个 crate / 工具（doctor / hash / json / wc / config / completions / tools）/ wheel + sdist / uvx 冒烟 / 治理门禁 / 两套 CI 骨架 / 文档 / MIT 许可
+- 下一步：继续补工具；aarch64 / musllinux wheel；开 PyPI 发布（仓库变量 `PUBLISH_PYPI=true`）；依赖漏洞审计
+- 已知坑：`uvx` 必须带 `--from`（发行名 ≠ 命令名）；maturin 构建需要 `PYO3_PYTHON`；Windows wheel 必须在 Windows 上构建；
+  配置文件写坏时普通命令退出 3，`doctor` / `config` 仍可运行

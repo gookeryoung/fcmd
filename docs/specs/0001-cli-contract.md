@@ -21,6 +21,8 @@ crab [全局开关] <工具> [工具参数]
 | `hash` | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
 | `json` | 校验、格式化、压缩 JSON | P0 |
 | `wc` | 行数、词数、字节数 | P0 |
+| `config` | 读写 `$CRAB_HOME/config.toml` | P1 |
+| `completions` | 生成 shell 补全脚本 | P1 |
 | `tools` | 列出全部工具及一句话说明（由 clap 树生成） | P0 |
 
 `crab` 不带子命令时打印帮助并退出 2（`arg_required_else_help`）。
@@ -32,7 +34,7 @@ crab [全局开关] <工具> [工具参数]
 | `--json` | 以 JSON 信封输出 | 关 |
 | `-q, --quiet` | 只输出错误（`--json` 下错误仍走信封） | 关 |
 | `-v, --verbose` | 增加诊断输出，可重复 | 0 |
-| `--color` | 颜色策略：`auto` / `always` / `never` | `auto` |
+| `--color` | 颜色策略：`auto` / `always` / `never` | `auto`（可被配置文件覆盖） |
 
 `auto` 同时要求「stdout 是终端」且「未设置 `NO_COLOR`」；`always` 忽略这两个条件（`--quiet` 仍然不输出装饰）。
 
@@ -94,6 +96,7 @@ crab [全局开关] <工具> [工具参数]
 ```
 
 - `runtime`：`native` 或 `python`；
+- `checks` 含 `config` 项：配置文件不可解析时 `ok:false`，但 `doctor` 本身仍能运行；
 - `failed`：未通过项数量；`--advisory` 时不改变退出码。
 
 ### `json`
@@ -126,15 +129,39 @@ crab [全局开关] <工具> [工具参数]
 - 「词」按 ASCII 空白分隔，UTF-8 多字节字符不会被拆开；
 - 文本输出与 `-` 输入的对齐方式：`<8 宽数字>  <source>`。
 
+### `config`
+
+`config` 管理 `$CRAB_HOME/config.toml`，子命令：`path` / `list` / `get <key>` / `set <key> <value>` / `unset <key>`。
+键只有三个：`output`（`text` / `json`）、`color`（`auto` / `always` / `never`）、`quiet`（`true` / `false`）。
+
+```json
+{"path":"C:\\Users\\x\\.crab\\config.toml","exists":true,"values":{"output":"json","color":"never"}}
+```
+
+- `get` 在键未设置时退出 3；`unset` 对不存在的键返回 `removed:false` 且退出 0（幂等）；
+- `set` 的取值非法退出 4；写入前会重新解析整份文件，注释与键顺序保留；
+- 配置文件解析失败时，除 `doctor` / `config` 外的命令退出 3，并在 `--json` 下给出 `kind:"precondition"`；
+- `doctor` / `config` 自身不读配置默认值（否则坏配置会让修复入口也起不来），需要 JSON 时显式 `--json`。
+
+### `completions`
+
+```json
+{"shell":"bash","script":"_crab() { ... }"}
+```
+
+- 参数是 `bash` / `zsh` / `fish` / `powershell` / `elvish`；
+- 文本模式把脚本原样写到 stdout，不修改任何 rc 文件；`--json` 把脚本放进信封。
+
 ## 环境变量
 
 | 变量 | 作用 | 优先级 |
 | --- | --- | --- |
 | `CRAB_HOME` | 数据目录，缺省 `~/.crab` | 高于内置默认，低于 CLI 参数 |
-| `CRAB_OUTPUT` | 设为 `json` 等价于默认 `--json` | 低于显式 `--json` |
+| `CRAB_OUTPUT` | `json` 等价于默认 `--json`；`text` 可压过配置文件里的 `json` | 低于显式 `--json` |
 | `NO_COLOR` | 非空即禁用颜色 | 低于 `--color always` |
 
-配置优先级（P1 接入 `config.toml` 后生效）：CLI 参数 > 环境变量 > `$CRAB_HOME/config.toml` > 内置默认。
+配置优先级：CLI 参数 > 环境变量 > `$CRAB_HOME/config.toml` > 内置默认。
+`--color` 未显式给出时才读取配置文件里的 `color`；`--quiet` 与配置里的 `quiet` 取或。
 
 ## 标准输入
 

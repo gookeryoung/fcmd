@@ -4,10 +4,27 @@
 //! 摘要值正确。具体工具的业务边界测试放在各工具的 `#[cfg(test)]` 里。
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+
+fn base_home() -> &'static PathBuf {
+    static HOME: OnceLock<PathBuf> = OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = std::env::temp_dir().join(format!("crab-e2e-{}", std::process::id()));
+        std::fs::create_dir_all(&home).expect("建 E2E 临时目录");
+        home
+    })
+}
 
 fn crab() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_crab"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_crab"));
+    // 测试隔离（H7）：绝不读用户真实的 ~/.crab 配置，也不让外部环境变量改变默认值。
+    command
+        .env("CRAB_HOME", base_home())
+        .env_remove("CRAB_OUTPUT")
+        .env_remove("NO_COLOR");
+    command
 }
 
 fn run(args: &[&str]) -> (i32, String, String) {
@@ -41,6 +58,26 @@ fn run_with_stdin(args: &[&str], input: &[u8]) -> (i32, String, String) {
     )
 }
 
+fn temp_home(name: &str) -> PathBuf {
+    let home = std::env::temp_dir().join(format!("crab-e2e-config-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).expect("建配置测试目录");
+    home
+}
+
+fn run_in(home: &Path, args: &[&str]) -> (i32, String, String) {
+    let output = crab()
+        .env("CRAB_HOME", home)
+        .args(args)
+        .output()
+        .expect("无法启动 crab 二进制");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+    )
+}
+
 #[test]
 fn version_reports_product_name() {
     let (code, stdout, _) = run(&["--version"]);
@@ -53,7 +90,15 @@ fn version_reports_product_name() {
 fn help_lists_every_tool() {
     let (code, stdout, _) = run(&["--help"]);
     assert_eq!(code, 0);
-    for tool in ["doctor", "hash", "json", "wc", "tools"] {
+    for tool in [
+        "doctor",
+        "hash",
+        "json",
+        "wc",
+        "config",
+        "completions",
+        "tools",
+    ] {
         assert!(stdout.contains(tool), "--help 里缺少 {tool}：\n{stdout}");
     }
 }
@@ -205,4 +250,97 @@ fn wc_missing_file_is_failure() {
     let (code, _, stderr) = run(&["wc", "definitely-missing-file.txt"]);
     assert_eq!(code, 1);
     assert!(stderr.contains("无法读取"), "实际 stderr：{stderr}");
+}
+
+#[test]
+fn config_set_changes_default_output() {
+    let home = temp_home("output");
+    let (code, _, stderr) = run_in(&home, &["config", "set", "output", "json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let (code, stdout, _) = run_in(&home, &["tools"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|_| panic!("配置 output=json 后 tools 应输出 JSON：{stdout}"));
+    assert_eq!(value["tool"], "tools");
+}
+
+#[test]
+fn config_list_and_get_report_file_values() {
+    let home = temp_home("list");
+    assert_eq!(run_in(&home, &["config", "set", "color", "never"]).0, 0);
+
+    let (code, stdout, _) = run_in(&home, &["config", "list", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["values"]["color"], "never");
+    assert_eq!(value["data"]["exists"], true);
+
+    let (code, stdout, _) = run_in(&home, &["config", "get", "color"]);
+    assert_eq!(code, 0);
+    assert_eq!(stdout.trim(), "never");
+}
+
+#[test]
+fn config_get_unset_is_precondition() {
+    let home = temp_home("get-unset");
+    let (code, _, stderr) = run_in(&home, &["config", "get", "output"]);
+    assert_eq!(code, 3);
+    assert!(stderr.contains("未设置"), "实际 stderr：{stderr}");
+}
+
+#[test]
+fn config_set_rejects_invalid_value() {
+    let home = temp_home("invalid");
+    let (code, _, stderr) = run_in(&home, &["config", "set", "color", "purple"]);
+    assert_eq!(code, 4, "非法取值是数据错误");
+    assert!(
+        stderr.contains("auto / always / never"),
+        "实际 stderr：{stderr}"
+    );
+}
+
+#[test]
+fn broken_config_blocks_normal_commands_but_doctor_reports_it() {
+    let home = temp_home("broken");
+    std::fs::write(home.join("config.toml"), "colour = \"red\"\n").expect("写坏配置");
+
+    let (code, stdout, _) = run_in(&home, &["tools", "--json"]);
+    assert_eq!(code, 3, "坏配置必须让普通命令退出 3");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["error"]["kind"], "precondition");
+
+    let (code, stdout, _) = run_in(&home, &["doctor", "--advisory", "--json"]);
+    assert_eq!(code, 0, "advisory 模式不改退出码");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let checks = value["data"]["checks"].as_array().expect("checks 不是数组");
+    let config = checks
+        .iter()
+        .find(|check| check["name"] == "config")
+        .expect("doctor 应报告 config 检查");
+    assert_eq!(config["ok"], false);
+}
+
+#[test]
+fn completions_bash_emits_script() {
+    let (code, stdout, _) = run(&["completions", "bash"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains("_crab"), "补全脚本缺少函数名");
+    assert!(stdout.contains("complete -F _crab"), "补全脚本缺少注册行");
+}
+
+#[test]
+fn completions_json_envelope_carries_script() {
+    let (code, stdout, _) = run(&["completions", "bash", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "completions");
+    assert_eq!(value["data"]["shell"], "bash");
+    assert!(
+        value["data"]["script"]
+            .as_str()
+            .unwrap_or("")
+            .contains("_crab")
+    );
 }

@@ -7,6 +7,8 @@
 uvx --from crab-cli crab tools
 uvx --from crab-cli crab hash README.md
 uvx --from crab-cli crab doctor --json
+uvx --from crab-cli crab config set output json
+uvx --from crab-cli crab completions bash > crab.bash
 ```
 
 > PyPI 上的发行名是 `crab-cli`，命令行名是 `crab`（两者不同名，uvx 需要 `--from`）。
@@ -21,6 +23,8 @@ uvx --from crab-cli crab doctor --json
 | `crab hash` | 文件 / 标准输入的 SHA-256 / SHA-512，`--json` 可批量 |
 | `crab json` | 校验、格式化、压缩 JSON（文件或标准输入） |
 | `crab wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
+| `crab config` | 读写 `$CRAB_HOME/config.toml`（`output` / `color` / `quiet`） |
+| `crab completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
 | `crab tools` | 工具索引（直接遍历 clap 命令树，不会漂） |
 
 设计约束只有三条：**一个入口**（不按工具拆 PyPI 包）、**一套退出码**、**每个工具都有 `--json`**。

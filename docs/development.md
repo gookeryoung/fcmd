@@ -87,6 +87,21 @@ maturin 通过 `PYO3_PYTHON` 找解释器；`scripts/ci/build-wheel.sh` 会优�
 | 变量 | 作用 |
 | --- | --- |
 | `CRAB_HOME` | 数据目录（缺省 `~/.crab`） |
-| `CRAB_OUTPUT` | 设为 `json` 等价默认 `--json` |
+| `CRAB_OUTPUT` | `json` 等价默认 `--json`；`text` 可压过配置文件里的 `json` |
 | `NO_COLOR` | 非空禁用颜色 |
 | `PYO3_PYTHON` | 构建 wheel 时指定解释器（仅构建期） |
+
+## 9. 配置文件
+
+`$CRAB_HOME/config.toml` 只有三个键：`output`、`color`、`quiet`。用 `crab config` 读写，
+不要手工拼整份文件；`set` / `unset` 会保留注释与键顺序。
+
+```bash
+crab config path
+crab config set output json
+crab config get output
+crab config unset output
+```
+
+优先级：CLI 参数 > 环境变量 > 配置文件 > 内置默认。配置文件写坏时，
+除 `doctor` / `config` 外的命令退出 3——`doctor` 报告问题，`crab config` 用来修。

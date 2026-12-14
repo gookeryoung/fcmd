@@ -75,7 +75,31 @@ pub fn run(ctx: &Ctx, args: &DoctorArgs, verbosity: u8) -> ToolResult {
         detail: home_detail,
     });
 
-    // 4. 解释器：只有 Python 形态才有意义，native 下不出现，避免噪音。
+    // 4. 配置文件：存在则必须能解析。doctor 自己用「无配置」上下文启动，
+    //    所以坏配置也能被报告出来，而不是让 doctor 本身起不来。
+    let config_path = crab_core::config::path_in(&ctx.home);
+    let (config_ok, config_detail) = match crab_core::config::load(&ctx.home) {
+        Ok(config) => (
+            true,
+            format!(
+                "{}（{}）",
+                config_path.display(),
+                if config.is_empty() {
+                    "未设置"
+                } else {
+                    "已加载"
+                }
+            ),
+        ),
+        Err(err) => (false, err.to_string()),
+    };
+    checks.push(Check {
+        name: "config",
+        ok: config_ok,
+        detail: config_detail,
+    });
+
+    // 5. 解释器：只有 Python 形态才有意义，native 下不出现，避免噪音。
     if runtime::runtime() == Runtime::Python {
         let version = runtime::python_version();
         checks.push(Check {

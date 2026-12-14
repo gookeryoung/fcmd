@@ -42,9 +42,9 @@ pub struct Cli {
     #[arg(short, long, global = true)]
     pub quiet: bool,
 
-    /// 颜色策略
-    #[arg(long, global = true, value_enum, default_value_t = ColorWhen::Auto)]
-    pub color: ColorWhen,
+    /// 颜色策略（默认 auto；配置文件可提供默认值）
+    #[arg(long, global = true, value_enum)]
+    pub color: Option<ColorWhen>,
 
     #[command(subcommand)]
     pub command: Commands,
@@ -60,8 +60,22 @@ pub enum Commands {
     Json(tools::json::JsonArgs),
     /// 统计行数、词数、字节数
     Wc(tools::wc::WcArgs),
+    /// 读写 $CRAB_HOME/config.toml
+    Config(tools::config::ConfigArgs),
+    /// 生成 bash / zsh / fish / PowerShell 补全脚本
+    Completions(tools::completions::CompletionsArgs),
     /// 列出全部工具及其一句话说明
     Tools,
+}
+
+impl From<ColorWhen> for ColorMode {
+    fn from(value: ColorWhen) -> Self {
+        match value {
+            ColorWhen::Auto => ColorMode::Auto,
+            ColorWhen::Always => ColorMode::Always,
+            ColorWhen::Never => ColorMode::Never,
+        }
+    }
 }
 
 impl Commands {
@@ -71,6 +85,8 @@ impl Commands {
             Self::Hash(_) => tools::hash::NAME,
             Self::Json(_) => tools::json::NAME,
             Self::Wc(_) => tools::wc::NAME,
+            Self::Config(_) => tools::config::NAME,
+            Self::Completions(_) => tools::completions::NAME,
             Self::Tools => tools::list::NAME,
         }
     }
@@ -112,12 +128,23 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         }
     };
 
-    let color = match cli.color {
-        ColorWhen::Auto => ColorMode::Auto,
-        ColorWhen::Always => ColorMode::Always,
-        ColorWhen::Never => ColorMode::Never,
+    let mode = cli.color.map(ColorMode::from);
+
+    // doctor 与 config 必须能在「配置是坏的」前提下运行：
+    // 前者用来诊断，后者用来修。其余命令遇到坏配置直接退出 3，不静默忽略。
+    let diagnostics = matches!(&cli.command, Commands::Doctor(_) | Commands::Config(_));
+    let ctx = if diagnostics {
+        Ctx::without_config(cli.json, cli.quiet, cli.verbose, mode)
+    } else {
+        match Ctx::resolve(cli.json, cli.quiet, cli.verbose, mode) {
+            Ok(ctx) => ctx,
+            Err(err) => {
+                let fallback = Ctx::without_config(cli.json, cli.quiet, cli.verbose, mode);
+                Printer::new(&fallback, "crab").error(&err);
+                return err.exit_code().as_i32();
+            }
+        }
     };
-    let ctx = Ctx::resolve(cli.json, cli.quiet, cli.verbose, color);
     let tool = cli.command.name();
 
     let result = match &cli.command {
@@ -125,6 +152,8 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Hash(args) => tools::hash::run(&ctx, args, cli.verbose),
         Commands::Json(args) => tools::json::run(&ctx, args),
         Commands::Wc(args) => tools::wc::run(&ctx, args),
+        Commands::Config(args) => tools::config::run(&ctx, args),
+        Commands::Completions(args) => tools::completions::run(&ctx, args),
         Commands::Tools => tools::list::run(&ctx),
     };
 
