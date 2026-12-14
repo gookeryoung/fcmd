@@ -11,6 +11,15 @@ pub const ENV_HOME: &str = "CRAB_HOME";
 pub const ENV_OUTPUT: &str = "CRAB_OUTPUT";
 pub const ENV_NO_COLOR: &str = "NO_COLOR";
 
+/// 颜色策略。`Auto` 还要求 stdout 是终端且未设置 `NO_COLOR`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ColorMode {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
 #[derive(Debug, Clone)]
 pub struct Ctx {
     /// 数据目录：`$CRAB_HOME`，缺省 `~/.crab`。
@@ -27,7 +36,7 @@ pub struct Ctx {
 
 impl Ctx {
     /// 从环境变量解析。参数由实现方（clap）传入，核心层不依赖 clap。
-    pub fn resolve(json: bool, quiet: bool, verbosity: u8, color: bool) -> Self {
+    pub fn resolve(json: bool, quiet: bool, verbosity: u8, mode: ColorMode) -> Self {
         let home = std::env::var_os(ENV_HOME)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
@@ -41,10 +50,16 @@ impl Ctx {
                 .map(|v| v.eq_ignore_ascii_case("json"))
                 .unwrap_or(false);
 
-        let color = color
-            && !quiet
-            && std::env::var_os(ENV_NO_COLOR).is_none()
-            && std::io::stdout().is_terminal();
+        // `--color always` 是显式要求，能压过 NO_COLOR 与「stdout 不是终端」；
+        // 但 `--quiet` 只输出错误，仍然不带装饰。
+        let color = !quiet
+            && match mode {
+                ColorMode::Always => true,
+                ColorMode::Never => false,
+                ColorMode::Auto => {
+                    std::env::var_os(ENV_NO_COLOR).is_none() && std::io::stdout().is_terminal()
+                }
+            };
 
         Self {
             home,
@@ -63,19 +78,27 @@ mod tests {
     #[test]
     fn json_flag_is_sticky() {
         // 显式 --json 必须生效，不受环境变量缺省值影响。
-        let ctx = Ctx::resolve(true, false, 0, false);
+        let ctx = Ctx::resolve(true, false, 0, ColorMode::Never);
         assert!(ctx.json);
     }
 
     #[test]
     fn quiet_disables_color() {
-        let ctx = Ctx::resolve(false, true, 0, true);
+        let ctx = Ctx::resolve(false, true, 0, ColorMode::Always);
         assert!(!ctx.color);
     }
 
     #[test]
+    fn color_modes_are_respected() {
+        // 测试进程的 stdout 不是终端，正好用来区分 auto 与 always。
+        assert!(!Ctx::resolve(false, false, 0, ColorMode::Auto).color);
+        assert!(Ctx::resolve(false, false, 0, ColorMode::Always).color);
+        assert!(!Ctx::resolve(false, false, 0, ColorMode::Never).color);
+    }
+
+    #[test]
     fn home_is_never_empty() {
-        let ctx = Ctx::resolve(false, false, 0, false);
+        let ctx = Ctx::resolve(false, false, 0, ColorMode::Never);
         assert!(!ctx.home.as_os_str().is_empty());
     }
 }

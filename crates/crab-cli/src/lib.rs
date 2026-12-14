@@ -7,7 +7,7 @@
 use std::ffi::OsString;
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
-use crab_core::{Ctx, ExitCode, Printer, runtime};
+use crab_core::{ColorMode, Ctx, ExitCode, Printer, runtime};
 
 pub mod tools;
 
@@ -56,6 +56,8 @@ pub enum Commands {
     Doctor(tools::doctor::DoctorArgs),
     /// 计算摘要：文件、目录批量或标准输入
     Hash(tools::hash::HashArgs),
+    /// 校验、格式化或压缩 JSON
+    Json(tools::json::JsonArgs),
     /// 列出全部工具及其一句话说明
     Tools,
 }
@@ -65,6 +67,7 @@ impl Commands {
         match self {
             Self::Doctor(_) => tools::doctor::NAME,
             Self::Hash(_) => tools::hash::NAME,
+            Self::Json(_) => tools::json::NAME,
             Self::Tools => tools::list::NAME,
         }
     }
@@ -107,9 +110,9 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
     };
 
     let color = match cli.color {
-        ColorWhen::Auto => true,
-        ColorWhen::Always => true,
-        ColorWhen::Never => false,
+        ColorWhen::Auto => ColorMode::Auto,
+        ColorWhen::Always => ColorMode::Always,
+        ColorWhen::Never => ColorMode::Never,
     };
     let ctx = Ctx::resolve(cli.json, cli.quiet, cli.verbose, color);
     let tool = cli.command.name();
@@ -117,6 +120,7 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
     let result = match &cli.command {
         Commands::Doctor(args) => tools::doctor::run(&ctx, args, cli.verbose),
         Commands::Hash(args) => tools::hash::run(&ctx, args, cli.verbose),
+        Commands::Json(args) => tools::json::run(&ctx, args),
         Commands::Tools => tools::list::run(&ctx),
     };
 

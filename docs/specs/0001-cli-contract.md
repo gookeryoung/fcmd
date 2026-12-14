@@ -19,6 +19,7 @@ crab [全局开关] <工具> [工具参数]
 | --- | --- | --- |
 | `doctor` | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
 | `hash` | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
+| `json` | 校验、格式化、压缩 JSON | P0 |
 | `tools` | 列出全部工具及一句话说明（由 clap 树生成） | P0 |
 
 `crab` 不带子命令时打印帮助并退出 2（`arg_required_else_help`）。
@@ -32,7 +33,7 @@ crab [全局开关] <工具> [工具参数]
 | `-v, --verbose` | 增加诊断输出，可重复 | 0 |
 | `--color` | 颜色策略：`auto` / `always` / `never` | `auto` |
 
-`auto` 同时要求「stdout 是终端」且「未设置 `NO_COLOR`」。
+`auto` 同时要求「stdout 是终端」且「未设置 `NO_COLOR`」；`always` 忽略这两个条件（`--quiet` 仍然不输出装饰）。
 
 ## 退出码
 
@@ -93,6 +94,25 @@ crab [全局开关] <工具> [工具参数]
 
 - `runtime`：`native` 或 `python`；
 - `failed`：未通过项数量；`--advisory` 时不改变退出码。
+
+### `json`
+
+格式化（默认）或压缩（`--compact`）时，`data` 带解析后的文档：
+
+```json
+{"source":"a.json","value":{"a":1}}
+```
+
+只校验（`--check`）时只报结论，不回传文档：
+
+```json
+{"source":"a.json","valid":true}
+```
+
+- 输入：一个 FILE，`-` 或省略时读 stdin；stdin 是终端且未给 FILE 时报数据错误（4）；
+- JSON 不合法是数据错误（4），`error.message` 带行号与列号；
+- 字段顺序不保证与输入一致（serde_json 默认按字典序输出）；
+- 文本模式输出格式化结果；`--check` 在文本模式下只打一行成功标记。
 
 ## 环境变量
 

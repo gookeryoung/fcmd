@@ -53,7 +53,7 @@ fn version_reports_product_name() {
 fn help_lists_every_tool() {
     let (code, stdout, _) = run(&["--help"]);
     assert_eq!(code, 0);
-    for tool in ["doctor", "hash", "tools"] {
+    for tool in ["doctor", "hash", "json", "tools"] {
         assert!(stdout.contains(tool), "--help 里缺少 {tool}：\n{stdout}");
     }
 }
@@ -139,4 +139,37 @@ fn no_input_is_data_error() {
         stdout.trim(),
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  -"
     );
+}
+
+#[test]
+fn json_pretty_prints_from_stdin() {
+    let (code, stdout, stderr) = run_with_stdin(&["json"], br#"{"b":1,"a":[true,null]}"#);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert!(stdout.contains("\"a\": ["), "实际输出：{stdout}");
+    assert!(stdout.contains("\"b\": 1"), "实际输出：{stdout}");
+}
+
+#[test]
+fn json_compact_removes_whitespace() {
+    let (code, stdout, _) = run_with_stdin(&["json", "--compact"], b"{\n  \"a\": 1\n}");
+    assert_eq!(code, 0);
+    assert_eq!(stdout.trim(), r#"{"a":1}"#);
+}
+
+#[test]
+fn invalid_json_is_data_error() {
+    let (code, _, stderr) = run_with_stdin(&["json"], b"{oops");
+    assert_eq!(code, 4, "JSON 不合法是数据错误（4）");
+    assert!(stderr.contains("不是合法 JSON"), "实际 stderr：{stderr}");
+}
+
+#[test]
+fn json_check_reports_envelope() {
+    let (code, stdout, _) = run_with_stdin(&["json", "--check", "--json"], b"{\"a\":1}");
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["tool"], "json");
+    assert_eq!(value["data"]["valid"], true);
+    assert_eq!(value["data"]["source"], "-");
 }

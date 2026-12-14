@@ -9,7 +9,7 @@ pub mod error;
 pub mod output;
 pub mod runtime;
 
-pub use context::Ctx;
+pub use context::{ColorMode, Ctx};
 pub use error::{CrabError, ExitCode, ToolResult};
 pub use output::Printer;
 pub use runtime::{Runtime, runtime, set_python_version, set_runtime};
