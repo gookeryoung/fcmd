@@ -283,17 +283,8 @@ PY
 
 cmd_wheel() {
   require uv
-  local py
-  py=$(uv python find 2>/dev/null || true)
-  if [ -z "$py" ]; then
-    step "uv 没有可用解释器，安装 3.13"
-    uv python install 3.13
-    py=$(uv python find 3.13)
-  fi
-  info "解释器：$py"
-  mkdir -p dist
-  PYO3_PYTHON="$py" uvx --from 'maturin>=1.9,<2.0' maturin build --release --out dist
-  ls -lh dist/*.whl 2>/dev/null || true
+  # 构建逻辑只有一份：scripts/ci/build-wheel.sh（CI 与本地走同一入口）。
+  sh scripts/ci/build-wheel.sh
 }
 
 cmd_wheel_smoke() {
