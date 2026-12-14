@@ -74,6 +74,10 @@ crab 任务入口（make <目标>）
   make preflight          开工体检：工具链 + 脏工作区 + 快速门禁
   make check-fast         秒级门禁：台账 + 文档 + ADR + fmt + clippy（不含测试）
   make check              完整门禁：check-fast + cargo test
+  make doc-lint           文档门禁：链接 / 锚点 / 表格列数 / 引用 / 体积
+  make adr                ADR 一览：只列未落地的期（进行中 / 未开始）与代码落点
+  make adr-check          ADR 落地校验：Status、代码落点存在性、提交号
+  make constraint-check   硬约束台账校验（docs/CONSTRAINTS.md）
   make fmt                格式化（cargo fmt --all）
   make clippy             单独跑 clippy（-D warnings）
   make test               单独跑单测与 CLI E2E
@@ -228,6 +232,9 @@ cmd_doc_lint() { run_py scripts/check_docs.py; }
 
 cmd_constraint_check() { run_py scripts/check_constraints.py; }
 
+# 只读视图：哪些 ADR 期还没落地、卡在哪。格式校验仍由 make adr-check 负责。
+cmd_adr() { run_py scripts/adr_status.py; }
+
 cmd_adr_check() { run_py scripts/check_adr.py; }
 
 cmd_audit() {
@@ -368,6 +375,7 @@ case "$CMD" in
   test) cmd_test ;;
   doc-lint) cmd_doc_lint ;;
   constraint-check) cmd_constraint_check ;;
+  adr) cmd_adr ;;
   adr-check) cmd_adr_check ;;
   hooks) cmd_hooks ;;
   gate-report) cmd_gate_report ;;

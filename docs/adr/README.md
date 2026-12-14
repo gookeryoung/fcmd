@@ -44,6 +44,9 @@ git 已经能做归档，仓库不需要第二套。
 
 ## 校验
 
+`make adr` 是只读视图：列出还没落地的期（进行中 / 未开始）与代码落点，方便决定下一步做什么；
+它不替代校验，也不参与门禁。
+
 `make adr-check` 校验本目录（并入 `make check-fast` 与 CI 的 governance stage）：
 
 - `Status` 只能是 `Proposed` / `Accepted` / `Implemented`；

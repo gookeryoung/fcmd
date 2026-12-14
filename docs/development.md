@@ -22,6 +22,7 @@ Windows 上 `make` 必须能找到 Git for Windows 的 `bash.exe`；`Makefile` �
 make preflight      # 工具链 + 脏工作区 + 快速门禁，一条命令回答「能不能开工」
 make check-fast     # 内环：台账 + 文档 + ADR + fmt + clippy（秒级）
 make check          # 提交前：check-fast + cargo test
+make adr            # ADR 未落地项一览（只读，不参与门禁）
 make wheel-smoke    # 改了 pyproject / crab-py / python 时必跑
 make audit          # 依赖漏洞审计（需要 cargo-audit）
 ```
