@@ -1,0 +1,79 @@
+# 发布指南
+
+> 发版是**人工动作**：agent 只准备，不打 tag、不推送、不建 Release、不发布 PyPI
+> （见 `.agents/skills/release/SKILL.md`）。本文件是给人看的检查单。
+
+## 0. 一次性配置（首次发版前）
+
+| 事项 | 位置 | 说明 |
+| --- | --- | --- |
+| 占用 PyPI 名 `crab-cli` | pypi.org | 名字被别人抢注后只能改名 |
+| 配置 PyPI Trusted Publishing | PyPI → Publishing | 绑定 GitHub 仓库与 `release-wheels.yml`，不存 token |
+| 确认 CNB 仓库 slug | `.cnb.yml` | 发布流水线用 `CNB_REPO_SLUG` |
+| 许可证 | `Cargo.toml` / `pyproject.toml` | 当前未定，发版前必须补 |
+
+## 1. 版本与说明
+
+```bash
+make bump V=0.2.0     # 只改 [workspace.package].version
+make version          # 确认所有 crate 都继承 workspace 版本
+```
+
+写 `docs/releases/v0.2.0.md`，三段：
+
+- **包含**：这个版本有什么（用户能感知的能力）；
+- **更新**：修了什么、改了什么行为；
+- **升级说明**：有无破坏性变更（CLI 契约、退出码、配置字段）。没有就写「无」。
+
+## 2. 门禁
+
+```bash
+make check           # fmt + clippy + 单测
+make wheel-smoke     # wheel 构建 + uvx / python -m / import
+make doc-lint        # 文档链接、表格、引用
+```
+
+全绿再往下。失败项如实写在发布说明里，不要藏。
+
+## 3. 提交与打 tag（人工）
+
+```bash
+git add <本次相关路径>
+git commit -m "chore(release): v0.2.0"
+git tag -a v0.2.0 -m "release v0.2.0"
+git push origin main --tags
+```
+
+> agent 可以做到「提交 + 推送分支」，但**打 tag 必须由人执行**。
+
+## 4. CI 会做什么
+
+| 流水线 | 触发 | 产物 |
+| --- | --- | --- |
+| `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux wheel → `SHA256SUMS.txt` → CNB Release |
+| `release-wheels`（GitHub） | `v*` tag / 手动 | Windows、macOS、Linux wheel → PyPI → GitHub Release |
+| `ci-audit` | 每周一 | 依赖漏洞报告（P1） |
+
+两个平台消费同一个 tag，版本号来自同一个源，所以不会出现「PyPI 是 0.2.0、Release 是 0.1.9」。
+
+## 5. 发布后核对
+
+- [ ] `uvx --from crab-cli crab --version` 输出新版本（换一台没装过 crab 的机器）；
+- [ ] `uvx --from crab-cli crab doctor` 在 Windows 与 Linux 各跑一次；
+- [ ] PyPI 页面显示的 wheel 平台齐全；
+- [ ] CNB Release 附件含 `SHA256SUMS.txt`、`RELEASE_NOTES.md`、至少一个 `.whl`；
+- [ ] `docs/releases/vX.Y.Z.md` 与 tag 一致。
+
+## 6. 回滚
+
+| 场景 | 处理 |
+| --- | --- |
+| wheel 装不上 / 启动崩溃 | PyPI 上 yank 该版本，发 patch；**不要**覆盖已发布的同版本 |
+| 只是文档写错 | 直接改文档，不动版本 |
+| 契约破坏性变更出问题 | 回滚代码 + 升 minor 重新发；已在 S0001 承诺的字段不能悄悄删 |
+
+## 7. 已知缺口（P1）
+
+- Windows / macOS wheel 依赖 GitHub Actions，CNB 单点发不出全平台；
+- musllinux（Alpine）与 aarch64 暂无 wheel，只能源码构建；
+- 独立二进制的签名与安装器尚未做。

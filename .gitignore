@@ -1,0 +1,34 @@
+# Rust
+/target/
+**/target/
+*.rs.bk
+
+# Python / maturin
+__pycache__/
+*.py[cod]
+.venv/
+/dist/
+/wheels/
+*.pyd
+*.so
+*.dylib
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 本地运行数据与门禁记录
+/.dev/
+/.crab-home/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 构建与发版产物一律不入库（wheel 由 CI 构建，本地验证走 dist/）
+/release-assets/
+
+# Windows 设备名残留：某些 shell 重定向（如 2>nul）会在仓库根留下 nul 文件
+nul
+# Python 依赖锁：本项目 Python 依赖只有开发工具，锁文件会绑定本机镜像源，不入库
+uv.lock

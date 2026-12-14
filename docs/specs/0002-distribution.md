@@ -1,0 +1,92 @@
+# S0002 分发与版本
+
+规格编号：S0002
+来源代码：`pyproject.toml`、`Cargo.toml`、`crates/crab-py/src/lib.rs`、`python/crab/`
+最后核对：2026-12-14
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3 / D7 / D8
+相关约束：H1、H2、H3、H10
+
+> 这份规格描述「用户怎么装到 crab、装到的是什么」。发布步骤是操作指南，见 `docs/releasing.md`。
+
+## 三个名字
+
+| 名字 | 值 | 出现在哪里 |
+| --- | --- | --- |
+| 发行名 | `crab-cli` | PyPI、`pip install`、`uvx --from` |
+| 命令名 | `crab` | 终端、`[project.scripts]` |
+| 导入名 | `crab` | `import crab`、`python -m crab` |
+
+发行名与命令名不同，是因为 PyPI 的 `crab` 已被占用（2026-12-14 查询 HTTP 200）。
+`uvx` 默认用命令名当包名，所以调用时必须显式 `--from crab-cli`。
+
+## 安装形态
+
+| 形态 | 命令 | 运行时 |
+| --- | --- | --- |
+| 临时调用（推荐） | `uvx --from crab-cli crab <工具>` | uv 缓存目录，随用随弃 |
+| 长期安装 | `uv tool install --from crab-cli crab` | `~/.local/bin/crab`（uv 管理） |
+| 项目依赖 | `uv add --dev crab-cli` | 项目 `.venv` |
+| 本地 wheel | `uvx --from ./dist/crab_cli-<ver>-cp310-abi3-<plat>.whl crab` | 同临时调用 |
+| 独立二进制 | `cargo build --release -p crab-cli` | 无 Python 依赖 |
+
+## wheel 矩阵
+
+abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份：
+
+| 平台标签 | 产出环境 | 状态 |
+| --- | --- | --- |
+| `win_amd64` | GitHub Actions `windows-latest` | P0（工作流已就位） |
+| `manylinux_2_17_x86_64` | CNB / GitHub `ubuntu-22.04` | P0 |
+| `macosx_11_0_arm64` | GitHub `macos-14` | P1 |
+| `manylinux_2_17_aarch64` | 交叉构建或 arm runner | P1 |
+| `musllinux_1_2_x86_64` | Alpine 容器 | P1（Alpine 用户当前只能从源码构建） |
+
+没有匹配 wheel 时，`pip` / `uv` 会尝试从 sdist 构建，需要 Rust 工具链——这不是支持的路径，
+文档里必须明确「不要指望它」。
+
+## 版本
+
+- **唯一源**：`Cargo.toml` 的 `[workspace.package].version`。
+- `pyproject.toml` 写 `dynamic = ["version"]`，由 maturin 从 Cargo 读取。
+- `crab --version` 输出 `crab <version>`；信封里的 `version` 同源。
+- 发版 tag 形如 `v0.1.0`，与版本号严格一致。
+
+`make version` 校验：每个 crate 都写 `version.workspace = true`，pyproject 没有静态版本。
+
+## 构建
+
+```bash
+# 本机（Windows / Linux 均可）
+make wheel
+
+# 等价的手工命令
+PYO3_PYTHON=$(uv python find 3.13) \
+  uvx --from 'maturin>=1.9,<2.0' maturin build --release --out dist
+```
+
+构建需要：Rust 1.100 工具链、uv、一个 3.10+ 解释器（uv 可代管）。
+产物落在 `dist/`，不入库。
+
+## Python API
+
+```python
+from crab import main, __version__
+
+code = main(["doctor", "--json"])   # 返回退出码，不调用 sys.exit
+```
+
+| 符号 | 类型 | 说明 |
+| --- | --- | --- |
+| `crab.main(args: list[str] 或 None)` | 函数 | 传 `None` 时读取 `sys.argv[1:]`，返回退出码 |
+| `crab.__version__` | str | 与 `crab --version` 一致 |
+
+`main` 不抛业务异常：错误通过返回码与输出表达。
+
+## CI 归属
+
+| 平台 | 负责 | 产物 |
+| --- | --- | --- |
+| CNB | 门禁（fmt / clippy / test / 治理）+ Linux wheel | CNB Release 附件 |
+| GitHub Actions | Windows / macOS wheel + PyPI 发布 | PyPI、GitHub Release |
+
+两边由同一个 tag 触发，产物用同一份 `SHA256SUMS.txt` 校验。

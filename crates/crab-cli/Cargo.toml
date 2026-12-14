@@ -1,0 +1,21 @@
+[package]
+name = "crab-cli"
+description = "crab 命令入口：clap 解析 + 工具注册表"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "crab_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "crab"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+crab-core = { path = "../crab-core" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

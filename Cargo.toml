@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/crab-core", "crates/crab-cli", "crates/crab-py"]
+# 默认成员排除 crab-py：它是 PyO3 扩展，构建需要 Python 头文件，
+# 日常 fmt/clippy/test 不应被它拖慢；由 `make wheel` 单独构建（AGENTS.md §3.2 L3）。
+default-members = ["crates/crab-core", "crates/crab-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+
+[workspace.dependencies]
+clap = { version = "4", features = ["derive", "string"] }
+dirs = "6"
+pyo3 = { version = "0.30", features = ["abi3-py310"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+
+# 体积与启动：wheel 内的 cdylib 只保留必要符号，二进制开 strip。
+# 不用 panic = "abort"：PyO3 跨 FFI 的 panic 必须被 catch_unwind 拦住（见 crab-cli::run）。
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"

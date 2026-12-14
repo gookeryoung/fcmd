@@ -1,0 +1,29 @@
+[build-system]
+requires = ["maturin>=1.9,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "crab-cli"
+dynamic = ["version"]
+description = "Rust + Python 的命令行工具集：一个入口、一套退出码、一份 JSON 契约"
+readme = "README.md"
+requires-python = ">=3.10"
+keywords = ["cli", "toolkit", "rust", "uvx"]
+classifiers = [
+    "Environment :: Console",
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+
+[project.scripts]
+crab = "crab.__main__:console_main"
+
+[tool.maturin]
+# 混合项目布局：Rust 在 crates/crab-py，Python 包在 python/crab。
+manifest-path = "crates/crab-py/Cargo.toml"
+python-source = "python"
+module-name = "crab._crab"
+
+[dependency-groups]
+dev = ["maturin>=1.9"]

@@ -1,0 +1,332 @@
+# crab 的 CNB 流水线。
+#
+# 约定（踩过坑，别再改回去）：
+# - 每个 stage 的 script 只写**一条命令**（或一个不含 `&&` 的块标量）。CNB Runner 会把
+#   script 里的多个列表项/块标量拼成同一段 shell，跨项的 `&&` 拼接会报
+#   `sh: N: Syntax error: "&&" unexpected`。
+# - 需要多行步骤时写成 scripts/ci/*.sh 里的脚本，YAML 里只调用它。
+# - 纯 map 字段（runner/docker/volumes/env/镜像）继续用 YAML 合并键（<<）复用。
+# - 信任边界：`pull_request*` 在 CNB 属于不可信事件（令牌只读、限当前仓库），但 PR 代码
+#   会在 runner 上执行（cargo test 会跑 build.rs）。因此 PR 流水线不 imports 任何密钥；
+#   发布链路的 CNB_TOKEN 只在 tag_push 用。
+
+# crates.io 国内镜像。CNB Runner 直连 crates.io 不稳定，冷启动要拉几十个依赖，
+# 网络一抖就卡到超时。用 source replacement 而不是只抄 dl 地址：sparse index 和下载会一起切。
+#
+# CARGO_INCREMENTAL=0：CI 里每次都是全量编译，增量中间产物只会撑大 target 卷、拖慢卷的提交与恢复。
+x-cargo_mirror: &cargo_mirror
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+  CARGO_SOURCE_CRATES_IO_REPLACE_WITH: mirror
+  CARGO_SOURCE_MIRROR_REGISTRY: "sparse+https://rsproxy.cn/index/"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+
+x-rust: &rust_image
+  image: rust:1.100.0-bookworm
+
+x-alpine: &alpine
+  image: alpine:3.20
+
+x-python: &python_image
+  image: python:3.13-slim-bookworm
+
+# 编译类门禁的白名单：只有真正能影响编译/产物的路径才触发 Rust 流水线。
+# 拿不准的路径一律落在白名单里，宁可多跑一次。
+x-code_paths: &code_paths
+  - "crates/**"
+  - "python/**"
+  - "scripts/**"
+  - "Cargo.toml"
+  - "Cargo.lock"
+  - "rust-toolchain.toml"
+  - "pyproject.toml"
+  - "Makefile"
+  - ".cnb.yml"
+  - ".ide/**"
+  - ".github/**"
+
+# 文档 / agent 配置改动：编不编译都一样，只值得跑秒级的治理门禁。
+x-doc_paths: &doc_paths
+  - "docs/**"
+  - "**/*.md"
+  - "*.md"
+  - ".agents/**"
+
+# 分发面：wheel 相关改动才需要 Python 工具链与 uvx 冒烟。
+x-py_paths: &py_paths
+  - "pyproject.toml"
+  - "python/**"
+  - "crates/crab-py/**"
+  - "Cargo.toml"
+  - "Cargo.lock"
+
+# PR 与 push 都跑「静态」+「测试」两条流水线，并行而不是串在一条里：
+# clippy 走 check profile、test 走 test profile，串行时两边本来就要各编一遍依赖。
+# cpus 4：CNB 按「核 × 墙钟」计费，核数是乘数；4 核的墙钟约长 1.5~1.8 倍，核时反而下降。
+.pipeline_static: &pipeline_static
+  name: ci-static
+  ifModify: *code_paths
+  lock:
+    cancel-in-progress: true
+  runner:
+    cpus: 4
+  docker: *rust_image
+  volumes:
+    - /usr/local/cargo/registry:copy-on-write
+    - target:copy-on-write
+  env:
+    <<: *cargo_mirror
+  stages:
+    # 路由事实放最前：2 秒，把改动集合写进日志，出问题时不用再靠猜。
+    - name: route
+      image: python:3.13-slim-bookworm
+      timeout: 5m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/route.sh
+        echo "route 耗时 $(( $(date +%s) - start ))s"
+    # 治理门禁紧随其后：文档/台账漂移不需要等编译就能发现，失败时省下后面的机时。
+    - name: governance
+      image: python:3.13-slim-bookworm
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/governance.sh
+        echo "governance 耗时 $(( $(date +%s) - start ))s"
+    - name: format
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        cargo fmt --all -- --check
+        echo "fmt 耗时 $(( $(date +%s) - start ))s"
+    - name: clippy
+      timeout: 25m
+      script: |
+        set -eu
+        start=$(date +%s)
+        cargo clippy -p crab-core -p crab-cli --all-targets -- -D warnings
+        echo "clippy 耗时 $(( $(date +%s) - start ))s"
+
+.pipeline_test: &pipeline_test
+  name: ci-test
+  ifModify: *code_paths
+  lock:
+    cancel-in-progress: true
+  runner:
+    cpus: 4
+  docker: *rust_image
+  volumes:
+    - /usr/local/cargo/registry:copy-on-write
+    - target:copy-on-write
+  env:
+    <<: *cargo_mirror
+  stages:
+    - name: test
+      timeout: 30m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/test.sh
+        echo "test 耗时 $(( $(date +%s) - start ))s"
+
+# 分发门禁：装编译器、建 wheel、四路冒烟。这条流水线是本项目独有的 L3 门禁。
+.pipeline_python: &pipeline_python
+  name: ci-python
+  ifModify: *py_paths
+  lock:
+    cancel-in-progress: true
+  runner:
+    cpus: 4
+  docker: *rust_image
+  volumes:
+    - /usr/local/cargo/registry:copy-on-write
+    - target:copy-on-write
+  env:
+    <<: *cargo_mirror
+  stages:
+    - name: wheel
+      timeout: 40m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/ci-python.sh
+        echo "ci-python 耗时 $(( $(date +%s) - start ))s"
+
+# 纯文档 / agent 配置改动：只跑治理门禁，不编 Rust。1 核足够。
+.pipeline_docs: &pipeline_docs
+  name: ci-docs
+  ifModify: *doc_paths
+  lock:
+    cancel-in-progress: true
+  runner:
+    cpus: 1
+  docker: *alpine
+  stages:
+    - name: route
+      image: python:3.13-slim-bookworm
+      timeout: 5m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/route.sh
+        echo "route 耗时 $(( $(date +%s) - start ))s"
+    - name: governance
+      image: python:3.13-slim-bookworm
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/governance.sh
+        echo "governance 耗时 $(( $(date +%s) - start ))s"
+
+# 轻量档：治理与格式，各 1 核、秒级，用于 auto/** 分支推送。
+.pipeline_governance: &pipeline_governance
+  name: ci-governance
+  lock:
+    cancel-in-progress: true
+  runner:
+    cpus: 1
+  docker: *alpine
+  stages:
+    - name: governance
+      image: python:3.13-slim-bookworm
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/governance.sh
+        echo "governance 耗时 $(( $(date +%s) - start ))s"
+
+.pipeline_fmt: &pipeline_fmt
+  name: ci-fmt
+  lock:
+    cancel-in-progress: true
+  runner:
+    cpus: 1
+  docker: *rust_image
+  stages:
+    - name: format
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        cargo fmt --all -- --check
+        echo "fmt 耗时 $(( $(date +%s) - start ))s"
+
+# tag 发版：重跑门禁 → 构建 Linux wheel → 校验 → CNB Release。
+# Windows / macOS wheel 由 GitHub Actions 负责（CNB 没有 macOS runner），两边同一个 tag。
+.pipeline_release: &pipeline_release
+  name: release-linux
+  runner:
+    cpus: 4
+  docker: *rust_image
+  volumes:
+    - /usr/local/cargo/registry:copy-on-write
+    - target:copy-on-write
+  env:
+    <<: *cargo_mirror
+  stages:
+    - name: gate
+      timeout: 30m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/check.sh
+        echo "gate 耗时 $(( $(date +%s) - start ))s"
+    - name: wheel
+      timeout: 40m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/ci-python.sh
+        echo "wheel 耗时 $(( $(date +%s) - start ))s"
+    - name: checksum
+      <<: *alpine
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/checksum.sh
+        echo "checksum 耗时 $(( $(date +%s) - start ))s"
+    - name: release-notes
+      <<: *alpine
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/release-notes.sh
+        echo "release-notes 耗时 $(( $(date +%s) - start ))s"
+    - name: create-release
+      type: git:release
+      options:
+        tag: $CNB_BRANCH
+        title: crab $CNB_BRANCH
+        descriptionFromFile: RELEASE_NOTES.md
+        latest: true
+    - name: upload-release-assets
+      image: cnbcool/attachments:latest
+      settings:
+        tag: $CNB_BRANCH
+        attachments:
+          - "./dist/*.whl"
+          - "./SHA256SUMS.txt"
+          - "./RELEASE_NOTES.md"
+          - "./README.md"
+      exports:
+        FILES: FILES
+    # 上传后再回查附件清单：上传步骤不失败不代表附件齐了。
+    - name: verify-release-assets
+      <<: *alpine
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/verify-release-assets.sh
+        echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
+    - name: print-release-assets
+      script: echo "$FILES"
+
+main:
+  # PR：静态 + 单测 + 分发门禁（只在 wheel 相关改动时跑）+ 文档。
+  pull_request:
+    - *pipeline_static
+    - *pipeline_test
+    - *pipeline_python
+    - *pipeline_docs
+  # 分支 push：静态 + 单测 + 分发 + 文档；不重复 tag 发布。
+  push:
+    - *pipeline_static
+    - *pipeline_test
+    - *pipeline_python
+    - *pipeline_docs
+
+# 任务分支（auto/* 等）：只跑治理 + 格式两条 1 核流水线，把秒级信号提前到分支上。
+# 注意：分支推送用的是分支自己的 .cnb.yml，改动这段前先在分支上验证。
+"auto/**":
+  push:
+    - *pipeline_governance
+    - *pipeline_fmt
+
+$:
+  # 云原生开发（WebIDE / Pi Agents）：Rust + Python + uv，依赖装好后再进入 IDE。
+  vscode:
+    - name: crab-dev
+      runner:
+        cpus: 8
+      docker:
+        build:
+          dockerfile: .ide/Dockerfile
+      services:
+        - vscode
+      env:
+        CARGO_TERM_COLOR: always
+        PI_TELEMETRY: "0"
+        CNB_WELCOME_CMD: "uv python install 3.13 || true"
+      stages:
+        - name: vscode-go
+          type: vscode:go
+  tag_push:
+    - *pipeline_release

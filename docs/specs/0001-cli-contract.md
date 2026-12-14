@@ -1,0 +1,116 @@
+# S0001 CLI 契约
+
+规格编号：S0001
+来源代码：`crates/crab-cli/src/lib.rs`、`crates/crab-core/src/output.rs`、`crates/crab-core/src/error.rs`
+最后核对：2026-12-14
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5 / D6
+相关约束：H1、H5、H6、H7
+
+> 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
+> 改这里等于改对外契约，必须同轮改测试与 ADR 落地状态。
+
+## 命令树
+
+```text
+crab [全局开关] <工具> [工具参数]
+```
+
+| 工具 | 作用 | 状态 |
+| --- | --- | --- |
+| `doctor` | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
+| `hash` | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
+| `tools` | 列出全部工具及一句话说明（由 clap 树生成） | P0 |
+
+`crab` 不带子命令时打印帮助并退出 2（`arg_required_else_help`）。
+
+## 全局开关
+
+| 开关 | 作用 | 默认 |
+| --- | --- | --- |
+| `--json` | 以 JSON 信封输出 | 关 |
+| `-q, --quiet` | 只输出错误（`--json` 下错误仍走信封） | 关 |
+| `-v, --verbose` | 增加诊断输出，可重复 | 0 |
+| `--color` | 颜色策略：`auto` / `always` / `never` | `auto` |
+
+`auto` 同时要求「stdout 是终端」且「未设置 `NO_COLOR`」。
+
+## 退出码
+
+| 码 | 含义 | 典型场景 |
+| --- | --- | --- |
+| 0 | 成功 | 命令完成 |
+| 1 | 运行失败 | 文件读不到、哈希计算 IO 错 |
+| 2 | 用法错误 | 未知子命令、缺参数（clap 产出） |
+| 3 | 前置条件不满足 | `doctor` 发现目录不可写 |
+| 4 | 输入数据不合法 | 没有输入、格式不符 |
+| 70 | 内部缺陷 | panic 兜底（`catch_unwind`） |
+
+**这张表是 ABI。** 新增码必须写新 ADR 并升 minor。
+
+## JSON 信封
+
+成功：
+
+```json
+{"ok":true,"tool":"hash","version":"0.1.0","data":{"algorithm":"sha256","items":[{"source":"-","digest":"ba78…15ad"}]}}
+```
+
+失败：
+
+```json
+{"ok":false,"tool":"hash","version":"0.1.0","error":{"kind":"failure","message":"无法读取 x.txt：..."}}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `ok` | bool | 唯一该用来判断成败的字段 |
+| `tool` | string | 子命令名，稳定 |
+| `version` | string | `crab` 版本，与 `--version` 一致 |
+| `data` | object | 成功时的载荷，各工具自定义但字段名稳定 |
+| `error.kind` | string | `failure` / `precondition` / `data` / `internal`，与退出码一一对应 |
+| `error.message` | string | 允许改文案，不保证稳定 |
+
+错误信封写到 **stdout**（与 `data` 同一通道），这是为了让 `crab ... --json | jq` 在失败时也能解析；
+人读的错误写到 stderr。
+
+## 各工具的 `data`
+
+### `hash`
+
+```json
+{"algorithm":"sha256","items":[{"source":"README.md","digest":"465a…c53d"}]}
+```
+
+- `algorithm`：`sha256` 或 `sha512`；
+- `source`：文件路径，标准输入为 `-`；
+- 文本模式输出与 `sha256sum` 对齐：`<digest>  <source>`。
+
+### `doctor`
+
+```json
+{"runtime":"python","version":"0.1.0","checks":[{"name":"home","ok":true,"detail":"C:\\Users\\x\\.crab（可写）"}],"failed":0}
+```
+
+- `runtime`：`native` 或 `python`；
+- `failed`：未通过项数量；`--advisory` 时不改变退出码。
+
+## 环境变量
+
+| 变量 | 作用 | 优先级 |
+| --- | --- | --- |
+| `CRAB_HOME` | 数据目录，缺省 `~/.crab` | 高于内置默认，低于 CLI 参数 |
+| `CRAB_OUTPUT` | 设为 `json` 等价于默认 `--json` | 低于显式 `--json` |
+| `NO_COLOR` | 非空即禁用颜色 | 低于 `--color always` |
+
+配置优先级（P1 接入 `config.toml` 后生效）：CLI 参数 > 环境变量 > `$CRAB_HOME/config.toml` > 内置默认。
+
+## 标准输入
+
+`hash` 在没有 FILE 且 stdin 不是终端时自动读 stdin；显式 `--stdin` 或 `-` 也读。
+多个输入时按参数顺序输出，不去重。
+
+## 变更规则
+
+- 新增工具：不改本规格的结构，只在「命令树」表加一行。
+- 改信封字段、退出码、全局开关：属于 S2，先改本规格 + ADR，再改代码。
+- 文案（`error.message`、帮助文本）可自由改，但 `kind` 与退出码不行。

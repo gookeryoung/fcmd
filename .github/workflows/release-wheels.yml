@@ -1,0 +1,98 @@
+name: release-wheels
+
+# Windows / macOS / Linux wheel 的产线。
+#
+# 为什么不在 CNB 做：PyO3 产物是平台原生的，macOS wheel 无法在 Linux 上交叉构建。
+# 这里只负责「构建 + 发布 PyPI」；CNB 仍负责门禁与 CNB Release（见 .cnb.yml）。
+#
+# 首次使用前需要人工配置：
+#   1. PyPI 上为 crab-cli 配置 Trusted Publishing（绑定本仓库与本工作流）；
+#   2. 仓库 Settings → Actions 允许 GitHub OIDC（pypi-publish 需要 id-token: write）。
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    name: wheel (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2_17"
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            manylinux: auto
+          - os: macos-14
+            target: aarch64-apple-darwin
+            manylinux: auto
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/crab-py
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --out dist
+          sccache: "true"
+
+      # 同一条冒烟脚本，避免「wheel 能打出来但装不上」。
+      - name: Smoke test wheel
+        shell: bash
+        run: |
+          WHL=$(ls dist/*.whl | head -n 1)
+          uvx --refresh --from "./$WHL" crab --version
+          uvx --refresh --from "./$WHL" crab tools --json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crab-${{ matrix.target }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: wheels
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # PyPI Trusted Publishing 需要
+      contents: read
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List wheels
+        run: ls -lh dist
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist

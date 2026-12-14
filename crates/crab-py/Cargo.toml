@@ -1,0 +1,15 @@
+[package]
+name = "crab-py"
+description = "crab 的 PyO3 扩展：把同一个 CLI 装进 wheel，供 uvx / pip 调用"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "_crab"
+crate-type = ["cdylib"]
+
+[dependencies]
+crab-cli = { path = "../crab-cli" }
+crab-core = { path = "../crab-core" }
+pyo3 = { workspace = true, features = ["extension-module"] }
