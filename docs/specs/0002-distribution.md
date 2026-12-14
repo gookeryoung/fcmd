@@ -60,10 +60,17 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 # 本机（Windows / Linux 均可）
 make wheel
 
+# 源码包（PyPI 与源码审阅用；从它安装需要 Rust 工具链，不是推荐路径）
+make sdist
+
 # 等价的手工命令
 PYO3_PYTHON=$(uv python find 3.13) \
   uvx --from 'maturin>=1.9,<2.0' maturin build --release --out dist
+uvx --from 'maturin>=1.9,<2.0' maturin sdist --out dist
 ```
+
+sdist 由 `scripts/ci/build-sdist.sh` 构建并校验必需文件（`LICENSE`、`pyproject.toml`、
+Python shim、`crates/crab-py` 等）；缺文件时直接失败，避免坏包流到 PyPI。
 
 构建需要：Rust 1.100 工具链、uv、一个 3.10+ 解释器（uv 可代管）。
 产物落在 `dist/`，不入库。

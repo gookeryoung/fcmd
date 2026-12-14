@@ -31,6 +31,7 @@ make version          # 确认所有 crate 都继承 workspace 版本
 ```bash
 make check           # fmt + clippy + 单测
 make wheel-smoke     # wheel 构建 + uvx / python -m / import
+make sdist           # sdist 构建 + 必需文件校验
 make doc-lint        # 文档链接、表格、引用
 ```
 
@@ -61,7 +62,8 @@ git push origin main --tags
 
 - [ ] `uvx --from crab-cli crab --version` 输出新版本（换一台没装过 crab 的机器）；
 - [ ] `uvx --from crab-cli crab doctor` 在 Windows 与 Linux 各跑一次；
-- [ ] 发布到 PyPI 后：页面上的 wheel 只含 `win_amd64` / `manylinux_2_17_x86_64`；
+- [ ] 发布到 PyPI 后：页面上的 wheel 只含 `win_amd64` / `manylinux_2_17_x86_64`，且同时有 `.tar.gz` 源码包；
+- [ ] 从 sdist 能装起来：`uvx --from ./dist/crab_cli-<ver>.tar.gz crab --version`（需要 Rust 工具链）；
 - [ ] CNB Release 附件含 `SHA256SUMS.txt`、`RELEASE_NOTES.md`、至少一个 `.whl`；
 - [ ] `docs/releases/vX.Y.Z.md` 与 tag 一致。
 

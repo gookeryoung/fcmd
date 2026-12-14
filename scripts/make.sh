@@ -83,6 +83,7 @@ crab 任务入口（make <目标>）
 
 分发（本项目特有的 L3 门禁）
   make wheel              构建 abi3 wheel 到 dist/
+  make sdist              构建 sdist 到 dist/ 并校验必需文件齐全
   make wheel-smoke        wheel + uvx / python -m / import 四路冒烟
   make build              构建独立二进制（target/release/crab）
 
@@ -287,6 +288,11 @@ cmd_wheel() {
   sh scripts/ci/build-wheel.sh
 }
 
+cmd_sdist() {
+  require uv
+  sh scripts/ci/build-sdist.sh
+}
+
 cmd_wheel_smoke() {
   cmd_wheel
   sh scripts/ci/wheel-smoke.sh
@@ -352,6 +358,7 @@ case "$CMD" in
   hooks) cmd_hooks ;;
   gate-report) cmd_gate_report ;;
   wheel) cmd_wheel ;;
+  sdist) cmd_sdist ;;
   wheel-smoke) cmd_wheel_smoke ;;
   b|build) cmd_build ;;
   clean) cmd_clean ;;
