@@ -8,6 +8,7 @@
 命令行入口由 `fcmd` console script 提供，等价于 `python -m fcmd`。
 """
 
+from . import api
 from ._fcmd import __version__, main
 
-__all__ = ["__version__", "main"]
+__all__ = ["__version__", "api", "main"]

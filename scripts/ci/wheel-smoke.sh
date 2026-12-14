@@ -14,20 +14,23 @@ WHL="./$WHL"
 
 command -v uv >/dev/null 2>&1 || { echo "缺少 uv，无法验证 uvx 路径" >&2; exit 1; }
 
-echo "== 1/5 uvx --version"
+echo "== 1/6 uvx --version"
 uvx --refresh --from "$WHL" fcmd --version
 
-echo "== 2/5 uvx tools --json"
+echo "== 2/6 uvx tools --json（必须是全量工具）"
 uvx --refresh --from "$WHL" fcmd tools --json |
-  uv run --no-project python -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool"]=="tools", d'
+  uv run --no-project python -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool"]=="tools", d; names={t["name"] for t in d["data"]["tools"]}; assert names=={"doctor","hash","json","wc","config","completions","tools"}, names'
 
-echo "== 3/5 python -m fcmd"
+echo "== 3/6 python -m fcmd"
 uv run --no-project --with "$WHL" python -m fcmd --version
 
-echo "== 4/5 import fcmd"
+echo "== 4/6 import fcmd"
 uv run --no-project --with "$WHL" python -c 'import fcmd; print("import fcmd OK", fcmd.__version__)'
 
-echo "== 5/5 同源对照（binary vs wheel）"
+echo "== 5/6 fcmd.api SDK"
+uv run --no-project --with "$WHL" python -m unittest discover -s python/tests -v
+
+echo "== 6/6 同源对照（binary vs wheel）"
 cargo build --quiet --release -p fcmd-cli
 
 # 用相对路径，保证 Git Bash 与 Linux 下原生二进制和 wheel 看到同一个目录。
