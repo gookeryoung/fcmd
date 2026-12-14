@@ -52,6 +52,12 @@ x-doc_paths: &doc_paths
   - "*.md"
   - ".agents/**"
 
+# ADR 校验的触发面：ADR 表本身会变；crates/** 变动可能让「代码落点」路径失效。
+# 不含 scripts/**：ADR 规则只在 CLI 里，脚本改动由静态流水线负责编译。
+x-adr_paths: &adr_paths
+  - "docs/adr/**"
+  - "crates/**"
+
 # 分发面：wheel 相关改动才需要 Python 工具链与 uvx 冒烟。
 x-py_paths: &py_paths
   - "pyproject.toml"
@@ -181,6 +187,30 @@ x-py_paths: &py_paths
         start=$(date +%s)
         sh scripts/ci/governance.sh
         echo "governance 耗时 $(( $(date +%s) - start ))s"
+
+# ADR 落地校验：`fcmd adr check` 是规则的唯一实现（ADR 0015），不在 Python 治理里重复。
+# 2 核：单条 cargo run，冷启动编译占大头，加核换来的墙钟收益有限；target 卷让后续只增量。
+.pipeline_adr: &pipeline_adr
+  name: ci-adr
+  ifModify: *adr_paths
+  lock:
+    cancel-in-progress: true
+  runner:
+    cpus: 2
+  docker: *rust_image
+  volumes:
+    - /usr/local/cargo/registry:copy-on-write
+    - target:copy-on-write
+  env:
+    <<: *cargo_mirror
+  stages:
+    - name: adr
+      timeout: 25m
+      script: |
+        set -eu
+        start=$(date +%s)
+        cargo run --quiet -p fcmd-cli -- adr check
+        echo "adr 耗时 $(( $(date +%s) - start ))s"
 
 # 轻量档：治理与格式，各 1 核、秒级，用于 auto/** 分支推送。
 .pipeline_governance: &pipeline_governance
@@ -433,18 +463,20 @@ x-py_paths: &py_paths
         echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
 
 main:
-  # PR：静态 + 单测 + 分发门禁（只在 wheel 相关改动时跑）+ 文档。
+  # PR：静态 + 单测 + 分发门禁（只在 wheel 相关改动时跑）+ 文档 + ADR。
   pull_request:
     - *pipeline_static
     - *pipeline_test
     - *pipeline_python
     - *pipeline_docs
-  # 分支 push：静态 + 单测 + 分发 + 文档；不重复 tag 发布。
+    - *pipeline_adr
+  # 分支 push：静态 + 单测 + 分发 + 文档 + ADR；不重复 tag 发布。
   push:
     - *pipeline_static
     - *pipeline_test
     - *pipeline_python
     - *pipeline_docs
+    - *pipeline_adr
 
 # 任务分支（auto/* 等）：只跑治理 + 格式两条 1 核流水线，把秒级信号提前到分支上。
 # 注意：分支推送用的是分支自己的 .cnb.yml，改动这段前先在分支上验证。
