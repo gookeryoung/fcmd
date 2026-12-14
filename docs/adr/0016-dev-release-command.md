@@ -142,13 +142,13 @@ fcmd dev release [--root DIR] [--version X.Y.Z]
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 已落地 | `crates/fcmd-cli/src/tools/dev/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `229cc06` |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/dev/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `26bd8c0` |
 | P1 | 未开始 | `scripts/bump_version.py`、`F:\Dev\speeda` 的 `scripts/bump-version.mjs` | — | — |
 | P2 | 未开始 | `crates/fcmd-cli/src/tools/dev/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已落地（`229cc06`；随后按「只要预演与 `--apply` 两态」修订，见同日提交）；P1（两个仓库的 bump 脚本转调本命令）与 P2（`--check`）未开始。
+- 当前阶段：P0 已落地（`26bd8c0`，两态版本）；P1（两个仓库的 bump 脚本转调本命令）与 P2（`--check`）未开始。
 - 已完成：`dev release` 子命令、预检 9 项、默认预演 + `--apply` 一次跑完、fcmd / speeda 版本落点同步、说明骨架与标记、cargo 门禁、最小暂存提交、fcmd tag / push 与 speeda 只到提交、`.git/fcmd-release` 版本记忆、默认远端推断（`cnb` > `origin` > 唯一远端）、`FcmdError::PreconditionDetailed`、CLI E2E 覆盖完整执行链。
 - 下一步：P1 把两个仓库的 bump 脚本改为转调本命令；P2 的 `--check` 视 CI 需求再排。
 - 已知坑：`dev release` 必须 `disable_version_flag`，否则 clap 自动 `--version` 与目标版本参数撞名（`command_tree_is_valid` 会 panic）；`--apply` 中断后当前版本已等于目标版本，重跑要靠 `.git/fcmd-release` 才不跳版（成功结束会删掉它）；speeda 的 `apps/desktop/src-tauri/Cargo.lock` 可能不存在，缺失要跳过而不是报错。
