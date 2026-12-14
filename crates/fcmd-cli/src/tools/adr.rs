@@ -975,6 +975,8 @@ fn check_anchor(root: &Path, display: &str, phase: &str, cell: &str, problems: &
 }
 
 fn code_paths(cell: &str) -> Vec<String> {
+    // 只认带已知扩展名的 token；不要求含 `/`——根目录的 `.cnb.yml` / `Cargo.toml`
+    // 同样是可校验的代码落点（ADR 0015 P1 只改了 `.cnb.yml`）。
     cell.split(|ch: char| ch == '、' || ch == ',' || ch == '，' || ch.is_whitespace())
         .map(|token| {
             token
@@ -990,7 +992,7 @@ fn code_paths(cell: &str) -> Vec<String> {
                 })
                 .trim()
         })
-        .filter(|token| !token.is_empty() && token.contains('/') && has_code_ext(token))
+        .filter(|token| !token.is_empty() && has_code_ext(token))
         .map(|token| token.trim_start_matches("./").to_string())
         .collect()
 }
@@ -1141,5 +1143,12 @@ mod tests {
     fn code_paths_ignore_prose_and_directories() {
         let paths = code_paths("`crates/fcmd-cli/src/tools/adr.rs`、`docs/adr` 与说明");
         assert_eq!(paths, vec!["crates/fcmd-cli/src/tools/adr.rs"]);
+    }
+
+    #[test]
+    fn code_paths_accept_root_files() {
+        // 根目录文件没有 `/`，但仍是可校验的落点（P1 只改 `.cnb.yml`）。
+        let paths = code_paths("`.cnb.yml`、`Cargo.toml` 与说明");
+        assert_eq!(paths, vec![".cnb.yml", "Cargo.toml"]);
     }
 }
