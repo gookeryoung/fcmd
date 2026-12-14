@@ -223,8 +223,9 @@ x-py_paths: &py_paths
 .pipeline_release: &pipeline_release
   name: release-linux
   # PyPI 令牌来自密钥仓库 gkzhou/secrets 的 pypi.yml（内容 `PYPI_TOKEN: pypi-...`）。
-  # imports 的键会注入整条 release 流水线；文件或键缺失时发布步骤跳过，但文件本身读不到会让流水线红。
-  imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
+  # 该文件就绪、且 allow_slugs 含 gkzhou/fcmd、allow_events 含 tag_push 后，打开下面这行：
+  # imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
+  # 关闭时 publish-pypi 只打印说明并跳过（exit 0），发版其余步骤照常。
   runner:
     cpus: 4
   docker: *rust_image
