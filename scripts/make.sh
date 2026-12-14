@@ -89,7 +89,7 @@ fcmd 任务入口（make <目标>）
 分发（本项目特有的 L3 门禁）
   make wheel              构建 abi3 wheel 到 dist/
   make sdist              构建 sdist 到 dist/ 并校验必需文件齐全
-  make wheel-smoke        wheel + uvx / python -m / import 四路冒烟
+  make wheel-smoke        wheel + uvx / python -m / import 四路冒烟 + 同源对照
   make build              构建独立二进制（target/release/fcmd）
 
 版本

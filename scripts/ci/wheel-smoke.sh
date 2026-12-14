@@ -2,7 +2,8 @@
 # wheel 冒烟：证明「uvx 装得上、跑得动、和二进制同源」。
 #
 # 这是本项目唯一的 L3 门禁（AGENTS.md §3.2）：改 pyproject / fcmd-py / python/ 后
-# 必须跑。四条路径都要覆盖，少一条就可能出现「uvx 能跑但 python -m 挂」。
+# 必须跑。四条安装路径 + 一组 binary/wheel 输出对照，少一条就可能出现
+# 「uvx 能跑但 python -m 挂」或「wheel 与二进制字段漂移」。
 set -eu
 
 cd "$(dirname "$0")/../.."
@@ -13,17 +14,59 @@ WHL="./$WHL"
 
 command -v uv >/dev/null 2>&1 || { echo "缺少 uv，无法验证 uvx 路径" >&2; exit 1; }
 
-echo "== 1/4 uvx --version"
+echo "== 1/5 uvx --version"
 uvx --refresh --from "$WHL" fcmd --version
 
-echo "== 2/4 uvx tools --json"
+echo "== 2/5 uvx tools --json"
 uvx --refresh --from "$WHL" fcmd tools --json |
   uv run --no-project python -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool"]=="tools", d'
 
-echo "== 3/4 python -m fcmd"
+echo "== 3/5 python -m fcmd"
 uv run --no-project --with "$WHL" python -m fcmd --version
 
-echo "== 4/4 import fcmd"
+echo "== 4/5 import fcmd"
 uv run --no-project --with "$WHL" python -c 'import fcmd; print("import fcmd OK", fcmd.__version__)'
+
+echo "== 5/5 同源对照（binary vs wheel）"
+cargo build --quiet --release -p fcmd-cli
+
+# 用相对路径，保证 Git Bash 与 Linux 下原生二进制和 wheel 看到同一个目录。
+TMP="dist/.wheel-smoke"
+rm -rf "$TMP"
+mkdir -p "$TMP/home"
+printf 'alpha\nbeta\n' > "$TMP/sample.txt"
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+
+compare() {
+  label=$1
+  shift
+  set +e
+  FCMD_HOME="$TMP/home" uvx --from "$WHL" fcmd "$@" >"$TMP/wheel.out" 2>"$TMP/wheel.err"
+  wheel_code=$?
+  FCMD_HOME="$TMP/home" cargo run --quiet --release -p fcmd-cli --bin fcmd -- "$@" >"$TMP/bin.out" 2>"$TMP/bin.err"
+  bin_code=$?
+  set -e
+
+  if [ "$wheel_code" -ne "$bin_code" ]; then
+    echo "  [失败] $label：退出码 wheel=$wheel_code binary=$bin_code" >&2
+    cat "$TMP/wheel.err" "$TMP/bin.err" >&2
+    exit 1
+  fi
+  if ! diff -u "$TMP/wheel.out" "$TMP/bin.out" >&2; then
+    echo "  [失败] $label：stdout 不一致" >&2
+    exit 1
+  fi
+  echo "  ok  $label（退出 $wheel_code）"
+}
+
+compare "--version" --version
+compare "tools（文本）" tools
+compare "tools --json" tools --json
+compare "hash（文本）" hash "$TMP/sample.txt"
+compare "hash --json" hash "$TMP/sample.txt" --json
+compare "wc（文本）" wc "$TMP/sample.txt"
+compare "wc --json" wc "$TMP/sample.txt" --json
+compare "completions bash" completions bash
+compare "缺文件 --json" hash "$TMP/missing.txt" --json
 
 echo "wheel 冒烟通过。"

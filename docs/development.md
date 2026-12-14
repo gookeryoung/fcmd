@@ -72,7 +72,7 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 
 ```bash
 make wheel          # dist/fcmd-<ver>-cp310-abi3-<platform>.whl
-make wheel-smoke    # 安装到临时环境并跑四条冒烟
+make wheel-smoke    # 四条安装路径 + binary/wheel 同源对照
 make build          # target/release/fcmd（不经过 Python）
 ```
 
