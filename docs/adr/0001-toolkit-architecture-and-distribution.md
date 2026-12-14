@@ -170,7 +170,7 @@ uvx --from ./dist/crab_cli-0.1.0-...whl crab doctor   # 本地验证
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `crates/crab-core/src/lib.rs`、`crates/crab-cli/src/lib.rs`、`crates/crab-py/src/lib.rs`、`python/crab/__main__.py`、`scripts/make.sh`、`.cnb.yml` | `crates/crab-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | `803b781` |
-| P1 | 进行中 | `crates/crab-core/src/config.rs`、`crates/crab-cli/src/tools/{config,completions}.rs`、`scripts/ci/build-sdist.sh`（已落地：config / completions / sdist） | `crates/crab-core/src/config.rs` 单测、`cli_e2e.rs` | 待填 |
+| P1 | 进行中 | `crates/crab-core/src/config.rs`、`crates/crab-cli/src/tools/{config,completions}.rs`、`scripts/ci/build-sdist.sh`（已落地：config / completions / sdist） | `crates/crab-core/src/config.rs` 单测、`cli_e2e.rs` | `83ea27a` |
 | P2 | 未开始 | — | — | — |
 
 ## 交接（会话结束更新）
