@@ -3,7 +3,7 @@ name: audit
 # 依赖漏洞审计（RustSec advisory-db）。
 #
 # 单独成一条工作流：与发版解耦，每周跑一次，依赖变化时也跑。
-# 本地等价命令：make audit（国内网络可用 CRAB_AUDIT_DB_URL 指向镜像）。
+# 本地等价命令：make audit（国内网络可用 FCMD_AUDIT_DB_URL 指向镜像）。
 
 on:
   push:

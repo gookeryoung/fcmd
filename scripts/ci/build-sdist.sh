@@ -4,7 +4,7 @@
 # PyPI 同时接收 wheel 与 sdist；sdist 也是审阅源码、以及没有匹配 wheel 时的最后退路
 # （从 sdist 安装需要 Rust 工具链，不作为推荐安装路径）。
 #
-# 产物在 dist/，文件名形如 crab_cli-0.1.0.tar.gz。
+# 产物在 dist/，文件名形如 fcmd-0.1.0.tar.gz。
 set -eu
 
 cd "$(dirname "$0")/../.."
@@ -28,9 +28,9 @@ for required in \
   pyproject.toml \
   Cargo.toml \
   Cargo.lock \
-  python/crab/__init__.py \
-  python/crab/__main__.py \
-  crates/crab-py/src/lib.rs; do
+  python/fcmd/__init__.py \
+  python/fcmd/__main__.py \
+  crates/fcmd-py/src/lib.rs; do
   if ! tar -tzf "$tarball" | grep -q "/$required$"; then
     echo "sdist 缺少 $required：$tarball" >&2
     exit 1

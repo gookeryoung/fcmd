@@ -5,4 +5,4 @@ set -eu
 
 cd "$(dirname "$0")/../.."
 
-cargo test -p crab-core -p crab-cli
+cargo test -p fcmd-core -p fcmd-cli

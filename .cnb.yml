@@ -1,4 +1,4 @@
-# crab 的 CNB 流水线。
+# fcmd 的 CNB 流水线。
 #
 # 约定（踩过坑，别再改回去）：
 # - 每个 stage 的 script 只写**一条命令**（或一个不含 `&&` 的块标量）。CNB Runner 会把
@@ -56,7 +56,7 @@ x-doc_paths: &doc_paths
 x-py_paths: &py_paths
   - "pyproject.toml"
   - "python/**"
-  - "crates/crab-py/**"
+  - "crates/fcmd-py/**"
   - "Cargo.toml"
   - "Cargo.lock"
 
@@ -107,7 +107,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        cargo clippy -p crab-core -p crab-cli --all-targets -- -D warnings
+        cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings
         echo "clippy 耗时 $(( $(date +%s) - start ))s"
 
 .pipeline_test: &pipeline_test
@@ -264,7 +264,7 @@ x-py_paths: &py_paths
       type: git:release
       options:
         tag: $CNB_BRANCH
-        title: crab $CNB_BRANCH
+        title: fcmd $CNB_BRANCH
         descriptionFromFile: RELEASE_NOTES.md
         latest: true
     - name: upload-release-assets
@@ -314,7 +314,7 @@ main:
 $:
   # 云原生开发（WebIDE / Pi Agents）：Rust + Python + uv，依赖装好后再进入 IDE。
   vscode:
-    - name: crab-dev
+    - name: fcmd-dev
       runner:
         cpus: 8
       docker:

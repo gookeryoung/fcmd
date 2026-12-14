@@ -3,7 +3,7 @@
 # - 有 uv 时用 uv 管理的 Python（版本可复现，不依赖 runner 预装了什么）；
 # - 否则退回 python3 / python。
 #
-# 产物在 dist/，文件名形如 crab_cli-0.1.0-cp39-abi3-linux_x86_64.whl。
+# 产物在 dist/，文件名形如 fcmd-0.1.0-cp39-abi3-linux_x86_64.whl。
 set -eu
 
 cd "$(dirname "$0")/../.."

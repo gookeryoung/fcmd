@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Use when implementing a confirmed crab change. Follow existing patterns, keep the diff minimal, write tests in the same round, keep make check-fast green, and commit to main.
+description: Use when implementing a confirmed fcmd change. Follow existing patterns, keep the diff minimal, write tests in the same round, keep make check-fast green, and commit to main.
 ---
 
 # 实现（implement）
@@ -15,12 +15,12 @@ description: Use when implementing a confirmed crab change. Follow existing patt
 
 1. **拆步**：S2 按 ADR 的分期（P0 → P1 → P2）推进，每期一个内聚改动。
 2. **沿用现有模式**：错误处理、模块划分、命名、测试位置都以邻近代码为准
-   （新工具照 `crates/crab-cli/src/tools/hash.rs` 抄）。
+   （新工具照 `crates/fcmd-cli/src/tools/hash.rs` 抄）。
 3. **最小 diff**：只改与任务相关的行；不顺手重排、重命名或格式化无关代码。
-4. **测试同轮**：单元测试与代码同文件；CLI 行为加 `crates/crab-cli/tests/cli_e2e.rs`。
-   测试必须隔离 `CRAB_HOME`，不联网（H7）。
+4. **测试同轮**：单元测试与代码同文件；CLI 行为加 `crates/fcmd-cli/tests/cli_e2e.rs`。
+   测试必须隔离 `FCMD_HOME`，不联网（H7）。
 5. **内环**：每改完跑 `make check-fast`；红了先修根因，不堆代码。
-6. **分发面**：动了 `pyproject.toml` / `crates/crab-py` / `python/` 时跑 `make wheel-smoke`
+6. **分发面**：动了 `pyproject.toml` / `crates/fcmd-py` / `python/` 时跑 `make wheel-smoke`
    （L3 门禁），只跑 `make check` 不算完成。
 7. **回填**：更新受影响的 `README.md`、S0001 / S0002；S2 同步 ADR 的「落地状态 / 交接」。
 8. **提交**：门禁全绿、文档回填后，**同一轮**提交并推送 `main`——`AGENTS.md` §6.2 的

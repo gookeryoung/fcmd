@@ -1,33 +1,33 @@
 # S0002 分发与版本
 
 规格编号：S0002
-来源代码：`pyproject.toml`、`Cargo.toml`、`crates/crab-py/src/lib.rs`、`python/crab/`
+来源代码：`pyproject.toml`、`Cargo.toml`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/`
 最后核对：2026-12-14
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3 / D7 / D8、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3 / D7 / D8、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)
 相关约束：H1、H2、H3、H10
 
-> 这份规格描述「用户怎么装到 crab、装到的是什么」。发布步骤是操作指南，见 `docs/releasing.md`。
+> 这份规格描述「用户怎么装到 fcmd、装到的是什么」。发布步骤是操作指南，见 `docs/releasing.md`。
 
 ## 三个名字
 
 | 名字 | 值 | 出现在哪里 |
 | --- | --- | --- |
-| 发行名 | `crab-cli` | PyPI、`pip install`、`uvx --from` |
-| 命令名 | `crab` | 终端、`[project.scripts]` |
-| 导入名 | `crab` | `import crab`、`python -m crab` |
+| 发行名 | `fcmd` | PyPI、`pip install`、`uvx` |
+| 命令名 | `fcmd` | 终端、`[project.scripts]` |
+| 导入名 | `fcmd` | `import fcmd`、`python -m fcmd` |
 
-发行名与命令名不同，是因为 PyPI 的 `crab` 已被占用（2026-12-14 查询 HTTP 200）。
-`uvx` 默认用命令名当包名，所以调用时必须显式 `--from crab-cli`。
+三个名字相同，`uvx fcmd <工具>` 一条命令即可，不需要 `--from`。
+改名原因见 [ADR 0008](../adr/0008-rename-project-to-fcmd.md)：原名 `crab` 在 PyPI 已被占用。
 
 ## 安装形态
 
 | 形态 | 命令 | 运行时 |
 | --- | --- | --- |
-| 临时调用（推荐） | `uvx --from crab-cli crab <工具>` | uv 缓存目录，随用随弃 |
-| 长期安装 | `uv tool install --from crab-cli crab` | `~/.local/bin/crab`（uv 管理） |
-| 项目依赖 | `uv add --dev crab-cli` | 项目 `.venv` |
-| 本地 wheel | `uvx --from ./dist/crab_cli-<ver>-cp310-abi3-<plat>.whl crab` | 同临时调用 |
-| 独立二进制 | `cargo build --release -p crab-cli` | 无 Python 依赖 |
+| 临时调用（推荐） | `uvx fcmd <工具>` | uv 缓存目录，随用随弃 |
+| 长期安装 | `uv tool install fcmd` | `~/.local/bin/fcmd`（uv 管理） |
+| 项目依赖 | `uv add --dev fcmd` | 项目 `.venv` |
+| 本地 wheel | `uvx --from ./dist/fcmd-<ver>-cp310-abi3-<plat>.whl fcmd` | 同临时调用 |
+| 独立二进制 | `cargo build --release -p fcmd-cli` | 无 Python 依赖 |
 
 ## wheel 矩阵
 
@@ -52,7 +52,7 @@ aarch64 与 musllinux 的 wheel 由 x86_64 runner 交叉构建，CI 只校验文
 
 - **唯一源**：`Cargo.toml` 的 `[workspace.package].version`。
 - `pyproject.toml` 写 `dynamic = ["version"]`，由 maturin 从 Cargo 读取。
-- `crab --version` 输出 `crab <version>`；信封里的 `version` 同源。
+- `fcmd --version` 输出 `fcmd <version>`；信封里的 `version` 同源。
 - 发版 tag 形如 `v0.1.0`，与版本号严格一致。
 
 `make version` 校验：每个 crate 都写 `version.workspace = true`，pyproject 没有静态版本。
@@ -73,7 +73,7 @@ uvx --from 'maturin>=1.9,<2.0' maturin sdist --out dist
 ```
 
 sdist 由 `scripts/ci/build-sdist.sh` 构建并校验必需文件（`LICENSE`、`pyproject.toml`、
-Python shim、`crates/crab-py` 等）；缺文件时直接失败，避免坏包流到 PyPI。
+Python shim、`crates/fcmd-py` 等）；缺文件时直接失败，避免坏包流到 PyPI。
 
 构建需要：Rust 1.100 工具链、uv、一个 3.10+ 解释器（uv 可代管）。
 产物落在 `dist/`，不入库。
@@ -81,15 +81,15 @@ Python shim、`crates/crab-py` 等）；缺文件时直接失败，避免坏包�
 ## Python API
 
 ```python
-from crab import main, __version__
+from fcmd import main, __version__
 
 code = main(["doctor", "--json"])   # 返回退出码，不调用 sys.exit
 ```
 
 | 符号 | 类型 | 说明 |
 | --- | --- | --- |
-| `crab.main(args: list[str] 或 None)` | 函数 | 传 `None` 时读取 `sys.argv[1:]`，返回退出码 |
-| `crab.__version__` | str | 与 `crab --version` 一致 |
+| `fcmd.main(args: list[str] 或 None)` | 函数 | 传 `None` 时读取 `sys.argv[1:]`，返回退出码 |
+| `fcmd.__version__` | str | 与 `fcmd --version` 一致 |
 
 `main` 不抛业务异常：错误通过返回码与输出表达。
 

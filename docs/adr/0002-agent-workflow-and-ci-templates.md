@@ -6,12 +6,12 @@ Related: `AGENTS.md`、`.agents/skills/`、`.cnb.yml`、`.github/workflows/`、`
 
 ## 背景
 
-crab 从空目录起步，需要一套能约束人和 agent 的流程：怎么定级、谁写代码、谁审查、什么算完成。
+fcmd 从空目录起步，需要一套能约束人和 agent 的流程：怎么定级、谁写代码、谁审查、什么算完成。
 `F:\Dev\speeda` 已经跑通过一套三层治理（AGENTS.md 定规则、ADR 记决策、specs 记现状）和五角色协作卡，
 直接复用比重新设计更可靠。
 
-但 speeda 的门禁脚本是 Node `.mjs`，crab 的运行时只需要 Rust + Python；为了跑治理再引入 Node
-是一笔没有收益的依赖。另外 speeda 只有 L0–L2，crab 的分发面（PyO3 wheel + uvx）需要单独的门禁级别。
+但 speeda 的门禁脚本是 Node `.mjs`，fcmd 的运行时只需要 Rust + Python；为了跑治理再引入 Node
+是一笔没有收益的依赖。另外 speeda 只有 L0–L2，fcmd 的分发面（PyO3 wheel + uvx）需要单独的门禁级别。
 
 ## 决策记录
 
@@ -29,7 +29,7 @@ crab 从空目录起步，需要一套能约束人和 agent 的流程：怎么�
 - **I1 单一事实源**：硬约束只在 `docs/CONSTRAINTS.md` 维护，别处只写摘要 + `H#`。
 - **I2 门禁同源**：本地 `make <target>` 与 CI 调同一份 `scripts/ci/*.sh`，不允许 CI 里内联另一套命令。
 - **I3 文档也过门禁**：只改 `*.md` 也要跑 `doc-lint` / `constraint-check` / `adr-check`。
-- **I4 测试隔离**：测试只写 `CRAB_HOME` 指向的临时目录，不读真实 `~/.crab`、不联网。→ H7
+- **I4 测试隔离**：测试只写 `FCMD_HOME` 指向的临时目录，不读真实 `~/.fcmd`、不联网。→ H7
 - **I5 审查独立**：实现者不能自证「审查通过」；高风险改动另起只读审查。
 
 ## 方案
@@ -75,7 +75,7 @@ pre-commit 只跑治理三件套与 `cargo fmt --check`，不跑全量测试，�
 | 期 | 内容 | 风险 |
 |---|---|---|
 | **P0** | 规则、五角色、三份治理脚本、L0–L3 分级、CNB/GitHub 骨架 | 低：已在 speeda 验证过结构 |
-| **P1** | 按 crab 的实际分发面补 L3 与发布流水线 | 中：PyO3 构建比纯 Rust 多一套 Python 工具链 |
+| **P1** | 按 fcmd 的实际分发面补 L3 与发布流水线 | 中：PyO3 构建比纯 Rust 多一套 Python 工具链 |
 
 ## 后果
 

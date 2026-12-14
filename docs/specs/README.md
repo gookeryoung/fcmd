@@ -32,8 +32,8 @@
 
 | 编号 | 规格 | 内容 | 主要来源 |
 | --- | --- | --- | --- |
-| [S0001](0001-cli-contract.md) | CLI 契约 | 命令树、全局开关、退出码、JSON 信封、环境变量 | `crates/crab-cli/src/lib.rs`、`crates/crab-core/src/output.rs` |
-| [S0002](0002-distribution.md) | 分发与版本 | 发行名、wheel 矩阵、uvx 用法、版本源、Python API | `pyproject.toml`、`crates/crab-py/src/lib.rs` |
+| [S0001](0001-cli-contract.md) | CLI 契约 | 命令树、全局开关、退出码、JSON 信封、环境变量 | `crates/fcmd-cli/src/lib.rs`、`crates/fcmd-core/src/output.rs` |
+| [S0002](0002-distribution.md) | 分发与版本 | 发行名、wheel 矩阵、uvx 用法、版本源、Python API | `pyproject.toml`、`crates/fcmd-py/src/lib.rs` |
 
 ## 什么时候写规格书
 

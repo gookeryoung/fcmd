@@ -18,7 +18,7 @@ sdist 也能验证「Python shim + PyO3 壳 + Cargo 源」在同一条构建链�
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 |---|---|---|---|---|---|
 | D1 | 是否产 sdist | 产，用 `maturin sdist`，作为源码审阅与完整性入口 | PyPI 最佳实践；可验证 `uvx --from *.tar.gz` 路径 | 只发 wheel：源码不可审阅；手写 tarball：容易漏文件 | `scripts/ci/build-sdist.sh` |
-| D2 | sdist 内容校验 | 构建后必须存在 `LICENSE`、`README.md`、`pyproject.toml`、`Cargo.toml`、`Cargo.lock`、Python shim、`crates/crab-py/src/lib.rs` | 少任何一个，用户拿到都不可构建或不可合规 | 只信 maturin：默认包含集随版本变化，必须显式断言 | 同上 |
+| D2 | sdist 内容校验 | 构建后必须存在 `LICENSE`、`README.md`、`pyproject.toml`、`Cargo.toml`、`Cargo.lock`、Python shim、`crates/fcmd-py/src/lib.rs` | 少任何一个，用户拿到都不可构建或不可合规 | 只信 maturin：默认包含集随版本变化，必须显式断言 | 同上 |
 | D3 | wheel 矩阵 | 四类：Windows x64、Linux glibc x86_64、Linux glibc aarch64、Linux musl x86_64 | 覆盖 Win + Linux 的主流 CPU 与 libc；不引入 macOS | 只保留两类：arm/Alpine 用户装不上；加 macOS：用户明确不要 | `.github/workflows/release-wheels.yml` |
 | D4 | 交叉构建方式 | 在 x86_64 runner 上交叉编译 aarch64 与 musl，不新增原生 runner | GitHub 的 arm64 runner 可用性与成本不适合当前阶段；交叉工具链已可用 | 自建 arm runner：维护成本高；只在本地构建：不可复现 | 同上 |
 | D5 | 交叉 wheel 验证 | 只校验 wheel 标签，不在 CI 安装执行；首次发版人工在 arm64 / Alpine 实机验证 | CI 的 x86_64 环境无法执行 arm wheel；musl wheel 在 glibc 环境装上也证明不了可用 | 声称「CI 已通过 = 已支持」：不真实；直接跳过校验：标签错了也不知道 | 同上 |
@@ -39,7 +39,7 @@ make sdist
   → scripts/ci/build-sdist.sh
   → maturin sdist
   → 校验必需文件
-  → dist/crab_cli-0.1.0.tar.gz
+  → dist/fcmd-0.1.0.tar.gz
 
 GitHub release-wheels.yml
   ├─ windows-latest        x86_64-pc-windows-msvc      smoke=true
@@ -50,7 +50,7 @@ GitHub release-wheels.yml
 
 ### 兼容与迁移
 
-已有两类 wheel 名称与平台标签不变；新增产物不替换旧产物。sdist 是新增文件，不影响 `uvx --from crab-cli`。
+已有两类 wheel 名称与平台标签不变；新增产物不替换旧产物。sdist 是新增文件，不影响 `uvx fcmd`。
 
 ### 边界与例外
 
@@ -65,7 +65,7 @@ GitHub release-wheels.yml
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
 | sdist | 构建成功、七个必需文件齐全、23 KB 量级 | `scripts/ci/build-sdist.sh` |
-| sdist | `uvx --from dist/*.tar.gz crab --version` | 本地实测（已通过） |
+| sdist | `uvx --from dist/*.tar.gz fcmd --version` | 本地实测（已通过） |
 | wheel | Windows / glibc x64 安装并跑 `--version` / `tools` | `scripts/ci/wheel-smoke.sh` |
 | 交叉 wheel | 标签断言，不执行 | `.github/workflows/release-wheels.yml` |
 | 实机 | arm64 Linux / Alpine 安装执行 | 首次发版人工，待补 |

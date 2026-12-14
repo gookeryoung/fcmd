@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Use when a crab change needs to be scoped before any code is written. Locate the problem, propose an approach with risks, and produce a plan. Read-only; never writes files.
+description: Use when an fcmd change needs to be scoped before any code is written. Locate the problem, propose an approach with risks, and produce a plan. Read-only; never writes files.
 ---
 
 # 规划（plan）

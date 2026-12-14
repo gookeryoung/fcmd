@@ -23,14 +23,14 @@ make preflight      # 工具链 + 脏工作区 + 快速门禁，一条命令回�
 make check-fast     # 内环：台账 + 文档 + ADR + fmt + clippy（秒级）
 make check          # 提交前：check-fast + cargo test
 make adr            # ADR 未落地项一览（只读，不参与门禁）
-make wheel-smoke    # 改了 pyproject / crab-py / python 时必跑
+make wheel-smoke    # 改了 pyproject / fcmd-py / python 时必跑
 make audit          # 依赖漏洞审计（需要 cargo-audit）
 ```
 
 国内直连 GitHub 拉 advisory-db 不稳定时，用镜像：
 
 ```bash
-CRAB_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git make audit
+FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git make audit
 ```
 
 `make doctor` 只列工具链版本；`make gate-report` 看最近几次快速门禁的耗时趋势。
@@ -39,41 +39,41 @@ CRAB_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 
 | 路径 | 职责 | 边界 |
 | --- | --- | --- |
-| `crates/crab-core` | `Ctx` / `Printer` / `ExitCode` / `CrabError` / `Runtime` | 不依赖 clap、pyo3；不放工具逻辑 |
-| `crates/crab-cli` | clap 命令树、工具注册表、`tools/*` | 只做解析与分发；业务在各工具模块 |
-| `crates/crab-py` | PyO3 薄壳，产出 `crab._crab` | 不写任何业务分支（H4） |
-| `python/crab` | `__init__` 与 console script | 只转调 `_crab.main` |
+| `crates/fcmd-core` | `Ctx` / `Printer` / `ExitCode` / `FcmdError` / `Runtime` | 不依赖 clap、pyo3；不放工具逻辑 |
+| `crates/fcmd-cli` | clap 命令树、工具注册表、`tools/*` | 只做解析与分发；业务在各工具模块 |
+| `crates/fcmd-py` | PyO3 薄壳，产出 `fcmd._fcmd` | 不写任何业务分支（H4） |
+| `python/fcmd` | `__init__` 与 console script | 只转调 `_fcmd.main` |
 | `scripts/` | 治理门禁（Python）、CI 脚本（sh）、git 钩子 | 不削弱校验 |
 | `docs/` | ADR / 规格书 / 指南 | 中文；不编造未验证的数据 |
 
 ## 4. 新增一个工具
 
-1. 在 `crates/crab-cli/src/tools/` 建 `<tool>.rs`，照 `hash.rs` 写 `NAME`、`Args`、`run`、`#[cfg(test)]`。
+1. 在 `crates/fcmd-cli/src/tools/` 建 `<tool>.rs`，照 `hash.rs` 写 `NAME`、`Args`、`run`、`#[cfg(test)]`。
 2. 在 `tools/mod.rs` 里 `pub mod <tool>;`。
-3. 在 `crates/crab-cli/src/lib.rs` 的 `Commands` 枚举加一行（`crab tools` 与帮助自动出现）。
-4. 在 `crates/crab-cli/tests/cli_e2e.rs` 加一条契约测试（至少覆盖 `--json` 信封）。
+3. 在 `crates/fcmd-cli/src/lib.rs` 的 `Commands` 枚举加一行（`fcmd tools` 与帮助自动出现）。
+4. 在 `crates/fcmd-cli/tests/cli_e2e.rs` 加一条契约测试（至少覆盖 `--json` 信封）。
 5. 在 [S0001](specs/0001-cli-contract.md) 的命令树表加一行；用户可见行为写进 `README.md`。
 
-不需要改：`crab tools`、`--help`、版本号、CI 配置。
+不需要改：`fcmd tools`、`--help`、版本号、CI 配置。
 
 ## 5. 测试布局
 
 | 层 | 位置 | 要求 |
 | --- | --- | --- |
 | 单元 | 各模块 `#[cfg(test)]` | 纯函数、错误分类、已知向量 |
-| CLI E2E | `crates/crab-cli/tests/cli_e2e.rs` | 只依赖 `CARGO_BIN_EXE_crab`，不 mock |
+| CLI E2E | `crates/fcmd-cli/tests/cli_e2e.rs` | 只依赖 `CARGO_BIN_EXE_fcmd`，不 mock |
 | wheel E2E | `scripts/ci/wheel-smoke.sh` | `uvx` / `python -m` / `import` 三条路径 |
 | 治理 | `scripts/check_*.py` | 纯 stdlib，可在 CI 的 `python:3.13-slim` 跑 |
 
-测试约束（H7）：不联网、不读写真实 `~/.crab`、不依赖 GPU。
-需要数据目录时用 `CRAB_HOME` 指向临时目录。
+测试约束（H7）：不联网、不读写真实 `~/.fcmd`、不依赖 GPU。
+需要数据目录时用 `FCMD_HOME` 指向临时目录。
 
 ## 6. 构建与分发
 
 ```bash
-make wheel          # dist/crab_cli-<ver>-cp310-abi3-<platform>.whl
+make wheel          # dist/fcmd-<ver>-cp310-abi3-<platform>.whl
 make wheel-smoke    # 安装到临时环境并跑四条冒烟
-make build          # target/release/crab（不经过 Python）
+make build          # target/release/fcmd（不经过 Python）
 ```
 
 maturin 通过 `PYO3_PYTHON` 找解释器；`scripts/ci/build-wheel.sh` 会优先用 uv 管理的版本，
@@ -83,10 +83,10 @@ maturin 通过 `PYO3_PYTHON` 找解释器；`scripts/ci/build-wheel.sh` 会优�
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| `uvx crab` 报 command not found | 发行名 ≠ 命令名 | 用 `uvx --from crab-cli crab` |
+| `uvx fcmd` 报 command not found | 还没发布到 PyPI | 本地验证用 `uvx --from ./dist/<wheel> fcmd` |
 | maturin 报找不到 Python | 没有 `PYO3_PYTHON` | `uv python install 3.13`，再用脚本构建 |
 | Windows 上 `make` 静默失败 | 命中了 Gow 的 bash | 确认 `make doctor` 能跑；必要时 `BASH_BIN=` 指定 Git Bash |
-| `cargo test` 链接失败（Windows） | 目标二进制正在运行 | 关掉占用 `crab.exe` 的进程后重试 |
+| `cargo test` 链接失败（Windows） | 目标二进制正在运行 | 关掉占用 `fcmd.exe` 的进程后重试 |
 | `uv run` 在仓库里创建 `.venv` | 项目被当成 Python 项目同步 | 正常现象；`.venv/` 已在 `.gitignore` |
 | CI 绿、本机红 | 工具链或解释器版本不同 | 先跑 `make doctor` 对齐版本 |
 
@@ -94,22 +94,22 @@ maturin 通过 `PYO3_PYTHON` 找解释器；`scripts/ci/build-wheel.sh` 会优�
 
 | 变量 | 作用 |
 | --- | --- |
-| `CRAB_HOME` | 数据目录（缺省 `~/.crab`） |
-| `CRAB_OUTPUT` | `json` 等价默认 `--json`；`text` 可压过配置文件里的 `json` |
+| `FCMD_HOME` | 数据目录（缺省 `~/.fcmd`） |
+| `FCMD_OUTPUT` | `json` 等价默认 `--json`；`text` 可压过配置文件里的 `json` |
 | `NO_COLOR` | 非空禁用颜色 |
 | `PYO3_PYTHON` | 构建 wheel 时指定解释器（仅构建期） |
 
 ## 9. 配置文件
 
-`$CRAB_HOME/config.toml` 只有三个键：`output`、`color`、`quiet`。用 `crab config` 读写，
+`$FCMD_HOME/config.toml` 只有三个键：`output`、`color`、`quiet`。用 `fcmd config` 读写，
 不要手工拼整份文件；`set` / `unset` 会保留注释与键顺序。
 
 ```bash
-crab config path
-crab config set output json
-crab config get output
-crab config unset output
+fcmd config path
+fcmd config set output json
+fcmd config get output
+fcmd config unset output
 ```
 
 优先级：CLI 参数 > 环境变量 > 配置文件 > 内置默认。配置文件写坏时，
-除 `doctor` / `config` 外的命令退出 3——`doctor` 报告问题，`crab config` 用来修。
+除 `doctor` / `config` 外的命令退出 3——`doctor` 报告问题，`fcmd config` 用来修。

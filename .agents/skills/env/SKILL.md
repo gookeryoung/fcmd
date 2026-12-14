@@ -1,6 +1,6 @@
 ---
 name: env
-description: 'Use when maintaining crab build/CI/dev environment: .cnb.yml, .github/workflows, .ide/, scripts/, pyproject.toml, docs/development.md. Keep them reproducible and mutually consistent.'
+description: 'Use when maintaining fcmd build/CI/dev environment: .cnb.yml, .github/workflows, .ide/, scripts/, pyproject.toml, docs/development.md. Keep them reproducible and mutually consistent.'
 ---
 
 # 环境（env）

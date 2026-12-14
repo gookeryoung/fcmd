@@ -18,7 +18,7 @@ __pycache__/
 
 # 本地运行数据与门禁记录
 /.dev/
-/.crab-home/
+/.fcmd-home/
 *.log
 
 # OS

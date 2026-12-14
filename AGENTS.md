@@ -1,4 +1,4 @@
-# AGENTS.md — crab 仓库工作规则
+# AGENTS.md — fcmd 仓库工作规则
 
 本文件约束本仓库全部 agent 与开发者。任何支持「先读 AGENTS.md」约定的 agent 都会自动加载它。
 
@@ -19,8 +19,8 @@
 
 ## 1. 项目是什么（30 秒）
 
-crab 是一组系列 CLI 工具：**Rust 实现全部逻辑**，Python 只负责分发与编程接口。
-一个发行包 `crab-cli`、一个命令 `crab`、工具以 clap 子命令增长；`uvx --from crab-cli crab`
+fcmd 是一组系列 CLI 工具：**Rust 实现全部逻辑**，Python 只负责分发与编程接口。
+一个发行包 `fcmd`、一个命令 `fcmd`、工具以 clap 子命令增长；`uvx fcmd`
 一条命令即可调用，也能装成独立二进制。
 
 三条不可破坏的约束：**单一入口（H1）· wheel 自包含（H2）· wheel 与二进制同源（H3）**。
@@ -61,8 +61,8 @@ v0/P0 **不做**：GUI、常驻服务、网络请求类工具、动态插件加�
 | --- | --- | --- |
 | **L0 文档** | 仅 `*.md`、`docs/` | `make doc-lint` + `make constraint-check` + `make adr-check` |
 | **L1 配置** | `Makefile`、`scripts/`、`.cnb.yml`、`.github/`、`.ide/`、`Cargo.lock` | `make check-fast` |
-| **L2 代码** | `crates/crab-core`、`crates/crab-cli` | `make check` |
-| **L3 分发** | `pyproject.toml`、`crates/crab-py`、`python/`、构建脚本 | `make wheel-smoke` |
+| **L2 代码** | `crates/fcmd-core`、`crates/fcmd-cli` | `make check` |
+| **L3 分发** | `pyproject.toml`、`crates/fcmd-py`、`python/`、构建脚本 | `make wheel-smoke` |
 
 混合改动按最高级，拿不准按 L2 + L3 全跑。**内环 `make check-fast`**（秒级），
 提交前 / 收尾 `make check`；动分发面时 `make wheel-smoke` 不可省。
@@ -74,10 +74,10 @@ v0/P0 **不做**：GUI、常驻服务、网络请求类工具、动态插件加�
 
 | 路径 | 职责 | 约束 |
 | --- | --- | --- |
-| `crates/crab-core` | 上下文、输出信封、退出码、错误分类 | 不依赖 clap / pyo3；可单测 |
-| `crates/crab-cli` | clap 命令树、工具注册表、`tools/*` | 只做解析与分发，业务在各工具模块 |
-| `crates/crab-py` | PyO3 薄壳（`crab._crab`） | 无业务分支（H4） |
-| `python/crab` | `__init__` 与 console script | 只转调 `_crab.main` |
+| `crates/fcmd-core` | 上下文、输出信封、退出码、错误分类 | 不依赖 clap / pyo3；可单测 |
+| `crates/fcmd-cli` | clap 命令树、工具注册表、`tools/*` | 只做解析与分发，业务在各工具模块 |
+| `crates/fcmd-py` | PyO3 薄壳（`fcmd._fcmd`） | 无业务分支（H4） |
+| `python/fcmd` | `__init__` 与 console script | 只转调 `_fcmd.main` |
 | `scripts/` | 治理门禁、CI 脚本、git 钩子 | 不削弱校验；脚本要能两边跑 |
 | `docs/` | 方案、约束、决策、规格 | 中文；不编造未验证的基准 |
 | `.agents/skills/` | 五个角色的操作卡 | 与 `AGENTS.md` 冲突时以本文件为准 |
@@ -98,7 +98,7 @@ v0/P0 **不做**：GUI、常驻服务、网络请求类工具、动态插件加�
 
 ### 5.2 Rust
 
-- `anyhow` 不进核心：工具返回 `CrabError`，由 `crab_cli::run` 统一映射退出码。
+- `anyhow` 不进核心：工具返回 `FcmdError`，由 `fcmd_cli::run` 统一映射退出码。
 - 非测试代码避免 `unwrap` / `expect`（不变量已注释说明者除外）。
 - P0 不引入异步运行时；需要并发前先测启动预算。
 - 平台差异用 `cfg(target_os = ...)`，不用字符串拼 shell 命令。
@@ -106,7 +106,7 @@ v0/P0 **不做**：GUI、常驻服务、网络请求类工具、动态插件加�
 
 ### 5.3 Python
 
-- `python/` 与 `crab-py` 只做转调；参数解析、输出格式一律在 Rust（H4）。
+- `python/` 与 `fcmd-py` 只做转调；参数解析、输出格式一律在 Rust（H4）。
 - Python 侧不抛业务异常：错误通过 `main()` 的返回码表达。
 - 治理脚本只用标准库，保证 CI 的 `python:3.13-slim` 能直接跑。
 
@@ -118,8 +118,8 @@ v0/P0 **不做**：GUI、常驻服务、网络请求类工具、动态插件加�
 
 ### 5.5 测试
 
-- 单元测试与代码同文件；CLI 行为加 `crates/crab-cli/tests/cli_e2e.rs`。
-- 测试隔离（H7）：`CRAB_HOME` 指向临时目录，不读写真实 `~/.crab`、不联网。
+- 单元测试与代码同文件；CLI 行为加 `crates/fcmd-cli/tests/cli_e2e.rs`。
+- 测试隔离（H7）：`FCMD_HOME` 指向临时目录，不读写真实 `~/.fcmd`、不联网。
 - 不弱化断言、不加 `#[ignore]`（H8）；偶发失败须定位根因。
 
 ### 5.6 安全与隐私
@@ -180,7 +180,7 @@ v0/P0 **不做**：GUI、常驻服务、网络请求类工具、动态插件加�
 - 提交 `target/`、`dist/`、`.venv/`、`__pycache__/`、`*.whl`、日志。
 - 打 tag、建 Release、发布 PyPI、手工改 `dist/` 里的 wheel 文件名。
 - `git push --force`、`git reset --hard`、`git clean -fdx`、`cargo publish`。
-- 在 `python/` 或 `crab-py` 里写参数解析 / 业务分支（H4）。
+- 在 `python/` 或 `fcmd-py` 里写参数解析 / 业务分支（H4）。
 - 代码、配置、测试、文档里写密钥 / 令牌；提交 `.env`。
 - 在测试 / CI 中访问网络、下载模型或访问真实用户数据。
 - 改本文件 / `docs/CONSTRAINTS.md` / 规格书为自己扩权（权限变更走人工 review，见 §12）。
@@ -208,9 +208,9 @@ v0/P0 **不做**：GUI、常驻服务、网络请求类工具、动态插件加�
 ## 11. 环境与配置
 
 - 开发环境、依赖与常见问题见 `docs/development.md`。
-- 运行时变量：`CRAB_HOME`（数据目录）、`CRAB_OUTPUT=json`（默认 JSON）、`NO_COLOR`。
+- 运行时变量：`FCMD_HOME`（数据目录）、`FCMD_OUTPUT=json`（默认 JSON）、`NO_COLOR`。
 - 构建期变量：`PYO3_PYTHON`（maturin 找解释器）。
-- 配置优先级：CLI 参数 > 环境变量 > `$CRAB_HOME/config.toml`（P1）> 内置默认。
+- 配置优先级：CLI 参数 > 环境变量 > `$FCMD_HOME/config.toml`（P1）> 内置默认。
 
 ## 12. 修改本文件
 

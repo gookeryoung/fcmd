@@ -1,7 +1,7 @@
 # S0001 CLI 契约
 
 规格编号：S0001
-来源代码：`crates/crab-cli/src/lib.rs`、`crates/crab-core/src/output.rs`、`crates/crab-core/src/error.rs`
+来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-14
 相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5 / D6、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)
 相关约束：H1、H5、H6、H7
@@ -12,7 +12,7 @@
 ## 命令树
 
 ```text
-crab [全局开关] <工具> [工具参数]
+fcmd [全局开关] <工具> [工具参数]
 ```
 
 | 工具 | 作用 | 状态 |
@@ -21,11 +21,11 @@ crab [全局开关] <工具> [工具参数]
 | `hash` | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
 | `json` | 校验、格式化、压缩 JSON | P0 |
 | `wc` | 行数、词数、字节数 | P0 |
-| `config` | 读写 `$CRAB_HOME/config.toml` | P1 |
+| `config` | 读写 `$FCMD_HOME/config.toml` | P1 |
 | `completions` | 生成 shell 补全脚本 | P1 |
 | `tools` | 列出全部工具及一句话说明（由 clap 树生成） | P0 |
 
-`crab` 不带子命令时打印帮助并退出 2（`arg_required_else_help`）。
+`fcmd` 不带子命令时打印帮助并退出 2（`arg_required_else_help`）。
 
 ## 全局开关
 
@@ -69,12 +69,12 @@ crab [全局开关] <工具> [工具参数]
 | --- | --- | --- |
 | `ok` | bool | 唯一该用来判断成败的字段 |
 | `tool` | string | 子命令名，稳定 |
-| `version` | string | `crab` 版本，与 `--version` 一致 |
+| `version` | string | `fcmd` 版本，与 `--version` 一致 |
 | `data` | object | 成功时的载荷，各工具自定义但字段名稳定 |
 | `error.kind` | string | `failure` / `precondition` / `data` / `internal`，与退出码一一对应 |
 | `error.message` | string | 允许改文案，不保证稳定 |
 
-错误信封写到 **stdout**（与 `data` 同一通道），这是为了让 `crab ... --json | jq` 在失败时也能解析；
+错误信封写到 **stdout**（与 `data` 同一通道），这是为了让 `fcmd ... --json | jq` 在失败时也能解析；
 人读的错误写到 stderr。
 
 ## 各工具的 `data`
@@ -92,7 +92,7 @@ crab [全局开关] <工具> [工具参数]
 ### `doctor`
 
 ```json
-{"runtime":"python","version":"0.1.0","checks":[{"name":"home","ok":true,"detail":"C:\\Users\\x\\.crab（可写）"}],"failed":0}
+{"runtime":"python","version":"0.1.0","checks":[{"name":"home","ok":true,"detail":"C:\\Users\\x\\.fcmd（可写）"}],"failed":0}
 ```
 
 - `runtime`：`native` 或 `python`；
@@ -131,11 +131,11 @@ crab [全局开关] <工具> [工具参数]
 
 ### `config`
 
-`config` 管理 `$CRAB_HOME/config.toml`，子命令：`path` / `list` / `get <key>` / `set <key> <value>` / `unset <key>`。
+`config` 管理 `$FCMD_HOME/config.toml`，子命令：`path` / `list` / `get <key>` / `set <key> <value>` / `unset <key>`。
 键只有三个：`output`（`text` / `json`）、`color`（`auto` / `always` / `never`）、`quiet`（`true` / `false`）。
 
 ```json
-{"path":"C:\\Users\\x\\.crab\\config.toml","exists":true,"values":{"output":"json","color":"never"}}
+{"path":"C:\\Users\\x\\.fcmd\\config.toml","exists":true,"values":{"output":"json","color":"never"}}
 ```
 
 - `get` 在键未设置时退出 3；`unset` 对不存在的键返回 `removed:false` 且退出 0（幂等）；
@@ -146,7 +146,7 @@ crab [全局开关] <工具> [工具参数]
 ### `completions`
 
 ```json
-{"shell":"bash","script":"_crab() { ... }"}
+{"shell":"bash","script":"_fcmd() { ... }"}
 ```
 
 - 参数是 `bash` / `zsh` / `fish` / `powershell` / `elvish`；
@@ -156,11 +156,11 @@ crab [全局开关] <工具> [工具参数]
 
 | 变量 | 作用 | 优先级 |
 | --- | --- | --- |
-| `CRAB_HOME` | 数据目录，缺省 `~/.crab` | 高于内置默认，低于 CLI 参数 |
-| `CRAB_OUTPUT` | `json` 等价于默认 `--json`；`text` 可压过配置文件里的 `json` | 低于显式 `--json` |
+| `FCMD_HOME` | 数据目录，缺省 `~/.fcmd` | 高于内置默认，低于 CLI 参数 |
+| `FCMD_OUTPUT` | `json` 等价于默认 `--json`；`text` 可压过配置文件里的 `json` | 低于显式 `--json` |
 | `NO_COLOR` | 非空即禁用颜色 | 低于 `--color always` |
 
-配置优先级：CLI 参数 > 环境变量 > `$CRAB_HOME/config.toml` > 内置默认。
+配置优先级：CLI 参数 > 环境变量 > `$FCMD_HOME/config.toml` > 内置默认。
 `--color` 未显式给出时才读取配置文件里的 `color`；`--quiet` 与配置里的 `quiet` 取或。
 
 ## 标准输入

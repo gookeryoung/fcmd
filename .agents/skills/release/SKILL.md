@@ -1,6 +1,6 @@
 ---
 name: release
-description: 'Use to prepare a crab release: version bump, release notes, artifact validation. Prepares only; never tags, pushes or publishes (those are human gates).'
+description: 'Use to prepare an fcmd release: version bump, release notes, artifact validation. Prepares only; never tags, pushes or publishes (those are human gates).'
 ---
 
 # 发布（release）

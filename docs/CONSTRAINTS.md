@@ -18,10 +18,10 @@
 
 | # | 约束 | 校验 | 来源 |
 |---|---|---|---|
-| H1 | 只有一个 CLI 入口 `crab` 与一个 PyPI 发行包 `crab-cli`；不得为单个工具新增发行包或第二个 console script | `人工:审查 pyproject.toml 的 [project.scripts]` | ADR 0001 D1 / D3 |
-| H2 | wheel 必须自包含：`uvx --from <wheel> crab` 在没装 Rust 工具链的机器上可用，不依赖系统 Python 包 | `make wheel-smoke` | ADR 0001 D2 |
+| H1 | 只有一个 CLI 入口 `fcmd` 与一个 PyPI 发行包 `fcmd`；不得为单个工具新增发行包或第二个 console script | `人工:审查 pyproject.toml 的 [project.scripts]` | ADR 0001 D1 / D3、ADR 0008 |
+| H2 | wheel 必须自包含：`uvx --from <wheel> fcmd` 在没装 Rust 工具链的机器上可用，不依赖系统 Python 包 | `make wheel-smoke` | ADR 0001 D2 |
 | H3 | wheel 形态与独立二进制必须同源：同一命令的 stdout（除 doctor 的 runtime 行）与退出码一致 | `make wheel-smoke` | ADR 0001 D2 / I2 |
-| H4 | 工具实现只在 Rust：`python/` 与 `crates/crab-py` 不得出现参数解析、业务分支或输出格式 | `人工:审查 diff` | ADR 0001 D4 |
+| H4 | 工具实现只在 Rust：`python/` 与 `crates/fcmd-py` 不得出现参数解析、业务分支或输出格式 | `人工:审查 diff` | ADR 0001 D4 |
 
 ## 契约与稳定
 
@@ -29,7 +29,7 @@
 |---|---|---|---|
 | H5 | 每个工具都支持 `--json`；信封字段固定为 `ok` / `tool` / `version` / `data` 或 `error` | `make check` | S0001 / ADR 0001 D6 |
 | H6 | 退出码语义不得改：0 成功 / 1 失败 / 2 用法 / 3 前置条件 / 4 数据 / 70 内部 | `make check` | S0001 / ADR 0001 D6 |
-| H7 | 测试隔离：通过 `CRAB_HOME` 指向临时目录，不读写真实 `~/.crab`，不联网 | `人工:审查 tests` | ADR 0001 I6 |
+| H7 | 测试隔离：通过 `FCMD_HOME` 指向临时目录，不读写真实 `~/.fcmd`，不联网 | `人工:审查 tests` | ADR 0001 I6 |
 
 ## 工程门禁
 

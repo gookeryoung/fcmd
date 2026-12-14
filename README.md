@@ -1,31 +1,31 @@
-# crab
+# fcmd
 
 **一个入口，一组工具。** Rust 实现全部逻辑，Python 只负责分发与编程接口：
 `uvx` 一条命令即可调用，也可以装成独立二进制。
 
 ```bash
-uvx --from crab-cli crab tools
-uvx --from crab-cli crab hash README.md
-uvx --from crab-cli crab doctor --json
-uvx --from crab-cli crab config set output json
-uvx --from crab-cli crab completions bash > crab.bash
+uvx fcmd tools
+uvx fcmd hash README.md
+uvx fcmd doctor --json
+uvx fcmd config set output json
+uvx fcmd completions bash > fcmd.bash
 ```
 
-> PyPI 上的发行名是 `crab-cli`，命令行名是 `crab`（两者不同名，uvx 需要 `--from`）。
-> P0 尚未发布到 PyPI；本地验证用 `uvx --from ./dist/<wheel 文件> crab ...`。
+> PyPI 上的发行名、命令名、导入名都是 `fcmd`（原名 `crab` 在 PyPI 上重名，见 ADR 0008）。
+> P0 尚未发布到 PyPI；本地验证用 `uvx --from ./dist/<wheel 文件> fcmd ...`。
 > 支持 Windows 10+ x64 与 Linux x64（glibc 2.17+），不提供 macOS wheel。
 
 ## 现在有什么
 
 | 工具 | 作用 |
 | --- | --- |
-| `crab doctor` | 环境自检：运行形态、平台、数据目录可写性、解释器版本 |
-| `crab hash` | 文件 / 标准输入的 SHA-256 / SHA-512，`--json` 可批量 |
-| `crab json` | 校验、格式化、压缩 JSON（文件或标准输入） |
-| `crab wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
-| `crab config` | 读写 `$CRAB_HOME/config.toml`（`output` / `color` / `quiet`） |
-| `crab completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
-| `crab tools` | 工具索引（直接遍历 clap 命令树，不会漂） |
+| `fcmd doctor` | 环境自检：运行形态、平台、数据目录可写性、解释器版本 |
+| `fcmd hash` | 文件 / 标准输入的 SHA-256 / SHA-512，`--json` 可批量 |
+| `fcmd json` | 校验、格式化、压缩 JSON（文件或标准输入） |
+| `fcmd wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
+| `fcmd config` | 读写 `$FCMD_HOME/config.toml`（`output` / `color` / `quiet`） |
+| `fcmd completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
+| `fcmd tools` | 工具索引（直接遍历 clap 命令树，不会漂） |
 
 设计约束只有三条：**一个入口**（不按工具拆 PyPI 包）、**一套退出码**、**每个工具都有 `--json`**。
 
@@ -48,10 +48,10 @@ CLI 契约见 `docs/specs/0001-cli-contract.md`，环境与命令见 `docs/devel
 ## 目录
 
 ```text
-crates/crab-core/   共享运行时：上下文、输出信封、退出码
-crates/crab-cli/    clap 解析 + 工具注册表 + 各工具实现
-crates/crab-py/     PyO3 薄壳（无业务逻辑），产出 wheel 内的 _crab 扩展
-python/crab/        Python 包：console script 与 python -m crab
+crates/fcmd-core/   共享运行时：上下文、输出信封、退出码
+crates/fcmd-cli/    clap 解析 + 工具注册表 + 各工具实现
+crates/fcmd-py/     PyO3 薄壳（无业务逻辑），产出 wheel 内的 _fcmd 扩展
+python/fcmd/        Python 包：console script 与 python -m fcmd
 scripts/            治理门禁、CI 脚本、git 钩子
 docs/               ADR / 规格书 / 开发与发布指南
 ```

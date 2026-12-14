@@ -16,18 +16,18 @@ P0 骨架完成后需要先把「怎么被使用、被谁使用、什么时候�
 
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 |---|---|---|---|---|---|
-| D1 | 许可证 | MIT，版权行 `Copyright (c) 2026 crab contributors` | 用户指定；MIT 短、兼容性好，适合工具集 | Apache-2.0：专利条款更完整，但通知与合规成本更高；GPL：与「随手 uvx 调用」的定位冲突 | `LICENSE`、`Cargo.toml`、`pyproject.toml` |
+| D1 | 许可证 | MIT，版权行 `Copyright (c) 2026 fcmd contributors` | 用户指定；MIT 短、兼容性好，适合工具集 | Apache-2.0：专利条款更完整，但通知与合规成本更高；GPL：与「随手 uvx 调用」的定位冲突 | `LICENSE`、`Cargo.toml`、`pyproject.toml` |
 | D2 | 许可元数据写法 | Cargo 用 `license = "MIT"`；pyproject 用 PEP 639 的 `license = "MIT"` + `license-files = ["LICENSE"]` | 新版 maturin 接受，wheel 元数据是 `License-Expression: MIT`，LICENSE 进包 | 旧的 `License :: OSI Approved` classifier：PEP 639 下已冗余；只写文件不写元数据：PyPI 页面看不到 | `pyproject.toml` |
 | D3 | 平台边界 | Windows 10+ x64 与 Linux x64（glibc 2.17+）；不产 macOS wheel | 用户指定；PyO3 产物平台原生，多一个平台就多一套 runner 与验证成本 | macOS universal2：需要额外 runner、公证与实机验证；Windows 7 / 32 位：用户量小、工具链不再支持 | `docs/specs/0002-distribution.md` |
 | D4 | PyPI 发布时机 | 开发期默认关闭；仓库变量 `PUBLISH_PYPI=true` 才发布 | 用户要求「开发后再推」；早期 API 与发行名还可能调整 | 立即发布：版本一旦上传不可覆盖，早期改名会污染索引；永不发布：`uvx` 路径无法验证 | `.github/workflows/release-wheels.yml` |
-| D5 | 发行名 | `crab-cli`，命令名 `crab` | `crab` 在 PyPI 已被占用（2026-12-14 查询 HTTP 200），`crab-cli` 可用 | 换陌生名字：命令名要陪跑一辈子；发布到私有索引：用户拿不到 | `pyproject.toml`、`README.md` |
+| D5 | 发行名 | `fcmd`，命令名同为 `fcmd` | 项目按 [ADR 0008](0008-rename-project-to-fcmd.md) 定名 `fcmd`，发行名与命令名统一；原名 `crab` 在 PyPI 已被占用 | 保留一个不同的发行名：`uvx` 每次都要 `--from`；发布到私有索引：用户拿不到 | `pyproject.toml`、`README.md` |
 
 ## 不变量
 
 - **I1 许可一致**：`LICENSE`、Cargo `license`、pyproject `license` 三处必须同时是 MIT，任何一处缺失即失败。
 - **I2 不发 macOS**：workflow 矩阵不得出现 `macos-*`，S0002 不得承诺 macOS 支持。
 - **I3 发布需显式开关**：仓库变量不是 `PUBLISH_PYPI=true` 时，publish job 必须跳过，不能靠「忘了关」。
-- **I4 发行名固定**：`crab-cli` 与 `crab` 的对应关系只在本 ADR 与 S0002 出现，不在代码里散落第二份。
+- **I4 发行名固定**：`fcmd` 这个发行名只在本 ADR 与 S0002 出现，不在代码里散落第二份。
 
 ## 方案
 
@@ -35,7 +35,7 @@ P0 骨架完成后需要先把「怎么被使用、被谁使用、什么时候�
 - `pyproject.toml` 使用 `license = "MIT"` 与 `license-files = ["LICENSE"]`；maturin 打进 wheel。
 - GitHub release workflow 只保留 `ubuntu-22.04` 与 `windows-latest`；publish job 条件为
   `startsWith(github.ref, 'refs/tags/') && vars.PUBLISH_PYPI == 'true'`。
-- README 第一屏写明平台与「P0 尚未发布 PyPI」，避免用户按 `uvx crab` 直接踩空。
+- README 第一屏写明平台与「P0 尚未发布 PyPI」，避免用户按 `uvx fcmd` 直接踩空。
 
 ### 兼容与迁移
 
@@ -53,7 +53,7 @@ P0 骨架完成后需要先把「怎么被使用、被谁使用、什么时候�
 | --- | --- | --- |
 | 元数据 | wheel 内 `License-Expression: MIT`、`License-File: LICENSE` | `make wheel-smoke` 后检查 `dist/*.whl` |
 | 构建 | Windows / Linux 矩阵不出现 macOS | `.github/workflows/release-wheels.yml` |
-| 行为 | `crab --version` 与 README 口径一致 | `crates/crab-cli/tests/cli_e2e.rs` |
+| 行为 | `fcmd --version` 与 README 口径一致 | `crates/fcmd-cli/tests/cli_e2e.rs` |
 | 发布 | 未设 `PUBLISH_PYPI` 时 publish 跳过 | GitHub Actions 运行记录（人工核对） |
 
 ## 分期
@@ -67,7 +67,7 @@ P0 骨架完成后需要先把「怎么被使用、被谁使用、什么时候�
 
 - **正向**：许可与平台只有一个口径；PyPI 不会在开发期被误发；用户第一屏就知道能不能装。
 - **负向**：没有 macOS wheel，macOS 用户只能源码构建（不在支持范围）；发布前多一步人工开关。
-- **风险与缓解**：`crab-cli` 可能被抢注——发版前先占名；PyPI 发布不可覆盖——先在本机与 TestPyPI 演练。
+- **风险与缓解**：`fcmd` 可能被抢注——发版前先占名；PyPI 发布不可覆盖——先在本机与 TestPyPI 演练。
 
 ## 落地状态（随实现更新）
 
@@ -80,4 +80,4 @@ P0 骨架完成后需要先把「怎么被使用、被谁使用、什么时候�
 - 当前阶段：P0 已完成，PyPI 发布保持关闭
 - 已完成：MIT 三处元数据、Win/Linux 矩阵、`PUBLISH_PYPI` 开关、文档口径
 - 下一步：开发完成后配置 Trusted Publishing 并打开开关；不改发行名
-- 已知坑：`uvx crab` 找不到命令，必须 `uvx --from crab-cli crab`；PyPI 同版本不能覆盖
+- 已知坑：P0 尚未发布 PyPI，`uvx fcmd` 现在会找不到包，本地验证要用 `uvx --from ./dist/<wheel> fcmd`；PyPI 同版本不能覆盖

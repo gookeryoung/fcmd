@@ -24,6 +24,6 @@ echo "解释器：$PY"
 PYO3_PYTHON="$PY"
 export PYO3_PYTHON
 
-cargo clippy -p crab-py --all-targets -- -D warnings
+cargo clippy -p fcmd-py --all-targets -- -D warnings
 sh scripts/ci/build-wheel.sh
 sh scripts/ci/wheel-smoke.sh

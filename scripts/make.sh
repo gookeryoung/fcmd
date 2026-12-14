@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# crab 本地任务入口：Makefile 只做目标映射，实际逻辑都在这里。
+# fcmd 本地任务入口：Makefile 只做目标映射，实际逻辑都在这里。
 # 兼容 Windows（Git Bash）与 Linux（CI 直接跑同一份）。
 set -euo pipefail
 
@@ -68,7 +68,7 @@ changed_paths() {
 
 cmd_help() {
   cat <<'EOF'
-crab 任务入口（make <目标>）
+fcmd 任务入口（make <目标>）
 
 开发
   make preflight          开工体检：工具链 + 脏工作区 + 快速门禁
@@ -90,7 +90,7 @@ crab 任务入口（make <目标>）
   make wheel              构建 abi3 wheel 到 dist/
   make sdist              构建 sdist 到 dist/ 并校验必需文件齐全
   make wheel-smoke        wheel + uvx / python -m / import 四路冒烟
-  make build              构建独立二进制（target/release/crab）
+  make build              构建独立二进制（target/release/fcmd）
 
 版本
   make version            校验版本只有一个源（Cargo.toml 的 [workspace.package]）
@@ -184,7 +184,7 @@ cmd_check_fast() {
   _gate_step "docs" run_py scripts/check_docs.py || rc=1
   _gate_step "adr" run_py scripts/check_adr.py || rc=1
   _gate_step "fmt" cargo fmt --all -- --check || rc=1
-  _gate_step "clippy" cargo clippy -p crab-core -p crab-cli --all-targets -- -D warnings || rc=1
+  _gate_step "clippy" cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings || rc=1
 
   end=$(date +%s%N)
   local total=$(( (end - start) / 1000000 ))
@@ -207,25 +207,25 @@ cmd_check() {
   local failed=0
   step "cargo test"
   local out
-  out=$(cargo test -p crab-core -p crab-cli 2>&1) || failed=1
+  out=$(cargo test -p fcmd-core -p fcmd-cli 2>&1) || failed=1
   printf '%s\n' "$out" | grep -E "^(test result|error|FAILED)" || true
   if [ "$failed" -ne 0 ]; then
     printf '%s\n' "$out" | tail -n 40
     die "测试未通过。只修根因；不要绕开检查。"
   fi
-  info "通过。改了 pyproject / crab-py / python 时另跑 make wheel-smoke。"
+  info "通过。改了 pyproject / fcmd-py / python 时另跑 make wheel-smoke。"
 }
 
 cmd_fmt() { require cargo; cargo fmt --all; info "已格式化"; }
 
 cmd_clippy() {
   require cargo
-  cargo clippy -p crab-core -p crab-cli --all-targets -- -D warnings
+  cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings
 }
 
 cmd_test() {
   require cargo
-  cargo test -p crab-core -p crab-cli
+  cargo test -p fcmd-core -p fcmd-cli
 }
 
 cmd_doc_lint() { run_py scripts/check_docs.py; }
@@ -240,10 +240,10 @@ cmd_adr_check() { run_py scripts/check_adr.py; }
 cmd_audit() {
   require cargo
   have cargo-audit || die "缺少 cargo-audit：cargo install cargo-audit --locked"
-  # 国内网络直连 GitHub 常被重置；允许用 CRAB_AUDIT_DB_URL 指向镜像。
-  if [ -n "${CRAB_AUDIT_DB_URL:-}" ]; then
-    info "advisory-db：$CRAB_AUDIT_DB_URL"
-    cargo audit --url "$CRAB_AUDIT_DB_URL"
+  # 国内网络直连 GitHub 常被重置；允许用 FCMD_AUDIT_DB_URL 指向镜像。
+  if [ -n "${FCMD_AUDIT_DB_URL:-}" ]; then
+    info "advisory-db：$FCMD_AUDIT_DB_URL"
+    cargo audit --url "$FCMD_AUDIT_DB_URL"
   else
     cargo audit
   fi
@@ -320,8 +320,8 @@ cmd_wheel_smoke() {
 
 cmd_build() {
   require cargo
-  cargo build --release -p crab-cli
-  info "二进制在 cargo 的 target 目录（默认 target/release/crab，Windows 为 crab.exe）"
+  cargo build --release -p fcmd-cli
+  info "二进制在 cargo 的 target 目录（默认 target/release/fcmd，Windows 为 fcmd.exe）"
 }
 
 cmd_preflight() {

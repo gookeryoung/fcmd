@@ -7,7 +7,7 @@
 
 | 事项 | 位置 | 说明 |
 | --- | --- | --- |
-| 占用 PyPI 名 `crab-cli` | pypi.org | 开发完成、准备首发时再做 |
+| 占用 PyPI 名 `fcmd` | pypi.org | 开发完成、准备首发时再做 |
 | 配置 PyPI Trusted Publishing | PyPI → Publishing | 绑定 GitHub 仓库与 `release-wheels.yml`，不存 token |
 | 打开 PyPI 发布开关 | 仓库 Settings → Variables | `PUBLISH_PYPI=true`；默认不设，发布 job 直接跳过 |
 | 确认 CNB 仓库 slug | `.cnb.yml` | 发布流水线用 `CNB_REPO_SLUG` |
@@ -60,12 +60,12 @@ git push origin main --tags
 
 ## 5. 发布后核对
 
-- [ ] `uvx --from crab-cli crab --version` 输出新版本（换一台没装过 crab 的机器）；
-- [ ] `uvx --from crab-cli crab doctor` 在 Windows 与 Linux 各跑一次；
+- [ ] `uvx fcmd --version` 输出新版本（换一台没装过 fcmd 的机器）；
+- [ ] `uvx fcmd doctor` 在 Windows 与 Linux 各跑一次；
 - [ ] 发布到 PyPI 后：页面上的 wheel 覆盖 `win_amd64` / `manylinux_2_17_x86_64` / `manylinux_2_17_aarch64` / `musllinux_1_2_x86_64`，且同时有 `.tar.gz` 源码包；
 - [ ] 交叉构建的 aarch64 / musllinux wheel 在对应平台各装一次（CI 只校验标签，不执行）；
 - [ ] `cargo audit` 无未处理告警（本地 `make audit` 或 GitHub `audit` 工作流）；
-- [ ] 从 sdist 能装起来：`uvx --from ./dist/crab_cli-<ver>.tar.gz crab --version`（需要 Rust 工具链）；
+- [ ] 从 sdist 能装起来：`uvx --from ./dist/fcmd-<ver>.tar.gz fcmd --version`（需要 Rust 工具链）；
 - [ ] CNB Release 附件含 `SHA256SUMS.txt`、`RELEASE_NOTES.md`、至少一个 `.whl`；
 - [ ] `docs/releases/vX.Y.Z.md` 与 tag 一致。
 

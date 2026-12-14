@@ -10,7 +10,7 @@ name: release-wheels
 # 无法在 Linux runner 上产出。这里只负责「构建」；CNB 仍负责门禁与 CNB Release。
 #
 # PyPI 发布默认关闭（开发期不发布）。准备好的那天：
-#   1. PyPI 上为 crab-cli 配置 Trusted Publishing（绑定本仓库与本工作流）；
+#   1. PyPI 上为 fcmd 配置 Trusted Publishing（绑定本仓库与本工作流）；
 #   2. 仓库 Settings → Variables 增加 PUBLISH_PYPI=true；
 #   3. 推一个 v* tag。
 
@@ -58,7 +58,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crates/crab-py
+          workspaces: crates/fcmd-py
 
       - uses: astral-sh/setup-uv@v5
         with:
@@ -96,12 +96,12 @@ jobs:
         shell: bash
         run: |
           WHL=$(ls dist/*.whl | head -n 1)
-          uvx --refresh --from "./$WHL" crab --version
-          uvx --refresh --from "./$WHL" crab tools --json
+          uvx --refresh --from "./$WHL" fcmd --version
+          uvx --refresh --from "./$WHL" fcmd tools --json
 
       - uses: actions/upload-artifact@v4
         with:
-          name: crab-${{ matrix.target }}
+          name: fcmd-${{ matrix.target }}
           path: dist/*.whl
           if-no-files-found: error
 
