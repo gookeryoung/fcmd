@@ -140,7 +140,7 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
             Ok(ctx) => ctx,
             Err(err) => {
                 let fallback = Ctx::without_config(cli.json, cli.quiet, cli.verbose, mode);
-                Printer::new(&fallback, "fcmd").error(&err);
+                Printer::new(&fallback, cli.command.name()).error(&err);
                 return err.exit_code().as_i32();
             }
         }

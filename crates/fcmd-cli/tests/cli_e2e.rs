@@ -309,6 +309,7 @@ fn broken_config_blocks_normal_commands_but_doctor_reports_it() {
     assert_eq!(code, 3, "坏配置必须让普通命令退出 3");
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
     assert_eq!(value["ok"], false);
+    assert_eq!(value["tool"], "tools", "前置错误也必须带实际子命令名");
     assert_eq!(value["error"]["kind"], "precondition");
 
     let (code, stdout, _) = run_in(&home, &["doctor", "--advisory", "--json"]);
