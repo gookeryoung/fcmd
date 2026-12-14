@@ -1,8 +1,8 @@
 # ADR 0001: Monorepo + Cargo Workspace + clap 子命令，并以 uvx 分发
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-14
-Related: `Cargo.toml`、`pyproject.toml`、`crates/*`、[S0001](../specs/0001-cli-contract.md)、[S0002](../specs/0002-distribution.md)、[ADR 0002](0002-agent-workflow-and-ci-templates.md)、[ADR 0004](0004-config-file-toml-schema.md)、[ADR 0005](0005-shell-completions-runtime-generation.md)、[ADR 0006](0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0009](0009-cnb-pypi-publishing.md)、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0012](0012-cli-output-contract.md)、[ADR 0013](0013-version-and-build-consistency.md)
+Related: `Cargo.toml`、`pyproject.toml`、`crates/*`、[S0001](../specs/0001-cli-contract.md)、[S0002](../specs/0002-distribution.md)、[ADR 0002](0002-agent-workflow-and-ci-templates.md)、[ADR 0004](0004-config-file-toml-schema.md)、[ADR 0005](0005-shell-completions-runtime-generation.md)、[ADR 0006](0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0009](0009-cnb-pypi-publishing.md)、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0012](0012-cli-output-contract.md)、[ADR 0013](0013-version-and-build-consistency.md)、[ADR 0014](0014-binary-installer-feature-switches-and-sdk.md)
 
 ## 背景
 
@@ -106,7 +106,6 @@ fcmd/
 | --- | --- | --- |
 | **P0** | workspace + 三个 crate + `doctor`/`hash`/`tools` + wheel + uvx 冒烟 + 治理门禁 | 低：已在本机跑通 |
 | **P1** | 工具面扩展（`json` / `wc` / `config` / `completions` 已落地） | 中：工具越多，测试面越大 |
-| **P2** | 独立二进制安装器（签名）、工具级 feature 开关（裁剪体积）、可选 SDK 增强 | 中：签名与供应链需要额外人工流程 |
 
 ## 后果
 
@@ -125,12 +124,11 @@ fcmd/
 |---|---|---|---|---|
 | P0 | 已落地 | `crates/fcmd-core/src/lib.rs`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/__main__.py`、`scripts/make.sh`、`.cnb.yml` | `crates/fcmd-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | `803b781` |
 | P1 | 已落地 | `crates/fcmd-cli/src/tools/mod.rs` | 各工具单测与 `cli_e2e.rs` | `02948fd`、`c83b8af`、`83ea27a` |
-| P2 | 未开始 | — | — | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P1 已完成；P2 未开始（暂不做）
+- 当前阶段：P0 / P1 已完成
 - 已完成：workspace / 三个 crate / 工具（doctor / hash / json / wc / config / completions / tools）/ wheel / uvx 冒烟 / 治理门禁 / 文档 / MIT 许可
-- 下一步：P2（独立安装器 / feature 开关 / SDK）需单独立项，不在当前范围
+- 下一步：无；新增工具按 D5 注册
 - 已知坑：maturin 构建需要 `PYO3_PYTHON`；Windows wheel 必须在 Windows 上构建；
   配置文件写坏时普通命令退出 3，`doctor` / `config` 仍可运行
