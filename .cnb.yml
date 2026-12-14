@@ -238,23 +238,16 @@ x-py_paths: &py_paths
         start=$(date +%s)
         sh scripts/ci/check.sh
         echo "gate 耗时 $(( $(date +%s) - start ))s"
+    # wheel 与 sdist 都放在这一步：maturin sdist 需要 cargo（读 Cargo.toml），
+    # 只有 Rust 镜像里才有；ci-python.sh 同时把 uv 装好，sdist 复用同一个 uvx。
     - name: wheel
       timeout: 40m
       script: |
         set -eu
         start=$(date +%s)
         sh scripts/ci/ci-python.sh
-        echo "wheel 耗时 $(( $(date +%s) - start ))s"
-    # sdist 用独立镜像：maturin sdist 只打包源码，不需要再进 Rust 镜像编译一遍。
-    - name: sdist
-      <<: *python_image
-      timeout: 15m
-      script: |
-        set -eu
-        start=$(date +%s)
-        python -m pip install --quiet 'maturin>=1.9,<2.0'
-        sh scripts/ci/build-sdist.sh
-        echo "sdist 耗时 $(( $(date +%s) - start ))s"
+        PATH="$HOME/.local/bin:$PATH" sh scripts/ci/build-sdist.sh
+        echo "wheel+sdist 耗时 $(( $(date +%s) - start ))s"
     - name: checksum
       <<: *alpine
       timeout: 10m
