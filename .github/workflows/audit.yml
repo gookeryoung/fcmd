@@ -4,6 +4,9 @@ name: audit
 #
 # 单独成一条工作流：与发版解耦，每周跑一次，依赖变化时也跑。
 # 本地等价命令：make audit（国内网络可用 FCMD_AUDIT_DB_URL 指向镜像）。
+#
+# 注意：本仓库只有 CNB 一个远程，这条工作流不会自动运行，保留作参考配置；
+# 实际审计走 make audit（ADR 0007、ADR 0011）。
 
 on:
   push:
