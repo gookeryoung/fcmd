@@ -77,8 +77,8 @@ P0 骨架完成后需要先把「怎么被使用、被谁使用、什么时候�
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已完成；v0.1.0 已发布到 PyPI（Windows + Linux 两个 wheel），sdist 因文件名冲突留到 0.1.1
+- 当前阶段：P0 已完成；v0.1.0 与 v0.1.1 已发布到 PyPI（各两个 wheel），sdist 被 PyPI 的文件名墓碑挡住，暂只随 CNB Release 提供
 - 已完成：MIT 三处元数据、Win/Linux 矩阵、tag 触发的发布链路、文档口径
-- 下一步：接 GitHub 仓库补 2.17 / aarch64 / musllinux wheel；0.1.1 恢复 sdist
+- 下一步：接 GitHub 仓库补 aarch64 / musllinux wheel；换一个没被占用的版本号再试 sdist
 - 已知坑：发布前 `uvx fcmd` 找不到包，本地验证要用 `uvx --from ./dist/<wheel> fcmd`；PyPI 同版本不能覆盖，
   且**文件名一旦用过（即使文件被删除）也不能复用**

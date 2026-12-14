@@ -90,8 +90,8 @@ GitHub 发其余 wheel（`win_amd64` / `manylinux_2_17_aarch64` / `musllinux_1_2
 
 - Windows wheel 依赖 Windows 机器（GitHub Actions `windows-latest` 或本机），CNB 只有 Linux runner；
 - CNB 产线产出 `manylinux_2_34`（glibc 2.34+，已按 ADR 0010 定为唯一基线）；Ubuntu 20.04 等老发行版只能从 sdist 构建；
-- `v0.1.0` 在 PyPI 上只有两个 wheel：`fcmd-0.1.0.tar.gz` 这个文件名被一个已删除的历史项目占用，
-  PyPI 不允许复用文件名，sdist 只能从下一个版本恢复；
+- PyPI 上没有 sdist：`fcmd-0.1.0.tar.gz`、`0.1.1`、`0.1.2` 三个文件名都被一个已删除的历史项目占用，
+  PyPI 不允许复用；sdist 只随 CNB Release 提供，换版本号（如 0.2.0）之前不要指望 PyPI 有源码包；
 - aarch64 / musllinux wheel 由 x86_64 runner 交叉构建，CI 不执行安装冒烟，首次发版需人工验证；
 - 独立二进制的签名与安装器尚未做；
 - 密钥仓库的创建与令牌轮换只能在 CNB Web 端完成，无法纳入仓库脚本。

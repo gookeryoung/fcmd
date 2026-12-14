@@ -137,7 +137,7 @@ uvx --from ./dist/fcmd-0.1.0-...whl fcmd doctor   # 本地验证
 | 期 | 内容 | 风险 |
 | --- | --- | --- |
 | **P0** | workspace + 三个 crate + `doctor`/`hash`/`tools` + wheel + uvx 冒烟 + 治理门禁 + 两套 CI 骨架 + 文档 | 低：已在本机跑通 |
-| **P1** | 配置文件（`$FCMD_HOME/config.toml`）、更多工具、shell 补全、aarch64 / musllinux wheel、0.1.1 恢复 sdist、依赖漏洞审计 | 中：wheel 矩阵扩大，构建时间与秘密管理变复杂 |
+| **P1** | 配置文件（`$FCMD_HOME/config.toml`）、更多工具、shell 补全、aarch64 / musllinux wheel、换新版本号试发 sdist、依赖漏洞审计 | 中：wheel 矩阵扩大，构建时间与秘密管理变复杂 |
 | **P2** | 独立二进制安装器（签名）、工具级 feature 开关（裁剪体积）、可选 SDK 增强 | 中：签名与供应链需要额外人工流程 |
 
 ## 后果

@@ -1,6 +1,6 @@
 # ADR 0010: Linux x86_64 的 glibc 基线定为 2.34
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-14
 Related: `.cnb.yml`、`.github/workflows/release-wheels.yml`、[S0002](../specs/0002-distribution.md)、[ADR 0003](0003-license-platform-and-pypi-timing.md)、[ADR 0006](0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0009](0009-cnb-pypi-publishing.md)
 
@@ -70,11 +70,11 @@ Related: `.cnb.yml`、`.github/workflows/release-wheels.yml`、[S0002](../specs/
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 进行中 | `README.md`、`docs/specs/0002-distribution.md`、`.github/workflows/release-wheels.yml` | `scripts/ci/verify-release-assets.sh` | 待提交 |
+| P0 | 已落地 | `README.md`、`docs/specs/0002-distribution.md`、`.github/workflows/release-wheels.yml` | `scripts/ci/verify-release-assets.sh` | `d08d549` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0
-- 已完成：口径统一与矩阵收窄，随 0.1.1 发布
+- 当前阶段：P0 已落地，0.1.1 按 2.34 发布
+- 已完成：口径统一与矩阵收窄
 - 下一步：aarch64 / musllinux 实机验证；观察老发行版用户反馈
 - 已知坑：CNB 没有 Docker，无法在流水线里跑 maturin 的 manylinux 容器；要 2.17 只能换产线
