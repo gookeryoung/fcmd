@@ -7,7 +7,7 @@ Related: `crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`、`c
 ## 背景
 
 fcmd 的主要消费者除了人，还有脚本与 agent。人读文案可以改，字段与退出码不能改；
-一旦每个工具自定义 JSON，消费方就要写 N 套解析。ADR 0001 D6 最初定了这件事；
+一旦每个工具自定义 JSON，消费方就要写 N 套解析。原 ADR 0001 D6 最初定了这件事；
 工具从 3 个增到 7 个后，字段、错误路由与退出码的细节已足够独立成 ADR。
 本 ADR 由 ADR 0001 拆出，决策内容不变，不引入新契约。
 

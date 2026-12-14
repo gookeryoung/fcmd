@@ -7,7 +7,7 @@ Related: `.cnb.yml`、`scripts/ci/publish-pypi.sh`、`scripts/ci/build-sdist.sh`
 ## 背景
 
 分发链路本来就在 CNB：门禁、Linux wheel、校验、CNB Release 都由 `tag_push` 的 `release-linux`
-流水线完成。唯独 PyPI 发布一直留在 GitHub（[ADR 0001](0001-toolkit-architecture-and-distribution.md) D8、
+流水线完成。唯独 PyPI 发布一直留在 GitHub（[ADR 0001](0001-toolkit-architecture-and-distribution.md) 原 D8、
 [ADR 0003](0003-license-platform-and-pypi-timing.md) D4）：要求 GitHub 仓库、Trusted Publishing 与
 `PUBLISH_PYPI` 仓库变量三件套齐备。
 

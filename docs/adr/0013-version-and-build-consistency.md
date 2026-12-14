@@ -7,7 +7,7 @@ Related: `Cargo.toml`、`pyproject.toml`、`crates/fcmd-py/src/lib.rs`、`script
 ## 背景
 
 同一个版本号下，用户装到的 wheel、`python -m fcmd`、独立二进制必须是同一套逻辑；
-否则「本地绿、用户红」会在发版后才暴露。ADR 0001 的 D7 / I2 / I5 / I8 定了原则，
+否则「本地绿、用户红」会在发版后才暴露。原 ADR 0001 的 D7 / I2 / I5 / I8 定了原则，
 但分发产物扩展到 sdist（ADR 0006）与多平台 wheel（ADR 0011）、发版收敛到 CNB 后，
 版本流与构建细节需要独立归属。本 ADR 由 ADR 0001 拆出，决策内容不变。
 
