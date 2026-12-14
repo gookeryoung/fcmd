@@ -3,9 +3,7 @@
 //! 只做「发版前可判定」的那一段：预检 → 版本同步 → 说明骨架 → 门禁 → 提交 →
 //! tag → 推送。构建、签名与上传仍归各仓库的流水线，命令只把下一步写清楚。
 //!
-//! 默认预演（只读）；写盘与不可逆动作逐级显式开关：
-//! `--apply`（版本 + 骨架）、`--commit`（门禁 + 提交）、`--tag`（本地 tag）、
-//! `--push`（推分支与 tag，触发 CNB 发版）。
+//! 只有两个入口：默认预演（只读），`--apply` 顺序跑完全部步骤。
 
 use std::collections::HashMap;
 use std::fmt;
@@ -20,11 +18,11 @@ use serde::Serialize;
 
 pub const NAME: &str = "release";
 
-/// 骨架里的标记：`--tag` 看到它还认为说明没写完（`--force` 可跳过）。
+/// 骨架里的标记：`SKELETON_MARKER` 出现说明说明还没写完。
 const SKELETON_MARKER: &str = "<!-- fcmd:release-skeleton";
 /// 发版分支：两个仓库都只在 main 上打 tag。
 const DEFAULT_BRANCH: &str = "main";
-/// 版本准备状态：写在 `.git/` 里，不提交；让 `--apply` 之后的 `--commit` 沿用同一版本。
+/// 版本准备状态：写在 `.git/` 里，不提交；让 `--apply` 重跑时沿用同一版本。
 const MARKER: &str = "fcmd-release";
 
 #[derive(Debug, Args)]
@@ -38,21 +36,9 @@ pub struct ReleaseArgs {
     #[arg(long, value_name = "X.Y.Z")]
     pub version: Option<String>,
 
-    /// 写盘：同步版本号、创建发布说明骨架
+    /// 执行：版本同步 → 说明骨架 → 门禁 → 提交 → tag → 推送
     #[arg(long)]
     pub apply: bool,
-
-    /// 跑门禁并提交（隐含 --apply）
-    #[arg(long)]
-    pub commit: bool,
-
-    /// 创建 annotated tag（隐含 --commit）
-    #[arg(long)]
-    pub tag: bool,
-
-    /// 推送分支与 tag，触发 CNB 发版（隐含 --tag）
-    #[arg(long)]
-    pub push: bool,
 
     /// 推送远端；默认优先 cnb，其次 origin
     #[arg(long, value_name = "NAME")]
@@ -61,10 +47,6 @@ pub struct ReleaseArgs {
     /// 跳过 fmt / clippy / test（CI 仍会跑全量门禁）
     #[arg(long)]
     pub no_gates: bool,
-
-    /// 允许同版本 / 降级、非 main 分支、未填写的说明骨架
-    #[arg(long)]
-    pub force: bool,
 }
 
 pub fn run(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
@@ -76,33 +58,17 @@ pub fn run(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
 enum Stage {
     Plan,
     Apply,
-    Commit,
-    Tag,
-    Push,
 }
 
 impl Stage {
     fn from_args(args: &ReleaseArgs) -> Self {
-        if args.push {
-            Self::Push
-        } else if args.tag {
-            Self::Tag
-        } else if args.commit {
-            Self::Commit
-        } else if args.apply {
-            Self::Apply
-        } else {
-            Self::Plan
-        }
+        if args.apply { Self::Apply } else { Self::Plan }
     }
 
     fn label(self) -> &'static str {
         match self {
             Self::Plan => "预演（只读：不改文件、不跑门禁）",
-            Self::Apply => "写盘（版本同步 + 说明骨架）",
-            Self::Commit => "提交（门禁 + commit）",
-            Self::Tag => "打 tag（本地）",
-            Self::Push => "推送（触发 CNB 发版）",
+            Self::Apply => "执行（版本 → 说明 → 门禁 → 提交 → tag → 推送）",
         }
     }
 }
@@ -220,11 +186,6 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     ensure_git_repo(root)?;
     let remote = match args.remote.clone().or_else(|| detect_remote(root)) {
         Some(name) => name,
-        None if stage >= Stage::Push => {
-            return Err(FcmdError::precondition(
-                "没有可用的 git 远端：先 git remote add，或用 --remote 指定",
-            ));
-        }
         None => "origin".to_string(),
     };
 
@@ -238,17 +199,11 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             _ => current.next_patch(),
         },
     };
-    let prepared = marker == Some(target);
 
-    // 同一版本只允许两种情况：接着上次 `--apply` 走（marker），或已经走到提交之后。
-    if target == current && !prepared && stage < Stage::Commit && !args.force {
+    // 同版本是「从上次没跑完的地方继续」；降级需要显式改版本文件，不在这里支持。
+    if target < current {
         return Err(FcmdError::data(format!(
-            "版本已经是 {current}；要准备下一次发版加 --version，确需重写加 --force"
-        )));
-    }
-    if target < current && !args.force {
-        return Err(FcmdError::data(format!(
-            "禁止降级：{current} -> {target}（确需降级加 --force）"
+            "禁止降级：{current} -> {target}；版本号只增不减"
         )));
     }
 
@@ -259,8 +214,8 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     let dirty = git_dirty(root)?;
     let local_tag = tag_exists(root, &tag)?;
 
-    // --push 要先把远端 tag 同步到本地再判断，否则「本地有 tag、远端没有」会被误判成冲突。
-    let remote_result = if stage >= Stage::Push && profile.tag_supported {
+    // `--apply` 会推送，先把远端状态拉下来；预演保持离线，不碰网络。
+    let remote_result = if stage >= Stage::Apply && profile.tag_supported {
         Some(remote_snapshot(root, &remote, &branch, &tag))
     } else {
         None
@@ -278,15 +233,6 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
 
     if branch == DEFAULT_BRANCH {
         push_check(&mut checks, &mut errors, Check::ok("branch", "分支 main"));
-    } else if stage >= Stage::Commit && !args.force {
-        push_check(
-            &mut checks,
-            &mut errors,
-            Check::error(
-                "branch",
-                format!("发版只在 main 上做（当前 {branch}）；确需继续加 --force"),
-            ),
-        );
     } else {
         push_check(
             &mut checks,
@@ -330,23 +276,27 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         );
     }
 
+    let tag_at_head = local_tag && tag_points_head(root, &tag)?;
     if remote_tag {
         push_check(
             &mut checks,
             &mut errors,
             Check::error("tag", format!("远端 {} 已有 tag {tag}", remote)),
         );
-    } else if local_tag && stage < Stage::Push {
+    } else if local_tag && !tag_at_head {
         push_check(
             &mut checks,
             &mut errors,
-            Check::error("tag", format!("tag {tag} 已存在，换一个版本号")),
+            Check::error("tag", format!("本地 tag {tag} 指向别的提交，换一个版本号")),
         );
     } else if local_tag {
         push_check(
             &mut checks,
             &mut errors,
-            Check::warn("tag", format!("本地已有 tag {tag}（远端没有），将直接推送")),
+            Check::warn(
+                "tag",
+                format!("本地已有 tag {tag}（指向当前提交），将直接推送"),
+            ),
         );
     } else {
         push_check(
@@ -363,23 +313,10 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             &mut errors,
             Check::ok("notes", format!("发布说明 {notes_rel} 已填写")),
         ),
-        NotesState::Skeleton if stage >= Stage::Tag && !args.force => push_check(
-            &mut checks,
-            &mut errors,
-            Check::error(
-                "notes",
-                format!("{notes_rel} 还是骨架：补写内容并删掉标记行（或加 --force）"),
-            ),
-        ),
         NotesState::Skeleton => push_check(
             &mut checks,
             &mut errors,
-            Check::warn("notes", format!("{notes_rel} 还是骨架")),
-        ),
-        NotesState::Missing if stage >= Stage::Tag => push_check(
-            &mut checks,
-            &mut errors,
-            Check::error("notes", format!("缺少 {notes_rel}：先 --apply 或手写")),
+            Check::warn("notes", format!("{notes_rel} 还是骨架，发布前建议补写")),
         ),
         NotesState::Missing if stage >= Stage::Apply => push_check(
             &mut checks,
@@ -389,7 +326,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         NotesState::Missing => push_check(
             &mut checks,
             &mut errors,
-            Check::warn("notes", format!("缺少 {notes_rel}（--apply 时创建骨架）")),
+            Check::warn("notes", format!("缺少 {notes_rel}（--apply 时创建）")),
         ),
     }
 
@@ -401,14 +338,6 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
                 &mut checks,
                 &mut errors,
                 Check::ok("readme", format!("{readme_rel} 下载链接已指向 {tag}")),
-            ),
-            Ok(_) if stage >= Stage::Commit && !args.force => push_check(
-                &mut checks,
-                &mut errors,
-                Check::error(
-                    "readme",
-                    format!("{readme_rel} 下载链接未指向 {tag}，先手改（或加 --force）"),
-                ),
             ),
             Ok(_) => push_check(
                 &mut checks,
@@ -426,16 +355,16 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         }
     }
 
-    if !profile.tag_supported && stage >= Stage::Tag {
+    if !profile.tag_supported {
         push_check(
             &mut checks,
             &mut errors,
-            Check::error(
+            Check::ok(
                 "tag-flow",
-                "speeda 的 tag 要等 Windows 制品进 OCI：先 make push，再 make release（构建 → OCI → 校验 → tag）",
+                "本命令只到提交；tag 由 make release 打（make push → make release）",
             ),
         );
-    } else if profile.tag_supported {
+    } else {
         push_check(
             &mut checks,
             &mut errors,
@@ -470,13 +399,13 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     }
 
     let gate_count = profile.gates.len();
-    if stage >= Stage::Commit && args.no_gates {
+    if stage >= Stage::Apply && args.no_gates {
         push_check(
             &mut checks,
             &mut errors,
             Check::warn("gates", "门禁已跳过（--no-gates），CI 仍会跑全量"),
         );
-    } else if stage >= Stage::Commit {
+    } else if stage >= Stage::Apply {
         push_check(
             &mut checks,
             &mut errors,
@@ -486,7 +415,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         push_check(
             &mut checks,
             &mut errors,
-            Check::ok("gates", format!("门禁 {gate_count} 条（--commit 时运行）")),
+            Check::ok("gates", format!("门禁 {gate_count} 条（--apply 时运行）")),
         );
     }
 
@@ -502,7 +431,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         checks,
         steps: planned_steps(profile, &tag, &notes_rel, &remote, &branch),
         files: Vec::new(),
-        next: next_steps(profile, stage, &tag, &notes_rel),
+        next: next_steps(profile, stage, &notes_rel),
     };
 
     if !errors.is_empty() {
@@ -606,95 +535,98 @@ fn execute(
     }
 
     // 3. 门禁
-    if report.stage >= Stage::Commit {
-        if args.no_gates {
-            set_step(
-                &mut report.steps,
-                "gates",
-                StepStatus::Skipped,
-                "已跳过（--no-gates）".to_string(),
-            );
-        } else {
-            let started = Instant::now();
-            for command in profile.gates {
-                let step_started = Instant::now();
-                let output = run_command(root, command)?;
-                if !output.status.success() {
-                    let stdout = String::from_utf8_lossy(&output.stdout);
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    if !ctx.json {
-                        printer.fail(format!("门禁失败：{}", command.join(" ")));
-                    }
-                    eprintln!("{stdout}{stderr}");
-                    return Err(FcmdError::failure(format!(
-                        "门禁失败：{}（退出码 {}）",
-                        command.join(" "),
-                        output.status.code().unwrap_or(-1)
-                    )));
+    if args.no_gates {
+        set_step(
+            &mut report.steps,
+            "gates",
+            StepStatus::Skipped,
+            "已跳过（--no-gates）".to_string(),
+        );
+    } else {
+        let started = Instant::now();
+        for command in profile.gates {
+            let step_started = Instant::now();
+            let output = run_command(root, command)?;
+            if !output.status.success() {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                if !ctx.json {
+                    printer.fail(format!("门禁失败：{}", command.join(" ")));
                 }
-                printer.ok(format!(
-                    "{}  {:.1}s",
+                eprintln!("{stdout}{stderr}");
+                return Err(FcmdError::failure(format!(
+                    "门禁失败：{}（退出码 {}）",
                     command.join(" "),
-                    step_started.elapsed().as_secs_f64()
-                ));
+                    output.status.code().unwrap_or(-1)
+                )));
             }
-            set_step(
-                &mut report.steps,
-                "gates",
-                StepStatus::Done,
-                format!(
-                    "{} 条通过（{:.1}s）",
-                    profile.gates.len(),
-                    started.elapsed().as_secs_f64()
-                ),
-            );
+            printer.ok(format!(
+                "{}  {:.1}s",
+                command.join(" "),
+                step_started.elapsed().as_secs_f64()
+            ));
         }
+        set_step(
+            &mut report.steps,
+            "gates",
+            StepStatus::Done,
+            format!(
+                "{} 条通过（{:.1}s）",
+                profile.gates.len(),
+                started.elapsed().as_secs_f64()
+            ),
+        );
     }
 
     // 4. 提交：只暂存发版相关路径，不用 `git add -A`
-    if report.stage >= Stage::Commit {
-        let message = format!("chore(release): {}", report.version.tag);
-        let mut paths: Vec<String> = profile
-            .targets
-            .iter()
-            .map(TargetDef::path)
-            .filter(|path| root.join(path).exists())
-            .map(str::to_string)
-            .collect();
-        paths.push(notes_rel.clone());
-        if let Some(readme) = profile.readme {
-            paths.push(readme.to_string());
-        }
-        if git_commit(root, &paths, &message)? {
-            set_step(&mut report.steps, "commit", StepStatus::Done, message);
-        } else {
-            set_step(
-                &mut report.steps,
-                "commit",
-                StepStatus::Skipped,
-                "没有改动，跳过提交".to_string(),
-            );
-        }
+    let message = format!("chore(release): {}", report.version.tag);
+    let mut paths: Vec<String> = profile
+        .targets
+        .iter()
+        .map(TargetDef::path)
+        .filter(|path| root.join(path).exists())
+        .map(str::to_string)
+        .collect();
+    paths.push(notes_rel.clone());
+    if let Some(readme) = profile.readme {
+        paths.push(readme.to_string());
+    }
+    if git_commit(root, &paths, &message)? {
+        set_step(&mut report.steps, "commit", StepStatus::Done, message);
+    } else {
+        set_step(
+            &mut report.steps,
+            "commit",
+            StepStatus::Skipped,
+            "没有改动，跳过提交".to_string(),
+        );
     }
 
-    // 5. tag
-    if report.stage >= Stage::Tag {
+    // 5. tag：只有 fcmd 由本命令打；已指向当前提交就复用
+    if profile.tag_supported {
         let tag = report.version.tag.clone();
-        if tag_exists(root, &tag)? && report.stage == Stage::Push {
+        if tag_exists(root, &tag)? {
             set_step(
                 &mut report.steps,
                 "tag",
                 StepStatus::Skipped,
-                format!("使用已有本地 tag {tag}"),
+                format!("复用已有 tag {tag}"),
             );
         } else {
             git_tag(root, &tag)?;
             set_step(&mut report.steps, "tag", StepStatus::Done, tag);
         }
+    } else {
+        set_step(
+            &mut report.steps,
+            "tag",
+            StepStatus::Skipped,
+            "由 make release 打".to_string(),
+        );
     }
 
     // 6. 推送：分支先到、tag 后到，避免 tag_push 拉到旧代码
-    if report.stage >= Stage::Push {
+    if profile.tag_supported {
         let branch = git_branch(root)?;
         git_push(root, remote, &branch, &report.version.tag)?;
         set_step(
@@ -703,8 +635,15 @@ fn execute(
             StepStatus::Done,
             format!("{} 的分支与 {}", remote, report.version.tag),
         );
-        clear_marker(root);
+    } else {
+        set_step(
+            &mut report.steps,
+            "push",
+            StepStatus::Skipped,
+            "由 make push 完成".to_string(),
+        );
     }
+    clear_marker(root);
 
     Ok(())
 }
@@ -1236,7 +1175,7 @@ fn notes_state(path: &Path) -> Result<NotesState, FcmdError> {
 fn skeleton(tag: &str) -> String {
     format!(
         "# {tag}\n\n一句话概括这个版本。\n\n## 包含\n\n- \n\n## 这一版改了什么\n\n- \n\n## 升级说明\n\n- 无破坏性变更。\n\n\
-         {SKELETON_MARKER} 写完删掉本行；留着会被当成没写完，--tag 会拒绝。-->\n"
+         {SKELETON_MARKER} 写完删掉本行；留着会在预检里提示「还是骨架」。-->\n"
     )
 }
 
@@ -1329,6 +1268,17 @@ fn tag_exists(root: &Path, tag: &str) -> Result<bool, FcmdError> {
     Ok(String::from_utf8_lossy(&output.stdout).trim() == tag)
 }
 
+/// tag 是否已经指向当前提交：是的话 `--apply` 重跑可以直接复用，不重复打。
+fn tag_points_head(root: &Path, tag: &str) -> Result<bool, FcmdError> {
+    let tag_commit = run_git(root, &["rev-list", "-n", "1", tag])?;
+    let head = run_git(root, &["rev-parse", "HEAD"])?;
+    if !tag_commit.status.success() || !head.status.success() {
+        return Ok(false);
+    }
+    Ok(String::from_utf8_lossy(&tag_commit.stdout).trim()
+        == String::from_utf8_lossy(&head.stdout).trim())
+}
+
 struct RemoteState {
     ahead: u32,
     behind: u32,
@@ -1345,7 +1295,7 @@ fn remote_snapshot(
         run_git(root, &["fetch", remote, "--tags", "--quiet"]).map_err(|err| err.to_string())?;
     if !fetch.status.success() {
         return Err(format!(
-            "无法从 {remote} 拉取：{}（离线时不要加 --push）",
+            "无法从 {remote} 拉取：{}（离线时不要用 --apply）",
             stderr_line(&fetch)
         ));
     }
@@ -1530,44 +1480,26 @@ fn planned_steps(
             "push",
             format!("{remote} 的 {branch} 与 {tag}"),
         ));
+    } else {
+        steps.push(Step::planned("tag", "由 make release 打"));
+        steps.push(Step::planned("push", "由 make push 完成"));
     }
     steps
 }
 
-fn next_steps(profile: &ProfileDef, stage: Stage, tag: &str, notes_rel: &str) -> Vec<String> {
-    match profile.id {
-        "speeda" => match stage {
-            Stage::Plan => vec!["fcmd dev release --apply".to_string()],
-            Stage::Apply => vec![
-                format!("补写 {notes_rel}"),
-                format!("README.md 下载链接改到 {tag}"),
-                "fcmd dev release --commit".to_string(),
-            ],
-            Stage::Commit => vec![
-                "make push（推 main）".to_string(),
-                "make release（构建 Windows 包 → OCI → 校验 → tag）".to_string(),
-            ],
-            Stage::Tag | Stage::Push => Vec::new(),
-        },
-        _ => match stage {
-            Stage::Plan => vec!["fcmd dev release --apply".to_string()],
-            Stage::Apply => vec![
-                format!("补写 {notes_rel}（骨架标记行删掉）"),
-                "fcmd dev release --commit".to_string(),
-            ],
-            Stage::Commit => vec![
-                "fcmd dev release --tag".to_string(),
-                "fcmd dev release --push".to_string(),
-            ],
-            Stage::Tag => vec![
-                "fcmd dev release --push".to_string(),
-                "发版后按 docs/releasing.md §4.1 补 Windows wheel 与二进制".to_string(),
-            ],
-            Stage::Push => vec![
-                "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string(),
-                "本机补发 win_amd64 wheel 与 Windows 二进制".to_string(),
-            ],
-        },
+fn next_steps(profile: &ProfileDef, stage: Stage, notes_rel: &str) -> Vec<String> {
+    match (profile.id, stage) {
+        ("speeda", Stage::Plan) => vec!["fcmd dev release --apply".to_string()],
+        ("speeda", Stage::Apply) => vec![
+            "make push（推 main）".to_string(),
+            "make release（构建 Windows 包 → OCI → 校验 → tag）".to_string(),
+        ],
+        (_, Stage::Plan) => vec!["fcmd dev release --apply".to_string()],
+        (_, Stage::Apply) => vec![
+            format!("若 {notes_rel} 还是骨架，补写内容（可 git commit --amend）"),
+            "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string(),
+            "本机补发 win_amd64 wheel 与 Windows 二进制".to_string(),
+        ],
     }
 }
 

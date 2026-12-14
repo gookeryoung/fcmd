@@ -48,20 +48,17 @@ MINISIGN_SECRET_KEY: |
 
 ## 1. 版本与说明
 
-发版步骤已收进 CLI（[ADR 0016](adr/0016-dev-release-command.md)）：默认只读预演，按需逐级加开关，
-后一级隐含前一级。预演会列出预检项与下一步命令；`--apply` 同步全部版本落点（`Cargo.toml` + `Cargo.lock`）
-并建说明骨架。
+发版步骤已收进 CLI（[ADR 0016](adr/0016-dev-release-command.md)）：默认只读预演；
+`--apply` 一次按顺序跑完版本同步、说明骨架、门禁、提交、tag 与推送。预演会列出预检项与将执行的步骤。
 
 ```bash
-fcmd dev release           # 预演：预检 + 计划，不写文件、不跑门禁
-fcmd dev release --apply   # 同步版本 + docs/releases/vX.Y.Z.md 骨架
-fcmd dev release --commit  # 跑门禁（fmt / clippy / test）并提交
-fcmd dev release --tag     # 打 annotated tag（需当轮授权）
-fcmd dev release --push    # 推分支与 tag，触发 CNB 发版（需当轮授权）
+fcmd dev release           # 预演：预检 + 计划，不写文件、不跑门禁、不联网
+fcmd dev release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 → tag → 推送
 ```
 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
-`--force` 越过同版本 / 非 `main` / 未填写的骨架。下面的手工命令仍然有效，CLI 出问题时可退回：
+非 `main` 分支、骨架未填写的说明只提示不阻断。speeda 的 `tag` / `push` 步骤固定跳过：本命令只到提交，
+之后仍走 `make push` → `make release`（构建 → OCI → 校验 → tag）。下面的手工命令仍然有效，CLI 出问题时可退回：
 
 ```bash
 make bump V=0.2.0     # 只改 [workspace.package].version

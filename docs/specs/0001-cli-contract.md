@@ -162,8 +162,7 @@ fcmd [全局开关] <工具> [工具参数]
 ```text
 fcmd dev adr        [--root DIR] [--dir DIR] [--all]
 fcmd dev adr check  [--root DIR] [--dir DIR]
-fcmd dev release    [--root DIR] [--version X.Y.Z] [--apply] [--commit] [--tag] [--push]
-                    [--remote NAME] [--no-gates] [--force]
+fcmd dev release    [--root DIR] [--version X.Y.Z] [--apply] [--remote NAME] [--no-gates]
 ```
 
 - `dev adr` 与 `fcmd adr` / `fcmd adr check` 共用同一份 `Args` 与 `run`，参数、输出、退出码完全一致；
@@ -172,20 +171,21 @@ fcmd dev release    [--root DIR] [--version X.Y.Z] [--apply] [--commit] [--tag] 
 
 ### `release`
 
-`dev release` 是发版工具：默认只读预演；`--apply` 写盘，`--commit` 跑门禁并提交，`--tag` 打 tag，`--push` 推分支与 tag，后一级隐含前一级。当前识别 fcmd 与 speeda 两种仓库布局（[ADR 0016](../adr/0016-dev-release-command.md)）。
+`dev release` 是发版工具：默认只读预演；`--apply` 按顺序跑完全部步骤（版本同步 → 说明骨架 → 门禁 → 提交 → tag → 推送），没有中间档位。当前识别 fcmd 与 speeda 两种仓库布局（[ADR 0016](../adr/0016-dev-release-command.md)）。
 
 ```json
 {"ok":true,"tool":"release","version":"0.4.2","data":{"project":"fcmd","root":".","stage":"plan","version":{"from":"0.4.2","to":"0.4.3","tag":"v0.4.3"},"checks":[{"id":"version","level":"ok","message":"版本落点一致：0.4.2 → 0.4.3"}],"steps":[{"id":"bump","status":"planned","detail":"Cargo.toml、Cargo.lock"}],"files":[],"next":["fcmd dev release --apply"]}}
 ```
 
 - `--root` 默认 `.`；`--version` 默认当前版本 patch+1，`--apply` 之后沿用 `.git/fcmd-release` 里的同一版本；`--remote` 默认优先 `cnb`，其次 `origin`，再次唯一远端；
-- `data.stage` 稳定取值 `plan` / `apply` / `commit` / `tag` / `push`；`step.status` 取 `planned` / `done` / `skipped` / `failed`；
+- `data.stage` 稳定取值 `plan` / `apply`；`step.status` 取 `planned` / `done` / `skipped` / `failed`；
 - `data.version` 为 `{from,to,tag}`；`data.files` 是本次写过的路径；`data.next` 是下一步可执行命令；
 - `checks[].id` 稳定：`project` / `branch` / `worktree` / `version` / `tag` / `notes` / `readme` / `tag-flow` / `remote` / `gates`；`level` 取 `ok` / `warn` / `error`；
 - `steps[].id` 稳定：`bump` / `notes` / `gates` / `commit` / `tag` / `push`；
 - 预检有 error 时退出 3、`error.kind="precondition"`，`error.details[]` 每项 `{"id":"version","level":"error","message":"…"}`，`id` 与 `checks[].id` 一致；
-- 同版本 / 降级、非 `main` 分支、未填写的说明骨架需 `--force`；`--no-gates` 跳过 fmt / clippy / test；
-- speeda 的 `--tag` / `--push` 一律退出 3（tag 由 `make release` 在 OCI 制品校验后打）；
+- 降级（目标版本低于当前）退出 4；`--no-gates` 跳过 fmt / clippy / test；非 `main` 分支与未填写的说明骨架只 warn；
+- `--apply` 会 tag 与推送，因此会先 `git fetch` 判远端是否落后；预演不联网；
+- speeda 的 `tag` / `push` 步骤固定为 `skipped`：本命令只到提交，tag 由 `make release` 在 OCI 制品校验后打；
 - 文本模式：预检用 `✓` / `!` 标记，步骤与下一步分节输出。
 
 ### `wc`

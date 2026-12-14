@@ -25,23 +25,23 @@ fcmd 与 speeda 的发版都是一串手工步骤，两套流程各写各的：
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 | --- | --- | --- | --- | --- | --- |
 | D1 | 命令形态 | `fcmd dev release` **子命令** | 用户明确要求子命令而非开关；子命令在 `fcmd dev --help` 里可发现、可单独 `--help`、不与全局 `--release` 语义混淆 | `fcmd dev --release` 开关：与 `dev` 的子命令结构并列后语义含糊，且帮助里看不出它还有 6 个参数（用户已否决）；顶层 `fcmd release`：发版只对「仓库」有意义，放顶层会让 `tools` 索引多一个非通用工具 | `crates/fcmd-cli/src/tools/dev.rs` |
-| D2 | 执行台阶 | 默认只读预演；`--apply` → `--commit` → `--tag` → `--push` 逐级显式，后一级隐含前一级 | 改版本、提交、打 tag、推送的不可逆性依次上升；默认零副作用才能让 agent 先报告再执行 | 一个 `--yes` 跑完全程：把「看一眼」与「推上去」压成同一次确认，违背 §6.1「发布动作要当轮授权」 | `crates/fcmd-cli/src/tools/dev/release.rs` |
+| D2 | 执行方式 | 两个入口：默认只读预演，`--apply` 一次顺序跑完版本同步 → 说明 → 门禁 → 提交 → tag → 推送 | 用户要求「不要细分」；一次授权对应一次完整发版，减少漏步骤；默认预演仍保留「先看一眼」 | 四级台阶（`--apply` / `--commit` / `--tag` / `--push`）：用户明确否决，命令面太碎、agent 要记顺序；一个 `--yes` 无预演：看不到会改什么 | `crates/fcmd-cli/src/tools/dev/release.rs` |
 | D3 | 项目识别 | 按布局特征文件识别：speeda 看 `apps/desktop/src-tauri/tauri.conf.json` + `crates/core/Cargo.toml`；fcmd 看 `crates/fcmd-core/Cargo.toml` + `pyproject.toml`；都不匹配退出 3 | 两个仓库的目录布局本身就是最稳的特征；不引入配置文件 | 加 `--project` 参数显式指定项目：多一个必填项、多一种传错的可能；读 `Cargo.toml` 的 package name：fork 改名后失效 | `release.rs` 的 `detect_profile` |
 | D4 | 版本落点 | 一次调用把所有落点写成同一版本，写完复核；fcmd = workspace 版本 + 3 个 lock 包；speeda = 7 处 | 「单一版本源」（H10）要求所有声明位一致；复核把「手写改写漏一处」变成可断言的失败 | 调用仓库原有 bump 脚本：跨仓库依赖 node / make，且脚本本身不更新 fcmd 的 lock、不能预演 | `release.rs` 的 `sync_target` / `check_versions` |
-| D5 | 说明骨架 | `--apply` 创建 `docs/releases/vX.Y.Z.md` 三段骨架并留 `<!-- fcmd:release-skeleton` 标记；`--tag` 时标记还在即阻断（`--force` 可越过） | 把「说明还没写」从人的记忆变成机器可判定的前置条件 | 只检查文件存在：空文件照样能过；不生成骨架：每个仓库的段落标题继续各自漂移 | `release.rs` 的 `skeleton` / `notes_state` |
+| D5 | 说明骨架 | `--apply` 缺失时创建 `docs/releases/vX.Y.Z.md` 三段骨架并留 `<!-- fcmd:release-skeleton` 标记；骨架只提示不阻断 | 一次执行不能被「说明还没写」卡住；标记让预检给出 warn，发布后仍可补写 | 标记存在就拒绝 tag：会让 `--apply` 永远停在半路；不生成骨架：每个仓库的段落标题继续各自漂移 | `release.rs` 的 `skeleton` / `notes_state` |
 | D6 | 门禁载体 | 直接起 `cargo fmt --check` / `clippy -D warnings` / `test`，不调 `make` 与 bash | Windows 没有 Git Bash 时 `make` 不可用；CI 仍跑全量 `make check` + `wheel-smoke`，本地这层只挡住最常犯的编译与格式错误 | 复制 `make check` 的完整目标链：把 Python 治理脚本也塞进 Rust 进程，收益低、跨平台成本高 | `release.rs` 的 `run_gates` |
 | D7 | speeda 的 tag / push | 一律前置条件失败（退出 3），提示先 `make push` 再 `make release` | speeda 的 tag 前置依赖 Windows OCI 制品（NSIS / 便携包），CLI 无法代劳构建与校验；顺序反了会发出一个取不到制品的 release | 让 CLI 也打 tag：跳过制品校验，等于把「发得出去」降级成「tag 打上了」 | `release.rs` 的 `tag_flow` 检查 |
 | D8 | 预检失败载荷 | 新增 `FcmdError::PreconditionDetailed`：退出 3、`kind:"precondition"`，`error.details[]` 每项 `{id,level,message}` | 预检可能有 8 条，全拼进 `message` 后 agent 只能正则；复用 ADR 0015 D3 的 `details` 兼容扩展，信封顶层不变（H5 / H6） | 新增 `error.checks` 字段：多一个顶层字段就多一份兼容负担；把预检结果放 `data` 但 `ok:false`：`ok` 与退出码互相矛盾 | `crates/fcmd-core/src/error.rs` |
-| D9 | 版本记忆 | 版本准备状态写入 `.git/fcmd-release`（不提交）；`--apply` 之后的 `--commit` / `--tag` 沿用同一目标版本，push 成功或显式换版本时覆盖 | `--apply` 之后仓库里的「当前版本」已经是目标版本，再按 patch+1 推断会跳版 | 每次从 `Cargo.toml` 推断：多步执行必然跳版；写进 `Cargo.toml` 注释：污染版本文件 | `release.rs` 的 `read_marker` / `write_marker` |
+| D9 | 版本记忆 | 版本准备状态写入 `.git/fcmd-release`（不提交）；`--apply` 中途失败后重跑沿用同一目标版本，跑完即清除 | `--apply` 之后仓库里的「当前版本」已经是目标版本，再按 patch+1 推断会跳版 | 每次从 `Cargo.toml` 推断：中断重跑必然跳版；写进 `Cargo.toml` 注释：污染版本文件 | `release.rs` 的 `read_marker` / `write_marker` |
 
 ## 不变量
 
-- **I1 默认只读**：不带 `--apply` / `--commit` / `--tag` / `--push` 时，命令不写任何文件、不跑门禁、不改 git 状态；违反即 bug。
-- **I2 不可逆动作分离**：打 tag、推送只能由 `--tag` / `--push` 触发；`speeda` 的这两个开关永远退出 3。
+- **I1 默认只读**：不带 `--apply` 时，命令不写任何文件、不跑门禁、不改 git 状态、不联网；违反即 bug。
+- **I2 一次授权**：打 tag、推送只由 `--apply` 触发；没有第二组台阶开关；`speeda` 永远不 tag / push。
 - **I3 单一版本**：一次执行内所有版本落点写成同一个 `X.Y.Z`，同步后复核全部落点，任一不一致即失败。
 - **I4 稳定标识**：`--json` 的 `check.id` / `step.id` / `level` / `status` 是稳定 id（`project` / `branch` / … / `planned` / `done`），中文只出现在 `message` / `detail`。
-- **I5 最小暂存**：`--commit` 只 `git add --` 版本落点、发布说明与 README，禁用 `git add -A`（工作区可能还有别人的改动）。
-- **I6 不联网**：除 `git fetch` / `git push`（仅 `--push`）外不触网；预演不访问远端。
+- **I5 最小暂存**：提交只 `git add --` 版本落点、发布说明与 README，禁用 `git add -A`（工作区可能还有别人的改动）。
+- **I6 联网面最小**：只有 `--apply` 且项目支持 tag 时才 `git fetch` / `git push`；预演不访问远端。
 - **I7 不解析 shell**：不调用 `make` / `bash` / 仓库脚本，全部用 `cargo` 与 `git` 子进程。
 
 ## 方案
@@ -50,13 +50,12 @@ fcmd 与 speeda 的发版都是一串手工步骤，两套流程各写各的：
 
 ```text
 fcmd dev release [--root DIR] [--version X.Y.Z]
-                 [--apply] [--commit] [--tag] [--push]
-                 [--remote NAME] [--no-gates] [--force]
+                 [--apply] [--remote NAME] [--no-gates]
 ```
 
 - `--root` 默认 `.`；`--version` 默认当前版本 patch+1；`--remote` 默认优先 `cnb`，其次 `origin`，再次唯一远端。
-- `--commit` 隐含 `--apply`，`--tag` 隐含 `--commit`，`--push` 隐含 `--tag`。
-- `--no-gates` 跳过 fmt / clippy / test（CI 仍跑全量）；`--force` 允许同版本 / 降级、非 `main` 分支、未填写的骨架。
+- 只有两个入口：默认预演（只读），`--apply` 一次顺序执行全部步骤。
+- `--no-gates` 跳过 fmt / clippy / test（CI 仍跑全量）；没有 `--force`：降级直接拒绝，同版本视为「接着上次跑」。
 - 子命令关闭 clap 自动 `--version`（`disable_version_flag`），把该名字让给目标版本参数。
 
 ### 项目识别与版本落点
@@ -70,30 +69,30 @@ fcmd dev release [--root DIR] [--version X.Y.Z]
 
 ### 阶段与步骤
 
-`stage` 取 `plan` / `apply` / `commit` / `tag` / `push`，`step.status` 取 `planned` / `done` / `skipped` / `failed`。
+`stage` 取 `plan` / `apply`，`step.status` 取 `planned` / `done` / `skipped` / `failed`。
 
 | step | 何时执行 | 内容 |
 | --- | --- | --- |
 | `bump` | `--apply` | 同步全部版本落点并复核 |
 | `notes` | `--apply` | 缺失时创建 `docs/releases/vX.Y.Z.md` 骨架 |
-| `gates` | `--commit` | `cargo fmt --all -- --check`、`clippy -p … -D warnings`、`cargo test -p …`（speeda 为 `--workspace`） |
-| `commit` | `--commit` | `git add --` 落点 + 说明 + README → `chore(release): vX.Y.Z` |
-| `tag` | `--tag` | `git tag -a vX -m "release vX"`（仅 fcmd） |
-| `push` | `--push` | 先 `git fetch` 判 behind / ahead 与远端同名 tag，再推分支与 tag（仅 fcmd） |
+| `gates` | `--apply` | `cargo fmt --all -- --check`、`clippy -p … -D warnings`、`cargo test -p …`（speeda 为 `--workspace`） |
+| `commit` | `--apply` | `git add --` 落点 + 说明 + README → `chore(release): vX.Y.Z` |
+| `tag` | `--apply` | `git tag -a vX -m "release vX"`（仅 fcmd；已指向当前提交则复用） |
+| `push` | `--apply` | 先 `git fetch` 判 behind / ahead 与远端同名 tag，再推分支与 tag（仅 fcmd；speeda 固定 `skipped`） |
 
 ### 预检项
 
 | check | 级别 | 判定 |
 | --- | --- | --- |
 | `project` | ok / error | 识别出的项目与布局 |
-| `branch` | ok / warn / error | `main` 为 ok，其他分支 warn，`--tag` 起要求 `main`（`--force` 可越过） |
+| `branch` | ok / warn | `main` 为 ok，其他分支 warn |
 | `worktree` | ok / warn | 有未提交改动只 warn，提示只暂存发版路径 |
-| `version` | ok / error | 全部落点互相一致；目标版本高于当前（同版本 / 降级需 `--force`） |
-| `tag` | ok / error | 本地是否已有同名 tag |
-| `notes` | ok / warn / error | 已填写 / 骨架 / 缺失；`--tag` 起缺文件或仍是骨架即 error |
-| `readme` | ok / warn / error | speeda 的下载链接是否已指向新 tag；`--commit` 起为 error |
-| `tag-flow` | ok / error | fcmd：tag 触发 CI；speeda：tag 只能由 `make release` 打 |
-| `remote` | ok / warn / error | 仅 `--push`：分支落后 / 领先、远端是否已有同名 tag |
+| `version` | ok / error | 全部落点互相一致；目标版本不低于当前 |
+| `tag` | ok / warn / error | 未占用 / 已指向当前提交（复用）/ 指向别的提交（error） |
+| `notes` | ok / warn | 已填写 / 骨架或缺失（warn，`--apply` 时创建） |
+| `readme` | ok / warn / error | speeda 的下载链接是否已指向新 tag；未指向只 warn；读不了 error |
+| `tag-flow` | ok | fcmd：tag 触发 CI；speeda：tag 只能由 `make release` 打 |
+| `remote` | ok / error | 仅 `--apply` 且支持 tag：分支落后 / 领先、远端是否已有同名 tag |
 | `gates` | ok / warn | 门禁条数；`--no-gates` 时 warn |
 
 ### 输出契约
@@ -112,16 +111,16 @@ fcmd dev release [--root DIR] [--version X.Y.Z]
 
 ### 边界与例外
 
-- `--root` 不是 git 仓库：`branch` / `worktree` 只 warn，`--commit` 起失败。
-- `--version` 与当前版本相同或更低：需 `--force`，否则退出 4（数据错误）。
-- `--push` 前分支落后远端：退出 3，提示先拉取；远端已有同名 tag：退出 3，不覆盖。
+- `--root` 不是 git 仓库：预检直接退出 3（发版要提交、打 tag）。
+- `--version` 低于当前版本：退出 4；相同版本视为「接着上次跑」，允许继续。
+- `--apply` 前分支落后远端：退出 3，提示先拉取；远端已有同名 tag：退出 3，不覆盖。
 - 门禁失败：退出 1，`steps[].status` 标 `failed`，已同步的版本保留（`--apply` 的副作用不回滚，重跑幂等）。
 
 ## 测试清单
 
 - 单元（`crates/fcmd-cli/src/tools/dev/release.rs`）：版本解析与比较、CRLF 改写、`version.workspace = true` 不被误改、JSON 改写后 parse、锁文件只改指定 crate、骨架标记判定、fcmd / speeda 识别、同步后一致性复核。
 - 单元（`crates/fcmd-core/src/error.rs`）：`PreconditionDetailed` 的 `kind` 与 `details` 映射。
-- CLI E2E（`crates/fcmd-cli/tests/cli_e2e.rs`）：预演 `stage=plan` 且 `tag` 检查 ok；`--apply` 后版本与骨架落盘；再次 `--apply` 沿用标记里的版本；未知项目退 3；speeda 布局 7 处同步且 README 不被改写；speeda `--tag` 退 3 并报 `tag-flow`。
+- CLI E2E（`crates/fcmd-cli/tests/cli_e2e.rs`）：预演 `stage=plan` 且 `tag` 检查 ok；`--apply` 一次跑完 bump / notes / commit / tag / push 并把 tag 推到本地裸远端；未知项目退 3；speeda 布局 7 处同步、只提交不打 tag、README 不被改写；默认远端优先 `cnb`。
 - 手动：`cargo run --quiet -p fcmd-cli -- dev release` 在 fcmd 与 `--root F:\Dev\speeda` 上各跑一遍（文本 + `--json`），均为退出 0 的只读预演。
 - L3：`make wheel-smoke` 后以 `uvx fcmd dev release` 复跑预演。
 
@@ -129,15 +128,15 @@ fcmd dev release [--root DIR] [--version X.Y.Z]
 
 | 期 | 内容 | 风险 |
 | --- | --- | --- |
-| **P0** | 子命令 + 两级预检 + 4 级台阶 + fcmd / speeda 落点 + 门禁 + E2E | 低 |
+| **P0** | 子命令 + 预检 + 两态执行（预演 / `--apply` 一次跑完）+ fcmd / speeda 落点 + 门禁 + E2E | 低 |
 | **P1** | 两个仓库的 bump 脚本改为转调 `fcmd dev release --apply`，删除重复的落点清单 | 中 |
 | **P2** | `fcmd dev release --check` 只跑预检（供 CI 定时检查「是否可以发版」），本轮不做 | 低 |
 
 ## 后果
 
 - **正向**：发版步骤从两份仓库脚本变成一条可预演命令；版本落点与执行顺序只有一份实现；agent 能拿到 `checks[]` / `steps[]` 直接汇报「现在能不能发、下一步做什么」；Windows 无 bash 也能用。
-- **负向**：CLI 多承担一份「仓库布局知识」（fcmd / speeda 的落点清单会随仓库演进而过期）；预检的 `main` / `README` 约束偏严，需要 `--force` 的场景要靠文档说明。
-- **风险与缓解**：落点清单过期 → E2E 用 fixture 断言 7 处，仓库布局一变测试就红；误触不可逆动作 → 默认预演 + 四级显式开关 + speeda 直接拒绝 tag；`.git/fcmd-release` 残留 → push 成功即删，`--force` 或换版本时覆盖。
+- **负向**：CLI 多承担一份「仓库布局知识」（fcmd / speeda 的落点清单会随仓库演进而过期）；`--apply` 把提交、tag、推送压在同一个开关上，误用代价高。
+- **风险与缓解**：落点清单过期 → E2E 用 fixture 断言 7 处，仓库布局一变测试就红；误触不可逆动作 → 默认预演不写不推，`--apply` 是唯一执行入口且生成的是普通可撤销提交（推送前可见）；`.git/fcmd-release` 残留 → 执行完即删，中断时供重跑续版。
 
 ## 落地状态（随实现更新）
 
@@ -149,7 +148,7 @@ fcmd dev release [--root DIR] [--version X.Y.Z]
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已落地（`229cc06`）；P1（两个仓库的 bump 脚本转调本命令）与 P2（`--check`）未开始。
-- 已完成：`dev release` 子命令、预检 9 项、4 级执行台阶、fcmd / speeda 版本落点同步、说明骨架与标记、cargo 门禁、最小暂存提交、fcmd tag / push 与 speeda 拒绝口径、`.git/fcmd-release` 版本记忆、默认远端推断（`cnb` > `origin` > 唯一远端）、`FcmdError::PreconditionDetailed`、7 个 CLI E2E 用例。
+- 当前阶段：P0 已落地（`229cc06`；随后按「只要预演与 `--apply` 两态」修订，见同日提交）；P1（两个仓库的 bump 脚本转调本命令）与 P2（`--check`）未开始。
+- 已完成：`dev release` 子命令、预检 9 项、默认预演 + `--apply` 一次跑完、fcmd / speeda 版本落点同步、说明骨架与标记、cargo 门禁、最小暂存提交、fcmd tag / push 与 speeda 只到提交、`.git/fcmd-release` 版本记忆、默认远端推断（`cnb` > `origin` > 唯一远端）、`FcmdError::PreconditionDetailed`、CLI E2E 覆盖完整执行链。
 - 下一步：P1 把两个仓库的 bump 脚本改为转调本命令；P2 的 `--check` 视 CI 需求再排。
-- 已知坑：`dev release` 必须 `disable_version_flag`，否则 clap 自动 `--version` 与目标版本参数撞名（`command_tree_is_valid` 会 panic）；`--apply` 后当前版本已等于目标版本，重跑必须靠 `.git/fcmd-release` 才能不跳版；speeda 的 `apps/desktop/src-tauri/Cargo.lock` 可能不存在，缺失要跳过而不是报错。
+- 已知坑：`dev release` 必须 `disable_version_flag`，否则 clap 自动 `--version` 与目标版本参数撞名（`command_tree_is_valid` 会 panic）；`--apply` 中断后当前版本已等于目标版本，重跑要靠 `.git/fcmd-release` 才不跳版（成功结束会删掉它）；speeda 的 `apps/desktop/src-tauri/Cargo.lock` 可能不存在，缺失要跳过而不是报错。

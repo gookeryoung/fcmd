@@ -637,6 +637,60 @@ fn init_git(root: &Path) {
         .args(["symbolic-ref", "HEAD", "refs/heads/main"])
         .current_dir(root)
         .status();
+    // 提交身份只写进 fixture 的 .git/config，不碰用户全局配置。
+    for (key, value) in [
+        ("user.name", "fcmd-e2e"),
+        ("user.email", "fcmd-e2e@example.com"),
+    ] {
+        let status = Command::new("git")
+            .args(["config", key, value])
+            .current_dir(root)
+            .status()
+            .expect("无法执行 git config");
+        assert!(status.success(), "git config 失败");
+    }
+}
+
+fn commit_all(root: &Path, message: &str) {
+    let added = Command::new("git")
+        .args(["add", "-A"])
+        .current_dir(root)
+        .status()
+        .expect("无法执行 git add");
+    assert!(added.success(), "git add 失败");
+    let committed = Command::new("git")
+        .args(["commit", "-q", "-m", message])
+        .current_dir(root)
+        .status()
+        .expect("无法执行 git commit");
+    assert!(committed.success(), "git commit 失败");
+}
+
+/// 建一个本地裸仓库当 origin，返回它的路径。
+fn add_bare_remote(root: &Path, name: &str) -> PathBuf {
+    let bare =
+        std::env::temp_dir().join(format!("fcmd-e2e-remote-{}-{name}.git", std::process::id()));
+    let _ = std::fs::remove_dir_all(&bare);
+    let status = Command::new("git")
+        .args(["init", "--bare", "-q"])
+        .arg(&bare)
+        .status()
+        .expect("无法执行 git init --bare");
+    assert!(status.success(), "git init --bare 失败");
+    let added = Command::new("git")
+        .args(["remote", "add", "origin"])
+        .arg(&bare)
+        .current_dir(root)
+        .status()
+        .expect("无法执行 git remote add");
+    assert!(added.success(), "git remote add 失败");
+    let pushed = Command::new("git")
+        .args(["push", "-q", "-u", "origin", "main"])
+        .current_dir(root)
+        .status()
+        .expect("无法执行 git push");
+    assert!(pushed.success(), "git push 失败");
+    bare
 }
 
 #[test]
@@ -664,8 +718,10 @@ fn dev_release_plans_fixture_project() {
 }
 
 #[test]
-fn dev_release_apply_syncs_versions_and_notes() {
+fn dev_release_apply_runs_every_step() {
     let root = dev_fixture("apply");
+    commit_all(&root, "chore: init");
+    let bare = add_bare_remote(&root, "apply");
     let root_text = root.to_str().expect("路径不是 UTF-8");
     let (code, stdout, stderr) = run(&[
         "dev",
@@ -681,11 +737,18 @@ fn dev_release_apply_syncs_versions_and_notes() {
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
     assert_eq!(value["data"]["stage"], "apply");
     let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
-    let bump = steps
+    for id in ["bump", "notes", "commit", "tag", "push"] {
+        let step = steps
+            .iter()
+            .find(|step| step["id"] == id)
+            .unwrap_or_else(|| panic!("缺少 {id} 步骤"));
+        assert_eq!(step["status"], "done", "{id} 未执行：{step:?}");
+    }
+    let gates = steps
         .iter()
-        .find(|step| step["id"] == "bump")
-        .expect("缺少 bump 步骤");
-    assert_eq!(bump["status"], "done");
+        .find(|step| step["id"] == "gates")
+        .expect("缺少 gates 步骤");
+    assert_eq!(gates["status"], "skipped", "--no-gates 应跳过门禁");
 
     let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
     assert!(
@@ -703,38 +766,37 @@ fn dev_release_apply_syncs_versions_and_notes() {
         notes.contains("fcmd:release-skeleton"),
         "骨架缺少标记：{notes}"
     );
-}
 
-#[test]
-fn dev_release_apply_keeps_prepared_version() {
-    let root = dev_fixture("marker");
-    let root_text = root.to_str().expect("路径不是 UTF-8");
-    let (code, _, stderr) = run(&[
-        "dev",
-        "release",
-        "--root",
-        root_text,
-        "--version",
-        "0.1.5",
-        "--apply",
-        "--no-gates",
-        "--json",
-    ]);
-    assert_eq!(code, 0, "stderr：{stderr}");
+    let subject = Command::new("git")
+        .args(["log", "-1", "--format=%s"])
+        .current_dir(&root)
+        .output()
+        .expect("读提交信息");
+    assert_eq!(
+        String::from_utf8_lossy(&subject.stdout).trim(),
+        "chore(release): v0.1.1"
+    );
+    let status = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(&root)
+        .output()
+        .expect("读工作区状态");
+    assert!(
+        String::from_utf8_lossy(&status.stdout).trim().is_empty(),
+        "提交后工作区应干净：{}",
+        String::from_utf8_lossy(&status.stdout)
+    );
 
-    // 第二次不带 --version：应沿用 .git/fcmd-release 里的 0.1.5，而不是再 +1。
-    let (code, stdout, stderr) = run(&[
-        "dev",
-        "release",
-        "--root",
-        root_text,
-        "--apply",
-        "--no-gates",
-        "--json",
-    ]);
-    assert_eq!(code, 0, "stderr：{stderr}");
-    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
-    assert_eq!(value["data"]["version"]["to"], "0.1.5");
+    let remote_tags = Command::new("git")
+        .arg(format!("--git-dir={}", bare.display()))
+        .args(["tag", "-l"])
+        .output()
+        .expect("读远端 tag");
+    assert!(
+        String::from_utf8_lossy(&remote_tags.stdout).contains("v0.1.1"),
+        "远端没有收到 tag：{}",
+        String::from_utf8_lossy(&remote_tags.stdout)
+    );
 }
 
 #[test]
@@ -814,7 +876,7 @@ fn speeda_fixture(name: &str) -> PathBuf {
 
 #[test]
 fn dev_release_speeda_syncs_every_version_location() {
-    let root = speeda_fixture("apply");
+    let root = speeda_fixture("sync");
     let root_text = root.to_str().expect("路径不是 UTF-8");
     let (code, stdout, stderr) = run(&[
         "dev",
@@ -873,27 +935,48 @@ fn dev_release_prefers_cnb_remote() {
 }
 
 #[test]
-fn dev_release_speeda_tag_is_precondition() {
-    let root = speeda_fixture("tag");
+fn dev_release_speeda_apply_stops_at_commit() {
+    let root = speeda_fixture("commit");
+    commit_all(&root, "chore: init");
     let root_text = root.to_str().expect("路径不是 UTF-8");
-    let (code, stdout, _) = run(&[
+    let (code, stdout, stderr) = run(&[
         "dev",
         "release",
         "--root",
         root_text,
-        "--tag",
+        "--version",
+        "0.2.0",
+        "--apply",
         "--no-gates",
         "--json",
     ]);
-    assert_eq!(code, 3, "speeda 的 tag 由 make release 负责");
+    assert_eq!(code, 0, "stderr：{stderr}");
 
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
-    assert_eq!(value["error"]["kind"], "precondition");
-    let details = value["error"]["details"]
-        .as_array()
-        .expect("details 不是数组");
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    for id in ["bump", "notes", "commit"] {
+        let step = steps
+            .iter()
+            .find(|step| step["id"] == id)
+            .unwrap_or_else(|| panic!("缺少 {id} 步骤"));
+        assert_eq!(step["status"], "done", "{id} 未执行：{step:?}");
+    }
+    for id in ["tag", "push"] {
+        let step = steps
+            .iter()
+            .find(|step| step["id"] == id)
+            .unwrap_or_else(|| panic!("缺少 {id} 步骤"));
+        assert_eq!(step["status"], "skipped", "{id} 应留给 make release");
+    }
+
+    let tags = Command::new("git")
+        .args(["tag", "-l"])
+        .current_dir(&root)
+        .output()
+        .expect("读 tag");
     assert!(
-        details.iter().any(|detail| detail["id"] == "tag-flow"),
-        "应报 tag-flow：{details:?}"
+        String::from_utf8_lossy(&tags.stdout).trim().is_empty(),
+        "speeda 不应有本地 tag：{}",
+        String::from_utf8_lossy(&tags.stdout)
     );
 }

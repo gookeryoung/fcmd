@@ -23,7 +23,7 @@ make preflight      # 工具链 + 脏工作区 + 快速门禁，一条命令回�
 make check-fast     # 内环：台账 + 文档 + ADR + fmt + clippy（秒级）
 make check          # 提交前：check-fast + cargo test
 make adr            # ADR 未落地项一览（只读，不参与门禁；由 fcmd adr 提供）
-fcmd dev release    # 发版预演（只读；--apply/--commit/--tag/--push 逐级执行，见 docs/releasing.md）
+fcmd dev release    # 发版预演（只读）；--apply 一次跑完全部步骤，见 docs/releasing.md
 make feature-matrix # 工具级 feature：full / 最小 / 零工具 / 单工具
 make wheel-smoke    # 改了 pyproject / fcmd-py / python 时必跑
 make installer-smoke # 改了安装器 / 签名 / 二进制归档时必跑（Linux）
