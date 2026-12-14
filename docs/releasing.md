@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | 占用 PyPI 名 `fcmd` | pypi.org | 首个版本上传即占名，之后不可改名 |
 | 密钥仓库 `gkzhou/secrets` | cnb.cool | Web 端建 `pypi.yml` 写 `PYPI_TOKEN: "pypi-..."`，建议加 `allow_slugs: ["gkzhou/fcmd"]`、`allow_events: ["tag_push"]`；平台禁止 clone/push |
-| 给发版流水线加 `imports` | `.cnb.yml` | 已指向上面的 `pypi.yml`；文件读不到会让 tag 流水线变红，打 tag 前先确认它在 |
+| 给发版流水线加 `imports` | `.cnb.yml` | 已预留 `imports`（当前注释）。确认 `pypi.yml` 存在且 `allow_slugs` 含本仓库后再打开；文件读不到会让 tag 流水线在解析配置时变红 |
 | 确认 CNB 仓库 slug | `.cnb.yml` | 发布流水线用 `CNB_REPO_SLUG` |
 | 许可证 | `Cargo.toml` / `pyproject.toml` | MIT，已就位 |
 
@@ -90,8 +90,7 @@ GitHub 发其余 wheel（`win_amd64` / `manylinux_2_17_aarch64` / `musllinux_1_2
 
 - Windows wheel 依赖 Windows 机器（GitHub Actions `windows-latest` 或本机），CNB 只有 Linux runner；
 - CNB 产线产出 `manylinux_2_34`（glibc 2.34+，已按 ADR 0010 定为唯一基线）；Ubuntu 20.04 等老发行版只能从 sdist 构建；
-- PyPI 上没有 sdist：`fcmd-0.1.0.tar.gz`、`0.1.1`、`0.1.2` 三个文件名都被一个已删除的历史项目占用，
-  PyPI 不允许复用；sdist 只随 CNB Release 提供，换版本号（如 0.2.0）之前不要指望 PyPI 有源码包；
+- PyPI 的 sdist：旧项目占用了 0.1.0–0.3.22，这些版本发不了源码包；0.4.0 起恢复（`fcmd-0.4.0.tar.gz` 已上传）；
 - aarch64 / musllinux wheel 由 x86_64 runner 交叉构建，CI 不执行安装冒烟，首次发版需人工验证；
 - 独立二进制的签名与安装器尚未做；
 - 密钥仓库的创建与令牌轮换只能在 CNB Web 端完成，无法纳入仓库脚本。

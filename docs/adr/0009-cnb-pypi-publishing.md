@@ -121,6 +121,7 @@ PyPI 放在最后：CNB Release 已经建好、附件已回查，即使发布失
 | 项 | 结果 |
 | --- | --- |
 | CNB 发版流水线 | 通过：门禁 → `manylinux_2_34_x86_64` wheel + sdist → SHA256SUMS → CNB Release（附件含 wheel、sdist、校验文件、发布说明） |
+| 0.4.0 复验 | tag `v0.4.0` 一次跑通；`imports` 指向的 `gkzhou/secrets/pypi.yml` 尚未就绪，配置解析阶段失败，关掉 imports 重打 tag 后正常。密钥文件补齐前，PyPI 仍由本机补发 |
 | PyPI wheel | `fcmd-0.1.0-cp310-abi3-win_amd64.whl` 与 `fcmd-0.1.0-cp310-abi3-manylinux_2_34_x86_64.whl` 均已上传 |
 | PyPI sdist | 0.1.0–0.3.22 的 sdist 文件名全被一个已删除的旧项目占用（它 2026-07-13 至 2026-12-09 发过 39 个版本）；0.4.0 起恢复，`fcmd-0.4.0.tar.gz` 已上传 |
 | CNB 内发布步骤 | 因密钥仓库未配置，按设计跳过（打印提示，不阻塞发版）；令牌配置后重跑 tag 流水线即可补齐 |
@@ -134,8 +135,8 @@ PyPI 放在最后：CNB Release 已经建好、附件已回查，即使发布失
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已落地；0.1.0 / 0.1.1 发了两轮 wheel，0.4.0 起 sdist 恢复
-- 已完成：release 流水线增加 sdist 与 PyPI 发布步骤；缺令牌时跳过；发布走密钥仓库 `gkzhou/secrets` 的 `pypi.yml`
-- 下一步：验证 tag 触发时令牌是否成功注入；补 aarch64 / musllinux wheel
+- 当前阶段：P0 已落地；0.1.0 / 0.1.1 发了 wheel，0.4.0 起 sdist 恢复
+- 已完成：release 流水线增加 sdist 与 PyPI 发布步骤；缺令牌时跳过；`imports` 已备好，等 `gkzhou/secrets/pypi.yml`
+- 下一步：在密钥仓库补 `pypi.yml`（含 `allow_slugs` / `allow_events`），打开 `imports` 后验证 tag 自动发布；补 aarch64 / musllinux wheel
 - 已知坑：密钥仓库只能在 Web 建（Git 禁 clone/push）；PyPI 文件名一旦用过（即使删除）不可复用；
   CNB 直连构建的 glibc 基线是 2.34，不是 2.17

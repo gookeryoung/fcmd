@@ -35,8 +35,8 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 
 | 平台标签 | 产出环境 | 状态 |
 | --- | --- | --- |
-| `win_amd64` | GitHub Actions `windows-latest` 或本机 Windows | P0，0.1.0 / 0.1.1 已发布 |
-| `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 / 0.1.1 已发布（glibc 2.34+，见 ADR 0010） |
+| `win_amd64` | GitHub Actions `windows-latest` 或本机 Windows | P0，0.1.0 / 0.1.1 / 0.4.0 已发布 |
+| `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 / 0.1.1 / 0.4.0 已发布（glibc 2.34+，见 ADR 0010） |
 | `manylinux_2_17_aarch64` | GitHub Actions `ubuntu-22.04` 交叉构建 | P1（CI 已接入，待首次发版验证） |
 | `musllinux_1_2_x86_64` | GitHub Actions `ubuntu-22.04` 交叉构建 | P1（CI 已接入，待首次发版验证） |
 
