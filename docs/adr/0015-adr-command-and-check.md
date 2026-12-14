@@ -140,12 +140,12 @@ fcmd adr check  [--root DIR] [--dir DIR]
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
 | P0 | 已落地 | `crates/fcmd-cli/src/tools/adr.rs` | `crates/fcmd-cli/tests/cli_e2e.rs`、`crates/fcmd-cli/tests/adr_repo.rs` | `b69eed5` |
-| P1 | 未开始 | `.cnb.yml` | `人工:流水线跑通` | — |
+| P1 | 进行中 | `.cnb.yml` | `人工:ci-adr 首跑` | `a008d71` |
 | P2 | 未开始 | `crates/fcmd-cli/src/tools/adr.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已落地（`b69eed5`）；P1 待流水线改动单独确认。
-- 已完成：Rust 视图 + 校验（12 条规则）、单测 / CLI E2E / 仓库自检、删除两份 Python 脚本、make 与 S0001 / README / development / adr README 同轮更新。
-- 下一步：确认后加 `ci-adr` 流水线，并把 `accepted-all-landed` 等警告纳入流水线输出。
+- 当前阶段：P0 已落地（`b69eed5`）；P1 流水线已提交（`a008d71`），等 `ci-adr` 首跑。
+- 已完成：Rust 视图 + 校验（12 条规则）、单测 / CLI E2E / 仓库自检、删除两份 Python 脚本、make 与 S0001 / README / development / adr README 同轮更新；P1 新增 `ci-adr` 流水线（rust 镜像 + target 缓存 + 2 核，PR / push 均跑）。
+- 下一步：观察 `ci-adr` 首跑，绿后把 P1 标为「已落地」并回填 run id；P2（`adr init` / `adr new`）按原计划缓做。
 - 已知坑：pre-commit 不能在钩子里调 CLI（会触发编译，逼人 `--no-verify`）；`ci-docs` 必须保持纯 Python 秒级，ADR 改由代码流水线的自检测试兜底；删除脚本前先确认无其他引用（`make.sh` 的 `check-fast` 也调它）。
