@@ -1,6 +1,6 @@
 # ADR 0020: 治理门禁下沉到 CLI：`fcmd check`（文档 + 台账）
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-15
 Related: `crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/registry.rs`、`scripts/make.sh`、`scripts/ci/governance.sh`、`scripts/hooks/pre-commit`、`.cnb.yml`、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0002](0002-agent-workflow-and-ci-templates.md)、[ADR 0015](0015-adr-command-and-check.md)、[ADR 0018](0018-check-failed-exit-code.md)
 
@@ -141,7 +141,7 @@ CHECK: docs | constraints | adr（缺省：三项都跑）
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
 | P0 | 已落地 | `crates/fcmd-cli/src/tools/check.rs`、`scripts/make.sh`、`scripts/ci/governance.sh`、`.cnb.yml` | `crates/fcmd-cli/tests/cli_e2e.rs`、`crates/fcmd-cli/tests/check_repo.rs` | `d86e870` |
-| P1 | 进行中 | `crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`scripts/make.sh`、`scripts/ci/governance.sh` | `crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`scripts/make.sh`、`scripts/ci/governance.sh` | `crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `2b9b9f0` |
 
 ## 交接（会话结束更新）
 
