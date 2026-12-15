@@ -75,9 +75,9 @@ wheel 与默认 `cargo build` 始终全量（`full`）；只有独立二进制�
 
 | feature | 作用 |
 | --- | --- |
-| `tool-doctor` / `tool-hash` / `tool-json` / `tool-code` / `tool-case` / `tool-conv` / `tool-date` / `tool-path` / `tool-regex` / `tool-search` / `tool-rename` / `tool-stat` / `tool-text` / `tool-math` / `tool-toml` / `tool-which` / `tool-csv` / `tool-diff` / `tool-id` / `tool-wc` / `tool-config` / `tool-completions` / `tool-git` / `tool-toolchain` | 编译对应子命令 |
+| `tool-doctor` / `tool-check` / `tool-hash` / `tool-json` / `tool-code` / `tool-case` / `tool-conv` / `tool-date` / `tool-path` / `tool-regex` / `tool-search` / `tool-rename` / `tool-stat` / `tool-text` / `tool-math` / `tool-toml` / `tool-which` / `tool-csv` / `tool-diff` / `tool-id` / `tool-wc` / `tool-config` / `tool-completions` / `tool-git` / `tool-toolchain` | 编译对应子命令 |
 | `tool-tools` | 对称写法；`tools` 命令始终编译，本 feature 不控制任何东西 |
-| — | `adr` 是治理入口（ADR 0015），与 `tools` 一样始终编译，没有开关 |
+| — | `adr`（ADR 0015）、`bump`、`release`（ADR 0016）、`info` 与 `tools` 始终编译，没有开关 |
 | `full` | 聚合全部工具，默认开启 |
 
 ```bash
@@ -88,6 +88,8 @@ cargo build --release --no-default-features --features tool-hash,tool-tools
 `fcmd tools`、`fcmd info` 与 `--help` 只反映编译集；不按工具拆发行包（H1）。wheel 的构建脚本显式
 `--features full`，`uvx fcmd` 的行为不随构建变化（ADR 0014 I3）。
 CI 用 `scripts/ci/check-features.sh` 同时验证 full、最小、零工具与单工具四种构建。
+期望的工具清单由 `scripts/ci/expected-tools.sh` 从 `full` feature 推导（外加始终编译的
+`adr` / `bump` / `release` / `info`），验收脚本里不再手抄名单——手抄的清单会漏，漏了就是发版红。
 
 ## 版本
 
@@ -118,7 +120,9 @@ sdist 由 `fcmd release --ci sdist`（`make sdist` 同口径）构建并校验�
 Python shim、`crates/fcmd-py` 等）；缺文件时直接失败，避免坏包流到 PyPI。
 
 构建需要：Rust 1.100 工具链、uv、一个 3.10+ 解释器（uv 可代管）。
-产物落在 `dist/`，不入库。
+产物落在 `dist/`，不入库。`dist/` 跨版本复用，所以产物按版本划边界：构建前清掉同一目标的旧归档，
+`--ci checksum` 与 `--ci publish-pypi` 只收 `fcmd-<当前版本>` 开头的文件——旧版本残留既进不了校验和，
+也不会被 Release 的 `dist/*.whl` 通配顺手上传。
 
 ## Python API
 
