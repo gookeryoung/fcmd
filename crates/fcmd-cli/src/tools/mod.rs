@@ -14,6 +14,8 @@ pub mod adr;
 pub mod bump;
 #[cfg(feature = "tool-case")]
 pub mod case;
+#[cfg(feature = "tool-check")]
+pub mod check;
 #[cfg(feature = "tool-code")]
 pub mod code;
 #[cfg(feature = "tool-completions")]

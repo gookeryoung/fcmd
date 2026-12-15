@@ -2,7 +2,8 @@
 
 > 全仓硬约束的**唯一编号源**：`AGENTS.md`、`docs/adr/*`、`.agents/skills/*` 引用约束一律写 `H#`，
 > 台账外只允许「一句话摘要 + H#」，不复制完整口径。
-> `make constraint-check` 校验本台账（列头、编号唯一、校验命令存在），并入 `make check-fast`。
+> `fcmd check constraints` 校验本台账（列头、编号唯一、校验命令存在），并入 `make check-fast`；
+> `make constraint-check` 只是它的转发别名（ADR 0020）。
 > 变更规则：H 条目的新增 / 修改 / 删除属口径变更，**须人工确认**，不得由 agent 自行放宽；
 > 删除后编号不复用，在文末「已删除」记一行。
 >

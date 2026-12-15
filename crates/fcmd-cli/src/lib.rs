@@ -119,6 +119,9 @@ pub enum Commands {
     Rename(tools::rename::RenameArgs),
     /// ADR 一览、落地校验与起草（docs/adr）
     Adr(tools::adr::AdrArgs),
+    /// 仓库治理门禁：文档链接 / 锚点 / 表格 / 引用，硬约束台账
+    #[cfg(feature = "tool-check")]
+    Check(tools::check::CheckArgs),
     /// 同步版本号：workspace 版本与 Cargo.lock（默认 patch+1）
     Bump(tools::bump::BumpArgs),
     /// 外部工具链体检：按仓库画像检查 make 目标需要的命令与版本
@@ -203,6 +206,8 @@ impl Commands {
             #[cfg(feature = "tool-rename")]
             Self::Rename(_) => tools::rename::NAME,
             Self::Adr(_) => tools::adr::NAME,
+            #[cfg(feature = "tool-check")]
+            Self::Check(_) => tools::check::NAME,
             Self::Bump(_) => tools::bump::NAME,
             #[cfg(feature = "tool-toolchain")]
             Self::Toolchain(_) => tools::toolchain::NAME,
@@ -393,6 +398,8 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         #[cfg(feature = "tool-rename")]
         Commands::Rename(args) => tools::rename::run(&ctx, args),
         Commands::Adr(args) => tools::adr::run(&ctx, args),
+        #[cfg(feature = "tool-check")]
+        Commands::Check(args) => tools::check::run(&ctx, args),
         Commands::Bump(args) => tools::bump::run(&ctx, args),
         #[cfg(feature = "tool-toolchain")]
         Commands::Toolchain(args) => tools::toolchain::run(&ctx, args, cli.verbose),

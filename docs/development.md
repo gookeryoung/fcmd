@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | Rust | 1.100.0（`rust-toolchain.toml` 固定） | 全部逻辑与二进制 |
 | uv | 0.8+ | 分发、wheel 构建、解释器管理 |
-| Python | 3.10+ | 仅 PyO3 构建与治理脚本 |
+| Python | 3.10+ | 仅 PyO3 构建；治理门禁已改由 `fcmd check` 提供 |
 | Git + bash | 任意较新版本 | 门禁脚本（Windows 用 Git Bash） |
 | make | 任意 | 目标入口（可选，可直接跑 `scripts/make.sh`） |
 
@@ -20,7 +20,7 @@ Windows 上 `make` 必须能找到 Git for Windows 的 `bash.exe`；`Makefile` �
 
 ```bash
 make preflight      # 工具链 + 脏工作区 + 快速门禁，一条命令回答「能不能开工」
-make check-fast     # 内环：台账 + 文档 + ADR + fmt + clippy（秒级）
+make check-fast     # 内环：文档 / 台账 + ADR + fmt + clippy（首次编译约 2–4 分钟，之后增量）
 make check          # 提交前：check-fast + cargo test
 make adr            # ADR 未落地项一览（只读，不参与门禁；由 fcmd adr 提供）
 fcmd release        # 发版预演（只读）；--apply 一次跑完全部步骤，见 docs/releasing.md
@@ -47,7 +47,7 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | `crates/fcmd-py` | PyO3 薄壳，产出 `fcmd._fcmd` | 不写任何业务分支（H4） |
 | `python/fcmd` | `__init__`、console script 与 `api.py` SDK | 只转调 `_fcmd.main` / 调 `--json`；不写业务 |
 | `python/tests` | `fcmd.api` 契约测试 | 纯 stdlib unittest，不联网（H7） |
-| `scripts/` | 任务入口（`make.sh`）、治理门禁（Python）、CI 脚本（sh）、安装器、git 钩子 | 不削弱校验 |
+| `scripts/` | 任务入口（`make.sh`）、CI 脚本（sh）、安装器、git 钩子 | 不削弱校验；治理规则在 `fcmd check`，这里只转发 |
 | `docs/` | ADR / 规格书 / 指南 | 中文；不编造未验证的数据 |
 
 ## 4. 新增一个工具
@@ -75,7 +75,7 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | wheel E2E | `scripts/ci/wheel-smoke.sh` | `uvx` / `python -m` / `import` / `fcmd.api` 四条安装路径 + binary 对照 |
 | 安装器 | `scripts/ci/installer-smoke.sh` | 真实安装 / 卸载 + 签名、哈希、缺签名三种拒绝路径 |
 | SDK | `python/tests/test_api.py` | 信封解析、错误 kind、stdin、用法错误 |
-| 治理 | `scripts/check_*.py` | 纯 stdlib，可在 CI 的 `python:3.13-slim` 跑；ADR 校验不在这里（由 `fcmd adr check` 负责） |
+| 治理 | `crates/fcmd-cli/src/tools/check.rs`、`tests/check_repo.rs` | 文档与台账规则只在 CLI 里（ADR 0020）；ADR 校验由 `fcmd adr check` 负责 |
 
 测试约束（H7）：不联网、不读写真实 `~/.fcmd`、不依赖 GPU。
 需要数据目录时用 `FCMD_HOME` 指向临时目录。

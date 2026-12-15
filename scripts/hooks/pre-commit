@@ -1,24 +1,23 @@
 #!/bin/sh
 # 提交前钩子：只跑「零误报、可机械判定」的检查。
 #
-# 为什么只挂这两条：
-#   - 治理门禁（台账 / 文档）与 fmt 都是确定性的，不受网络与并发影响；
-#   - ADR 落地校验不进来：它要编译 fcmd（`fcmd adr check`），冷启动几十秒，
-#     放进钩子只会逼人用 --no-verify。由 `make check-fast` 与 CI 负责（ADR 0015）。
+# 为什么只挂 fmt：
+#   - fmt 是确定性的，不受网络与并发影响，而且不编译（秒级）；
+#   - 治理门禁（文档 / 台账）与 ADR 校验都要先编译 fcmd（`fcmd check`、`fcmd adr check`），
+#     冷启动几十秒到几分钟，放进钩子只会逼人用 --no-verify（ADR 0015 / ADR 0020），
+#     由 `make check-fast` 与 CI 负责；
 #   - clippy 留给 make check-fast：它读整个 workspace，改一行无关代码也可能红，
-#     属于「被上一次改动连累」的失败类型。
+#     属于「被上一次改动连累」的失败类型；
 #   - cargo test 不进钩子：超过几秒的钩子会让人开始用 --no-verify，
 #     钩子一旦被绕过，就等于没有钩子。
 #
 # 安装：make hooks   （等价 git config core.hooksPath scripts/hooks）
-# 跳过：不提供 --no-verify 以外的任何绕过方式（H12）。
+# 跳过：不提供 --no-verify 以外的任何绕过方式（H8）。
 set -u
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
 fail=0
-
-sh scripts/ci/governance.sh || fail=1
 
 if command -v cargo >/dev/null 2>&1; then
   cargo fmt --all -- --check || {
@@ -31,7 +30,7 @@ if [ "$fail" -ne 0 ]; then
   cat >&2 <<'EOF'
 
 [pre-commit] 提交被拦下。只修根因：
-  - 不要用 git commit --no-verify 绕过（H12）
+  - 不要用 git commit --no-verify 绕过（H8）
   - 不要在 CI 里加重试把红变绿
 修完重新 git add 再提交。
 EOF

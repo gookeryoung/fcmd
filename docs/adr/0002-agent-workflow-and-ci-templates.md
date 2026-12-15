@@ -86,11 +86,16 @@ pre-commit 只跑治理三件套与 `cargo fmt --check`，不跑全量测试，�
 - **负向**：治理脚本要自己维护；门禁分级需要判断，拿不准时按更高级别跑。
 - **风险与缓解**：治理脚本本身写错会误伤——用「只报不改」与单元测试约束，禁止自动改写文档。
 
+补充（2026-12-15）：D3 否决「用 Rust 写治理脚本」的前提已不成立——治理从「秒级脚本」变成
+「CLI 的一个子命令」后，规则可跨仓库复用，CLI 也只剩一个入口。文档与台账门禁已下沉到
+`fcmd check`，两份 Python 脚本删除，`make` 与 CI 改为转发；决策与代价见
+[ADR 0020](0020-check-command.md)。D3 原文保留，作为当时的取舍记录。
+
 ## 落地状态（随实现更新）
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `scripts/check_constraints.py`、`scripts/check_docs.py`、`scripts/ci/governance.sh`（ADR 校验自 [ADR 0015](0015-adr-command-and-check.md) 起改为 `crates/fcmd-cli/src/tools/adr.rs`） | `scripts/ci/governance.sh` | `803b781` |
+| P0 | 已落地 | `scripts/ci/governance.sh`、`crates/fcmd-cli/src/tools/check.rs`（文档 / 台账规则自 [ADR 0020](0020-check-command.md) 起下沉到 CLI，原两份 Python 脚本已删除；ADR 校验自 [ADR 0015](0015-adr-command-and-check.md) 起改为 `crates/fcmd-cli/src/tools/adr.rs`） | `scripts/ci/governance.sh`、`crates/fcmd-cli/tests/check_repo.rs` | `803b781` |
 
 ## 交接（会话结束更新）
 

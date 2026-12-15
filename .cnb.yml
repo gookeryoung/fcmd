@@ -92,10 +92,10 @@ x-py_paths: &py_paths
         start=$(date +%s)
         sh scripts/ci/route.sh
         echo "route 耗时 $(( $(date +%s) - start ))s"
-    # 治理门禁紧随其后：文档/台账漂移不需要等编译就能发现，失败时省下后面的机时。
+    # 治理门禁紧随其后：文档/台账漂移先报出来，失败时省下后面的机时。
+    # 规则住在 CLI 里（ADR 0020），这一阶段要编译 fcmd；target 卷让后续只增量。
     - name: governance
-      image: python:3.13-slim-bookworm
-      timeout: 10m
+      timeout: 25m
       script: |
         set -eu
         start=$(date +%s)
@@ -169,27 +169,24 @@ x-py_paths: &py_paths
         sh scripts/ci/ci-python.sh manylinux_2_34_x86_64
         echo "ci-python 耗时 $(( $(date +%s) - start ))s"
 
-# 纯文档 / agent 配置改动：只跑治理门禁，不编 Rust。1 核足够。
-.pipeline_docs: &pipeline_docs
-  name: ci-docs
+# 文档 / agent 配置改动：只跑治理门禁。规则住在 CLI 里（ADR 0020），所以要编译一次 fcmd；
+# target 与 registry 卷让后续只增量。2 核：单条 cargo run，冷启动编译占大头。
+.pipeline_check: &pipeline_check
+  name: ci-check
   ifModify: *doc_paths
   lock:
     cancel-in-progress: true
   runner:
-    cpus: 1
-  docker: *alpine
+    cpus: 2
+  docker: *rust_image
+  volumes:
+    - /usr/local/cargo/registry:copy-on-write
+    - target:copy-on-write
+  env:
+    <<: *cargo_mirror
   stages:
-    - name: route
-      image: python:3.13-slim-bookworm
-      timeout: 5m
-      script: |
-        set -eu
-        start=$(date +%s)
-        sh scripts/ci/route.sh
-        echo "route 耗时 $(( $(date +%s) - start ))s"
     - name: governance
-      image: python:3.13-slim-bookworm
-      timeout: 10m
+      timeout: 25m
       script: |
         set -eu
         start=$(date +%s)
@@ -220,18 +217,23 @@ x-py_paths: &py_paths
         cargo run --quiet -p fcmd-cli -- adr check
         echo "adr 耗时 $(( $(date +%s) - start ))s"
 
-# 轻量档：治理与格式，各 1 核、秒级，用于 auto/** 分支推送。
+# 轻量档：治理与格式，各 1 核，用于 auto/** 分支推送。
+# 治理规则在 CLI 里（ADR 0020），要编译一次 fcmd，因此用 rust 镜像 + target 卷。
 .pipeline_governance: &pipeline_governance
   name: ci-governance
   lock:
     cancel-in-progress: true
   runner:
-    cpus: 1
-  docker: *alpine
+    cpus: 2
+  docker: *rust_image
+  volumes:
+    - /usr/local/cargo/registry:copy-on-write
+    - target:copy-on-write
+  env:
+    <<: *cargo_mirror
   stages:
     - name: governance
-      image: python:3.13-slim-bookworm
-      timeout: 10m
+      timeout: 25m
       script: |
         set -eu
         start=$(date +%s)
@@ -511,14 +513,14 @@ main:
     - *pipeline_static
     - *pipeline_test
     - *pipeline_python
-    - *pipeline_docs
+    - *pipeline_check
     - *pipeline_adr
   # 分支 push：静态 + 单测 + 分发 + 文档 + ADR；不重复 tag 发布。
   push:
     - *pipeline_static
     - *pipeline_test
     - *pipeline_python
-    - *pipeline_docs
+    - *pipeline_check
     - *pipeline_adr
 
 # 任务分支（auto/* 等）：只跑治理 + 格式两条 1 核流水线，把秒级信号提前到分支上。

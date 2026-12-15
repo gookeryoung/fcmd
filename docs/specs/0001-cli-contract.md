@@ -1,9 +1,9 @@
 # S0001 CLI 契约
 
 规格编号：S0001
-来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
+来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-15
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -18,6 +18,7 @@ fcmd [全局开关] <工具> [工具参数]
 | 工具 | 分类 | 作用 | 状态 |
 | --- | --- | --- | --- |
 | `adr` | 仓库 | ADR 一览、落地校验与起草（`docs/adr`） | P1 |
+| `check` | 仓库 | 仓库治理门禁：文档链接 / 锚点 / 表格 / 引用 + 硬约束台账 | P1 |
 | `bump` | 仓库 | 只同步版本落点：workspace 版本与 `Cargo.lock`（默认 patch+1） | P1 |
 | `git` | 仓库 | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉 | P1 |
 | `release` | 仓库 | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 | P1 |
@@ -91,14 +92,14 @@ fcmd [全局开关] <工具> [工具参数]
 | 2 | 用法错误 | 未知子命令、缺参数（clap 产出） |
 | 3 | 前置条件不满足 | `doctor` 发现目录不可写 |
 | 4 | 输入数据不合法 | 没有输入、格式不符 |
-| 5 | 检查不通过 | `adr check` 跑完了，但 ADR 不合规 |
+| 5 | 检查不通过 | `adr check` / `fcmd check` 跑完了，但结论不合规 |
 | 70 | 内部缺陷 | panic 兜底（`catch_unwind`） |
 
 **这张表是 ABI。** 新增码必须写新 ADR 并升 minor。
 
-`adr check` 发现 ADR 不合规返回 5、`error.kind="check_failed"`：检查确实执行了，只是结论不通过；
+`adr check` 与 `fcmd check` 发现不合规返回 5、`error.kind="check_failed"`：检查确实执行了，只是结论不通过；
 它既不是运行失败（1），也不是输入格式错误（4）。`toolchain` / `doctor` 的失败回答的是「能不能开工」，
-仍返回 3（ADR 0018 D2）。
+仍返回 3（ADR 0018 D2；`check` 的归属见 ADR 0020 I5）。
 
 ## JSON 信封
 
@@ -137,7 +138,7 @@ fcmd [全局开关] <工具> [工具参数]
 | --- | --- | --- |
 | [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`regex`、`toml`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`date`、`conv`、`case`、`text`、`math` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具 | `hash`、`json`、`which`、`search`、`rename`、`git` |
-| [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`bump`、`release`、`toolchain`、`config`、`completions`、`info`、`tools` |
+| [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`check`、`bump`、`release`、`toolchain`、`config`、`completions`、`info`、`tools` |
 
 新增工具时：在「命令树」表加一行，并把该工具的 `data` / 错误 / 退出码写进对应规格；
 信封字段与退出码本身仍以本文件为准。

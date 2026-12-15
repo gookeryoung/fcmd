@@ -72,12 +72,12 @@ fcmd 任务入口（make <目标>）
 
 开发
   make preflight          开工体检：工具链 + 脏工作区 + 快速门禁
-  make check-fast         秒级门禁：台账 + 文档 + ADR + fmt + clippy（不含测试）
+  make check-fast         内环门禁：文档 / 台账 + ADR + fmt + clippy（不含测试）
   make check              完整门禁：check-fast + cargo test
-  make doc-lint           文档门禁：链接 / 锚点 / 表格列数 / 引用 / 体积
+  make doc-lint           文档门禁：链接 / 锚点 / 表格列数 / 引用 / 体积（fcmd check docs）
   make adr                ADR 一览：只列未落地的期（fcmd adr，首次会编译）
   make adr-check          ADR 落地校验：Status、代码落点、提交号（fcmd adr check）
-  make constraint-check   硬约束台账校验（docs/CONSTRAINTS.md）
+  make constraint-check   硬约束台账校验（fcmd check constraints）
   make fmt                格式化（cargo fmt --all）
   make clippy             单独跑 clippy（-D warnings）
   make test               单独跑单测与 CLI E2E
@@ -102,8 +102,8 @@ fcmd 任务入口（make <目标>）
   make bump V=0.2.0 DRY=1 预演，不写盘
 
 说明
-  治理门禁里台账 / 文档是纯 stdlib 的 Python 脚本（scripts/check_*.py）；
-  ADR 校验由 `fcmd adr check` 提供（Rust，首次会编译），不再有第二份脚本。
+  治理门禁只有一份实现：文档 + 台账是 `fcmd check`（ADR 0020），ADR 是 `fcmd adr check`；
+  make 目标与 CI 的治理阶段都只做转发，首次调用会编译 fcmd。
   发布流程见 docs/releasing.md；发版由人工执行，agent 不代跑。
 EOF
 }
@@ -166,10 +166,8 @@ cmd_check_fast() {
   start=$(date +%s%N)
   GATE_TIMINGS=""
   require cargo || return 1
-  resolve_python
 
-  _gate_step "constraints" run_py scripts/check_constraints.py || rc=1
-  _gate_step "docs" run_py scripts/check_docs.py || rc=1
+  _gate_step "check" cargo run --quiet -p fcmd-cli -- check || rc=1
   _gate_step "adr" cargo run --quiet -p fcmd-cli -- adr check || rc=1
   _gate_step "fmt" cargo fmt --all -- --check || rc=1
   _gate_step "clippy" cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings || rc=1
@@ -216,9 +214,12 @@ cmd_test() {
   cargo test -p fcmd-core -p fcmd-cli
 }
 
-cmd_doc_lint() { run_py scripts/check_docs.py; }
+cmd_doc_lint() { require cargo; cargo run --quiet -p fcmd-cli -- check docs; }
 
-cmd_constraint_check() { run_py scripts/check_constraints.py; }
+cmd_constraint_check() {
+  require cargo
+  cargo run --quiet -p fcmd-cli -- check constraints
+}
 
 # ADR 规则只有一份实现：fcmd adr（Rust，ADR 0015）。make 只做转发别名；
 # 首次调用会编译 debug 二进制，直接跑 `cargo run -p fcmd-cli -- adr` 等价。

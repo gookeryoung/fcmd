@@ -115,6 +115,7 @@ fn help_lists_every_tool() {
         "hash",
         "json",
         "adr",
+        "check",
         "bump",
         "release",
         "toolchain",
@@ -2378,4 +2379,131 @@ fn math_contract_covers_eval_sqrt_pow_and_factorial() {
     assert_eq!(code, 4);
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
     assert_eq!(value["error"]["kind"], "data");
+}
+
+// ---------------------------------------------------------------- check
+
+const CHECK_LEDGER: &str = "# 硬约束台账\n\n| # | 约束 | 校验 | 来源 |\n|---|---|---|---|\n| H1 | 只有一个入口 | 人工:审查 pyproject.toml | AGENTS.md |\n";
+
+const CHECK_MAKE: &str = "case \"$CMD\" in\n  check) cmd_check ;;\n  *) exit 2 ;;\nesac\n";
+
+fn check_root(name: &str, readme: &str, files: &[(&str, &str)]) -> PathBuf {
+    let root = temp_work(&format!("check-{name}"));
+    std::fs::write(root.join("README.md"), readme).expect("写 README");
+    for (path, body) in files {
+        let path = root.join(path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("建目录");
+        }
+        std::fs::write(path, body).expect("写文件");
+    }
+    root
+}
+
+#[test]
+fn check_passes_on_clean_docs_and_ledger() {
+    let root = check_root(
+        "ok",
+        "# 示例\n\n正文。\n",
+        &[
+            ("docs/CONSTRAINTS.md", CHECK_LEDGER),
+            ("scripts/make.sh", CHECK_MAKE),
+        ],
+    );
+
+    let (code, stdout, stderr) = run(&["check", "--root", root.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "check");
+    assert_eq!(value["data"]["problems"].as_array().map(Vec::len), Some(0));
+
+    let checks = value["data"]["checks"].as_array().expect("checks 不是数组");
+    let ids: Vec<&str> = checks
+        .iter()
+        .map(|check| check["id"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(ids, ["docs", "constraints"]);
+    // README.md + docs/CONSTRAINTS.md
+    assert_eq!(checks[0]["checked"], 2);
+    assert_eq!(checks[1]["checked"], 1);
+}
+
+#[test]
+fn check_reports_link_details_and_exit_code() {
+    let root = check_root("broken", "# 示例\n\n见 [缺失](missing.md)。\n", &[]);
+
+    let (code, stdout, stderr) =
+        run(&["check", "docs", "--root", root.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 5, "校验不通过是 5；stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["error"]["kind"], "check_failed");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert_eq!(details[0]["check"], "docs");
+    assert_eq!(details[0]["rule"], "link");
+    assert_eq!(details[0]["file"], "README.md");
+    assert_eq!(details[0]["line"], 3);
+}
+
+#[test]
+fn check_constraints_without_ledger_is_precondition() {
+    let root = check_root("no-ledger", "# 示例\n", &[]);
+
+    let (code, stdout, _) = run(&[
+        "check",
+        "constraints",
+        "--root",
+        root.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 3, "缺台账是前置条件不满足");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "precondition");
+}
+
+#[test]
+fn check_constraints_rejects_unknown_make_target() {
+    let ledger = "| # | 约束 | 校验 | 来源 |\n|---|---|---|---|\n| H1 | 入口 | `make no-such` | AGENTS.md |\n";
+    let root = check_root(
+        "bad-make",
+        "# 示例\n",
+        &[
+            ("docs/CONSTRAINTS.md", ledger),
+            ("scripts/make.sh", CHECK_MAKE),
+        ],
+    );
+
+    let (code, stdout, _) = run(&[
+        "check",
+        "constraints",
+        "--root",
+        root.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 5);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert_eq!(details[0]["rule"], "check");
+    assert!(
+        details[0]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("no-such")
+    );
+}
+
+#[test]
+fn check_rejects_unknown_scope() {
+    let (code, _, stderr) = run(&["check", "no-such-check"]);
+    assert_eq!(code, 2, "非法 scope 是用法错误");
+    assert!(
+        stderr.contains("possible values"),
+        "应列出可选取值：\n{stderr}"
+    );
 }

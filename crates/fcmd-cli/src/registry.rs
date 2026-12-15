@@ -40,6 +40,8 @@ const CATEGORIES: &[(&str, Category)] = &[
     ("info", Category::Builtin),
     ("tools", Category::Builtin),
     ("adr", Category::Repo),
+    #[cfg(feature = "tool-check")]
+    ("check", Category::Repo),
     ("bump", Category::Repo),
     ("release", Category::Repo),
     #[cfg(feature = "tool-git")]

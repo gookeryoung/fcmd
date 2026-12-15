@@ -1,9 +1,9 @@
 # S0005 治理与发布工具契约
 
 规格编号：S0005
-来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/tools/info.rs`
+来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/tools/info.rs`
 最后核对：2026-12-15
-相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)
+相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
@@ -50,6 +50,27 @@
 - `slug` 只允许小写字母、数字与单个短横线（`release-command`），非法退出 4；`--date` 只校验 `YYYY-MM-DD` 的形状与月日范围；
 - `--dir` 不存在退出 3（提示先跑 `init`），目标文件已存在也退出 3；
 - 无 `date` 时 `data` 里不出现该字段；`created` / `kept` 都相对 `--root` 展示。
+
+### `check`
+
+`check` 是仓库治理门禁：文档质量 + 硬约束台账。只读、只报不改（没有 `--fix`）；默认两项都跑。
+
+```text
+fcmd check [--root DIR] [docs|constraints]
+```
+
+```json
+{"ok":true,"tool":"check","version":"0.4.4","data":{"root":".","checks":[{"id":"docs","checked":41,"problems":0},{"id":"constraints","checked":12,"problems":0}],"problems":[]}}
+```
+
+- `--root` 默认 `.`；不是目录退出 3；
+- `checks[].id` 稳定：`docs` / `constraints`；`checked` 是该检查处理的对象数（`docs` 是文件数，`constraints` 是约束条目数）；
+- 检查不通过退出 5、`error.kind="check_failed"`，`error.details[]` 每项为 `{"check":"docs","level":"error","rule":"link","file":"README.md","line":12,"message":"…"}`；`line` 只在能定位时出现；
+- 文档 `rule`：`link` / `anchor` / `table` / `ref` / `size` / `spec`；`docs/releases/**`、`docs/benchmarks/**`、`tests/fixtures/**` 只判 `table` / `size`；
+- 台账 `rule`：`header` / `rule` / `check` / `source` / `table` / `rows` / `duplicate` / `ref`；
+- 缺 `docs/CONSTRAINTS.md`、缺 `scripts/make.sh`、`--root` 不存在退出 3；文件不是 UTF-8 退出 4；读失败退出 1；
+- 文本模式：通过时 `✓ 文档门禁通过：…` / `✓ 台账门禁通过：…`；不通过时明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细；
+- 规则口径与旧脚本一致（[ADR 0020](../adr/0020-check-command.md) D5）；其他仓库用 `fcmd check --root .` 即可，不需要再拷脚本。
 
 ### `bump`
 
