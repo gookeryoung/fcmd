@@ -170,6 +170,11 @@ fcmd release --publish             # 构建 → 校验和 → 签名 → Release
 Release 四个附件 → 等 Release 上 15 个附件齐（最多 30 分钟）→ 取回 Linux / aarch64 / musl wheel 与 sdist、
 四份清单 → 按清单逐条校验 → `uv publish` 一次性上传 5 个文件 → 回查两端。
 
+补发默认发**版本文件里的当前版本**（`--apply` 之后就发刚打的那个 tag），要补更早的版本才用
+`--version X.Y.Z`。`--apply` 之后又提交了别的东西时，tag 已经不在 HEAD 上：先
+`git worktree add ../fcmd-publish vX.Y.Z`（或 `git checkout vX.Y.Z`）到该 tag 上补发，
+别在 main 上硬跑——预检会以「tag 不指向当前提交」拒绝。
+
 预检会拒绝：工作区不干净、tag 不指向 HEAD、版本未同步、缺 minisign、缺 `CNB_TOKEN`（需要 `repo-release:rw`）。
 PyPI 凭据缺失时不阻断：优先 `PYPI_TOKEN`，否则读 `~/.pypirc`；两者都没有就跳过取回与上传，
 只补 CNB Release 附件（`collect` / `pypi` / `verify` 三步标 `Skipped`，也不去轮询 PyPI）。

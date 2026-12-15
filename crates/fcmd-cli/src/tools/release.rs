@@ -226,6 +226,30 @@ struct Report {
     next: Vec<String>,
 }
 
+/// 这一轮要发的版本。
+///
+/// 补发（`--publish`）针对的是**已经打好的那个 tag**：版本文件里写着什么就发什么。
+/// 若也按「下一个 patch」算，`--apply` 成功后会清掉版本标记，随后 `release --publish`
+/// 就会去找 `v<current+1>`——一个还不存在的 tag，只能靠手写 `--version` 绕过。
+fn pick_target(
+    stage: Stage,
+    explicit: Option<&str>,
+    current: Version,
+    marker: Option<Version>,
+) -> Result<Version, FcmdError> {
+    if let Some(raw) = explicit {
+        return Version::parse(raw)
+            .ok_or_else(|| FcmdError::data(format!("版本号不合法：{raw}（要 x.y.z）")));
+    }
+    if stage == Stage::Publish {
+        return Ok(current);
+    }
+    Ok(match marker {
+        Some(prepared) if prepared >= current => prepared,
+        _ => current.next_patch(),
+    })
+}
+
 fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let stage = Stage::from_args(args);
@@ -255,14 +279,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
 
     let current = read_current_version(root)?;
     let marker = read_marker(root);
-    let target = match args.version.as_deref() {
-        Some(raw) => Version::parse(raw)
-            .ok_or_else(|| FcmdError::data(format!("版本号不合法：{raw}（要 x.y.z）")))?,
-        None => match marker {
-            Some(prepared) if prepared >= current => prepared,
-            _ => current.next_patch(),
-        },
-    };
+    let target = pick_target(stage, args.version.as_deref(), current, marker)?;
 
     // 同版本是「从上次没跑完的地方继续」；降级需要显式改版本文件，不在这里支持。
     if target < current {
@@ -2144,6 +2161,32 @@ mod tests {
         assert!(Version::parse("0.4").is_none());
         assert!(Version::parse("0.4.2-rc1").is_none());
         assert!(Version::parse("1.2.3.4").is_none());
+    }
+
+    #[test]
+    fn publish_targets_the_version_in_the_tree_not_the_next_patch() {
+        let current = Version::parse("0.5.3").expect("版本");
+        // `--apply` 成功后标记已清：补发要发 0.5.3，不能去找还不存在的 v0.5.4。
+        assert_eq!(
+            pick_target(Stage::Publish, None, current, None).expect("目标版本"),
+            current
+        );
+        // 显式版本仍然优先：补某一次漏发的旧版本时用它。
+        assert_eq!(
+            pick_target(Stage::Publish, Some("0.5.2"), current, None).expect("目标版本"),
+            Version::parse("0.5.2").expect("版本")
+        );
+        // 其余阶段照旧：默认下一个 patch；上次没跑完时沿用标记里的版本。
+        assert_eq!(
+            pick_target(Stage::Apply, None, current, None).expect("目标版本"),
+            Version::parse("0.5.4").expect("版本")
+        );
+        let prepared = Version::parse("0.5.5").expect("版本");
+        assert_eq!(
+            pick_target(Stage::Apply, None, current, Some(prepared)).expect("目标版本"),
+            prepared
+        );
+        assert!(pick_target(Stage::Plan, Some("x.y"), current, None).is_err());
     }
 
     #[test]
