@@ -40,6 +40,12 @@ const CATEGORIES: &[(&str, Category)] = &[
     ("json", Category::Dev),
     #[cfg(feature = "tool-code")]
     ("code", Category::Text),
+    #[cfg(feature = "tool-csv")]
+    ("csv", Category::Dev),
+    #[cfg(feature = "tool-diff")]
+    ("diff", Category::Dev),
+    #[cfg(feature = "tool-id")]
+    ("id", Category::Dev),
     #[cfg(feature = "tool-toml")]
     ("toml", Category::Dev),
     #[cfg(feature = "tool-path")]

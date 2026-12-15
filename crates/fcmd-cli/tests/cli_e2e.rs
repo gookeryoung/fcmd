@@ -66,6 +66,13 @@ fn temp_home(name: &str) -> PathBuf {
     home
 }
 
+fn temp_work(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fcmd-e2e-work-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("建测试工作目录");
+    dir
+}
+
 fn run_in(home: &Path, args: &[&str]) -> (i32, String, String) {
     let output = fcmd()
         .env("FCMD_HOME", home)
@@ -104,6 +111,9 @@ fn help_lists_every_tool() {
         "completions",
         "tools",
         "code",
+        "csv",
+        "diff",
+        "id",
         "path",
         "stat",
         "toml",
@@ -1590,6 +1600,240 @@ fn rename_invalid_regex_is_data_error() {
         file.to_str().unwrap(),
         "--json",
     ]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn id_generates_uuids_timestamps_and_random_strings() {
+    let (code, stdout, _) = run(&["id", "uuid", "--version", "4", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["version"], 4);
+    let uuid = value["data"]["value"].as_str().unwrap();
+    let parts: Vec<&str> = uuid.split('-').collect();
+    assert_eq!(
+        parts.iter().map(|part| part.len()).collect::<Vec<_>>(),
+        vec![8, 4, 4, 4, 12]
+    );
+    assert_eq!(parts[2].chars().next(), Some('4'));
+
+    let (code, stdout, _) = run(&["id", "uuid", "--version", "1", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["version"], 1);
+    assert_eq!(
+        value["data"]["value"]
+            .as_str()
+            .unwrap()
+            .split('-')
+            .nth(2)
+            .unwrap()
+            .chars()
+            .next(),
+        Some('1')
+    );
+
+    let (code, stdout, _) = run(&["id", "random", "--length", "12", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    let random = value["data"]["value"].as_str().unwrap();
+    assert_eq!(random.chars().count(), 12);
+    assert!(random.chars().all(|ch| ch.is_ascii_alphanumeric()));
+
+    let (code, stdout, _) = run(&["id", "timestamp", "--fmt", "unix", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert!(
+        value["data"]["value"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .is_ok()
+    );
+}
+
+#[test]
+fn id_rejects_zero_length() {
+    let (code, stdout, _) = run(&["id", "random", "--length", "0", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn diff_file_and_directory_contract() {
+    let dir = temp_work("diff");
+    let old = dir.join("old.txt");
+    let new = dir.join("new.txt");
+    std::fs::write(&old, "line1\nline2\nline3\n").unwrap();
+    std::fs::write(&new, "line1\nchanged\nline3\n").unwrap();
+
+    let (code, stdout, stderr) = run(&[
+        "diff",
+        "file",
+        old.to_str().unwrap(),
+        new.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["equal"], false);
+    assert_eq!(value["data"]["added"], 1);
+    assert_eq!(value["data"]["removed"], 1);
+    assert_eq!(value["data"]["hunks"], 1);
+    assert!(value["data"]["diff"].as_str().unwrap().contains("-line2"));
+    assert!(value["data"]["diff"].as_str().unwrap().contains("+changed"));
+
+    let left = dir.join("left");
+    let right = dir.join("right");
+    std::fs::create_dir_all(left.join("sub")).unwrap();
+    std::fs::create_dir_all(right.join("sub")).unwrap();
+    std::fs::write(left.join("only.txt"), "x").unwrap();
+    std::fs::write(left.join("diff.txt"), "a").unwrap();
+    std::fs::write(right.join("diff.txt"), "b").unwrap();
+    std::fs::write(left.join("sub").join("same.txt"), "same").unwrap();
+    std::fs::write(right.join("sub").join("same.txt"), "same").unwrap();
+
+    let (code, stdout, stderr) = run(&[
+        "diff",
+        "dir",
+        left.to_str().unwrap(),
+        right.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["equal"], false);
+    assert_eq!(value["data"]["only_left"], serde_json::json!(["only.txt"]));
+    assert_eq!(value["data"]["different"], serde_json::json!(["diff.txt"]));
+    assert!(value["data"]["only_right"].as_array().unwrap().is_empty());
+
+    let (code, stdout, _) = run(&[
+        "diff",
+        "file",
+        dir.join("missing.txt").to_str().unwrap(),
+        new.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn csv_show_select_merge_and_json_round_trip() {
+    let dir = temp_work("csv");
+    let first = dir.join("a.csv");
+    let second = dir.join("b.csv");
+    std::fs::write(&first, "name,age\nAlice,30\nBob,25\n").unwrap();
+    std::fs::write(&second, "name,city\nCarol,LA\n").unwrap();
+
+    let (code, stdout, stderr) = run(&[
+        "csv",
+        "show",
+        first.to_str().unwrap(),
+        "--rows",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["total_rows"], 2);
+    assert_eq!(value["data"]["returned"], 1);
+    assert_eq!(value["data"]["truncated"], true);
+    assert_eq!(value["data"]["columns"], serde_json::json!(["name", "age"]));
+
+    let (code, stdout, stderr) = run(&["csv", "to-json", first.to_str().unwrap()]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let rows: serde_json::Value = serde_json::from_str(&stdout).expect("to-json 不是合法 JSON");
+    assert_eq!(rows[0]["name"], "Alice");
+    assert_eq!(rows[0]["age"], "30");
+    assert!(stdout.find("\"name\"").unwrap() < stdout.find("\"age\"").unwrap());
+
+    let (code, stdout, stderr) = run(&["csv", "select", first.to_str().unwrap(), "age", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["header"], serde_json::json!(["age"]));
+    assert_eq!(value["data"]["count"], 2);
+
+    let (code, stdout, stderr) = run(&[
+        "csv",
+        "merge",
+        first.to_str().unwrap(),
+        second.to_str().unwrap(),
+        "--mode",
+        "union",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(
+        value["data"]["header"],
+        serde_json::json!(["name", "age", "city"])
+    );
+    assert_eq!(value["data"]["count"], 3);
+    assert_eq!(
+        value["data"]["rows"][2],
+        serde_json::json!(["Carol", "", "LA"])
+    );
+
+    let source = dir.join("people.json");
+    let output = dir.join("people.csv");
+    std::fs::write(
+        &source,
+        r#"[{"name":"Alice","age":30},{"name":"Bob","city":"LA"}]"#,
+    )
+    .unwrap();
+    let (code, stdout, stderr) = run(&[
+        "csv",
+        "from-json",
+        source.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(
+        value["data"]["header"],
+        serde_json::json!(["name", "age", "city"])
+    );
+    assert!(output.exists());
+
+    let (code, stdout, stderr) = run(&["csv", "show", output.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(
+        value["data"]["columns"],
+        serde_json::json!(["name", "age", "city"])
+    );
+}
+
+#[test]
+fn csv_to_json_rejects_invalid_indent_in_json_mode() {
+    let dir = temp_work("csv-indent");
+    let file = dir.join("a.csv");
+    std::fs::write(&file, "a\n1\n").unwrap();
+    let (code, stdout, _) = run(&[
+        "csv",
+        "to-json",
+        file.to_str().unwrap(),
+        "--indent",
+        "17",
+        "--json",
+    ]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn csv_missing_file_is_data_error() {
+    let dir = temp_work("csv-missing");
+    let missing = dir.join("missing.csv");
+    let (code, stdout, _) = run(&["csv", "show", missing.to_str().unwrap(), "--json"]);
     assert_eq!(code, 4);
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
     assert_eq!(value["error"]["kind"], "data");

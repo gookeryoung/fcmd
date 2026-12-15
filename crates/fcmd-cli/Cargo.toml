@@ -22,9 +22,12 @@ full = [
   "tool-code",
   "tool-completions",
   "tool-config",
+  "tool-csv",
+  "tool-diff",
   "tool-doctor",
   "tool-git",
   "tool-hash",
+  "tool-id",
   "tool-json",
   "tool-path",
   "tool-regex",
@@ -42,9 +45,12 @@ full = [
 tool-code = ["dep:base64"]
 tool-completions = ["dep:clap_complete"]
 tool-config = []
+tool-csv = []
+tool-diff = []
 tool-doctor = []
 tool-git = []
 tool-hash = ["dep:sha2"]
+tool-id = ["dep:getrandom"]
 tool-json = []
 tool-path = []
 tool-regex = ["dep:regex-lite"]
@@ -62,6 +68,7 @@ base64 = { workspace = true, optional = true }
 clap.workspace = true
 clap_complete = { workspace = true, optional = true }
 fcmd-core = { path = "../fcmd-core" }
+getrandom = { workspace = true, optional = true }
 regex-lite = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true

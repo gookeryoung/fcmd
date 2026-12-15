@@ -69,6 +69,18 @@ pub enum Commands {
     #[cfg(feature = "tool-code")]
     #[command(visible_aliases = ["codetool"])]
     Code(tools::code::CodeArgs),
+    /// CSV 预览、JSON 转换、列筛选与合并
+    #[cfg(feature = "tool-csv")]
+    #[command(visible_aliases = ["csvtool"])]
+    Csv(tools::csv::CsvArgs),
+    /// 文本文件 unified diff 与目录差异
+    #[cfg(feature = "tool-diff")]
+    #[command(visible_aliases = ["textdiff"])]
+    Diff(tools::diff::DiffArgs),
+    /// UUID、时间戳与随机字符串
+    #[cfg(feature = "tool-id")]
+    #[command(visible_aliases = ["idtool"])]
+    Id(tools::id::IdArgs),
     /// TOML 取值、顶层键、JSON 格式化与语法校验
     #[cfg(feature = "tool-toml")]
     #[command(visible_aliases = ["tomltool"])]
@@ -142,6 +154,12 @@ impl Commands {
             Self::Json(_) => tools::json::NAME,
             #[cfg(feature = "tool-code")]
             Self::Code(_) => tools::code::NAME,
+            #[cfg(feature = "tool-csv")]
+            Self::Csv(_) => tools::csv::NAME,
+            #[cfg(feature = "tool-diff")]
+            Self::Diff(_) => tools::diff::NAME,
+            #[cfg(feature = "tool-id")]
+            Self::Id(_) => tools::id::NAME,
             #[cfg(feature = "tool-toml")]
             Self::Toml(_) => tools::toml::NAME,
             #[cfg(feature = "tool-regex")]
@@ -310,6 +328,12 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Json(args) => tools::json::run(&ctx, args),
         #[cfg(feature = "tool-code")]
         Commands::Code(args) => tools::code::run(&ctx, args),
+        #[cfg(feature = "tool-csv")]
+        Commands::Csv(args) => tools::csv::run(&ctx, args),
+        #[cfg(feature = "tool-diff")]
+        Commands::Diff(args) => tools::diff::run(&ctx, args),
+        #[cfg(feature = "tool-id")]
+        Commands::Id(args) => tools::id::run(&ctx, args),
         #[cfg(feature = "tool-toml")]
         Commands::Toml(args) => tools::toml::run(&ctx, args),
         #[cfg(feature = "tool-regex")]

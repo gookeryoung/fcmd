@@ -30,6 +30,9 @@ fcmd [全局开关] <工具> [工具参数]
 | `path` | 开发 | 路径拼接、规范化、相对化、拆分与差异比较 | P1 |
 | `search` | 开发 | 按文件名或内容递归搜索目录 | P1 |
 | `rename` | 开发 | 批量重命名文件名主干：替换、插入、大小写 | P1 |
+| `csv` | 开发 | CSV 预览、JSON 双向转换、列筛选与多文件合并 | P1 |
+| `diff` | 开发 | 文本文件 unified diff 与目录差异比较 | P1 |
+| `id` | 开发 | UUID v1/v4、UTC 时间戳与随机字母数字串 | P1 |
 | `which` | 开发 | 跨平台查找可执行命令路径 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
 | `stat` | 文本 | 均值、中位数、百分位、样本方差与标准差 | P1 |
@@ -274,6 +277,106 @@ fcmd [全局开关] <工具> [工具参数]
 - `case` 的 `title` 以非字母字符为词边界（接近 Python `str.title()`）；
 - 单文件改名失败或跳过不改变整体退出码，数量在 `failed` / `skipped` / `missing` 中报告；
 - 替换正则非法退出 4。
+
+### `csv`
+
+子命令：`show FILE` / `to-json FILE` / `from-json FILE` / `select FILE COLUMN...` /
+`merge FILE FILE...`。读取按 RFC 4180 处理引号、转义引号与字段内换行；空行是空记录。
+写入统一使用 `\n`，字段仅在包含逗号、双引号或换行时加引号；父目录自动创建。
+
+```json
+{"action":"show","file":"a.csv","rows":5,"total_rows":2,"returned":2,"truncated":false,"columns":["name","age"],"data":[["Alice","30"],["Bob","25"]]}
+```
+
+`show`：
+
+- `--rows N` 是请求预览的行数（默认 5），`total_rows` 是数据行总数，`returned` 是实际返回行数；
+  `truncated` 表示还有未显示的数据行；
+- `--no-header` 时首行不当作表头，`columns` 为空数组，`data` 从第一行开始。
+
+`to-json`：
+
+```json
+{"action":"to-json","file":"a.csv","count":2,"rows":[{"name":"Alice","age":"30"}]}
+```
+
+- 表头是对象键；数据行不足列数时按空字符串补齐，因此每行对象字段齐全；
+- 文本模式直接输出 JSON 数组，`--indent 0..=16` 控制缩进（默认 2）；
+- 对象字段顺序与表头一致。
+
+`from-json`：
+
+```json
+{"action":"from-json","file":"a.json","output":"a.csv","header":["name","age"],"rows":[["Alice","30"]],"count":1}
+```
+
+- 顶层必须是数组，元素必须是对象；否则退出 4；
+- 表头按键在对象中第一次出现的顺序合并；某行缺少某键时该列留空；
+- 值转字符串：字符串原样，数字用 JSON 表示，布尔为 `true` / `false`，`null` 与缺失为空串，
+  数组 / 对象用紧凑 JSON 表示；
+- 默认输出到源文件同名的 `.csv`，`--output` 可改路径。
+
+`select`：
+
+```json
+{"action":"select","file":"a.csv","output":null,"header":["age"],"rows":[["30"]],"count":1}
+```
+
+- 列按命令行给出的顺序输出；列名不存在退出 4；
+- 不给 `--output` 时打印表格（`--json` 时 `rows` 全量返回）；给 `--output` 时写 CSV，`output` 为路径。
+
+`merge`：
+
+```json
+{"action":"merge","files":["a.csv","b.csv"],"mode":"union","output":null,"header":["name","age","city"],"rows":[["Alice","30",""]],"count":1}
+```
+
+- 至少 2 个文件；`union` 按首次出现顺序合并表头，`intersection` 保留第一个文件的顺序与所有文件共有列；
+- 每个文件的每一行都保留，缺少的列补空串；文本模式打印表格或写 `--output`。
+
+### `diff`
+
+子命令：`file FILE1 FILE2 [--context N]` / `dir DIR1 DIR2 [--pattern GLOB] [--no-recursive]`。
+
+```json
+{"equal":false,"diff":"--- a.txt\n+++ b.txt\n@@ -1 +1 @@\n-old\n+new\n","added":1,"removed":1,"hunks":1}
+```
+
+`file`：
+
+- 使用 Myers 行差分输出 unified diff；`--context` 默认 3，`0` 表示只输出变更行；
+- 比较前把 CRLF / CR 统一成 LF，并去掉 UTF-8 BOM；行尾是否带换行参与比较，
+  缺失换行的最后一行在 diff 中标记 `\ No newline at end of file`；
+- 前 1024 字节含 NUL 的文件判为二进制，退出 4；文件不存在、不是普通文件也退出 4；
+- `equal=true` 时 `diff` 为空串；`added` / `removed` 是新增 / 删除行数，`hunks` 是 hunk 数；
+- 颜色由全局 `--color` 控制：文本模式 `-` 红、`+` 绿、`@@` 青；`--json` 的 `diff` 永不含 ANSI。
+
+`dir`：
+
+```json
+{"equal":false,"only_left":["only.txt"],"only_right":[],"different":["same-name.txt"],"errors":[]}
+```
+
+- 按相对路径集合比较；`only_left` / `only_right` / `different` / `errors` 都按路径排序；
+- `--pattern` 是文件名 fnmatch（默认 `*`），只比较匹配的文件；默认递归子目录，`--no-recursive` 只看当前层；
+- 不递归进入符号链接目录；读取失败的文件放进 `errors`，不中断其余比较；
+- 目录不存在退出 4；目录完全一致时 `equal=true` 且四个数组都为空。
+
+### `id`
+
+子命令：`uuid [--version 1|4]` / `timestamp [--fmt iso|unix]` / `random [--length N]`。
+
+```json
+{"action":"uuid","version":4,"value":"6f1c2a4e-9d38-4b7a-8c21-5e6f7a8b9c0d"}
+```
+
+- `uuid` 默认 v4；v1 使用当前时间、随机 clock sequence 与随机 node，
+  v4 与随机串使用操作系统熵源；
+- `timestamp` 默认 `iso`，输出 UTC ISO 8601（形如 `2026-12-15T04:45:38Z`）；
+  `unix` 输出秒级 Unix 时间戳字符串；
+- `random` 默认长度 16，字符集为 ASCII 字母与数字；长度必须大于 0 且不超过 1,000,000，否则退出 4；
+- 文本模式只输出值本身；`--json` 的 `data` 字段为 `action` / `version`（仅 uuid）/ `format`（仅 timestamp）/
+  `length`（仅 random）/ `value`。
 
 ### `adr`
 

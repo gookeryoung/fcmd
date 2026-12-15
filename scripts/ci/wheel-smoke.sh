@@ -19,7 +19,11 @@ uvx --refresh --from "$WHL" fcmd --version
 
 echo "== 2/6 uvx tools --json（必须是全量工具）"
 uvx --refresh --from "$WHL" fcmd tools --json |
-  uv run --no-project python -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool"]=="tools", d; names={t["name"] for t in d["data"]["tools"]}; assert names=={"doctor","hash","json","wc","config","completions","tools","adr"}, names'
+  uv run --no-project python -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool"]=="tools", d; names={t["name"] for t in d["data"]["tools"]}; assert names=={"doctor","hash","json","wc","config","completions","tools","adr","release","toolchain","git","code","csv","diff","id","path","stat","toml","which","regex","search","rename"}, names'
+
+echo "== 2b/6 id 冒烟"
+uvx --refresh --from "$WHL" fcmd id uuid --version 4 --json |
+  uv run --no-project python -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["data"]["version"]==4 and len(d["data"]["value"])==36, d'
 
 echo "== 3/6 python -m fcmd"
 uv run --no-project --with "$WHL" python -m fcmd --version
@@ -38,6 +42,9 @@ TMP="dist/.wheel-smoke"
 rm -rf "$TMP"
 mkdir -p "$TMP/home"
 printf 'alpha\nbeta\n' > "$TMP/sample.txt"
+printf 'name,age\nAlice,30\n' > "$TMP/sample.csv"
+printf 'a\nb\n' > "$TMP/old.txt"
+printf 'a\nc\n' > "$TMP/new.txt"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
 compare() {
@@ -69,6 +76,9 @@ compare "hash（文本）" hash "$TMP/sample.txt"
 compare "hash --json" hash "$TMP/sample.txt" --json
 compare "wc（文本）" wc "$TMP/sample.txt"
 compare "wc --json" wc "$TMP/sample.txt" --json
+compare "csv show --json" csv show "$TMP/sample.csv" --json
+compare "csv to-json" csv to-json "$TMP/sample.csv"
+compare "diff file --json" diff file "$TMP/old.txt" "$TMP/new.txt" --json
 compare "completions bash" completions bash
 compare "缺文件 --json" hash "$TMP/missing.txt" --json
 

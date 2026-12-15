@@ -2,7 +2,7 @@
 
 规格编号：S0002
 来源代码：`pyproject.toml`、`Cargo.toml`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/`
-最后核对：2026-12-14
+最后核对：2026-12-15
 相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)、[ADR 0009](../adr/0009-cnb-pypi-publishing.md)、[ADR 0011](../adr/0011-release-only-on-cnb.md)、[ADR 0013](../adr/0013-version-and-build-consistency.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)
 相关约束：H1、H2、H3、H10
 
@@ -75,7 +75,7 @@ wheel 与默认 `cargo build` 始终全量（`full`）；只有独立二进制�
 
 | feature | 作用 |
 | --- | --- |
-| `tool-doctor` / `tool-hash` / `tool-json` / `tool-code` / `tool-path` / `tool-regex` / `tool-search` / `tool-rename` / `tool-stat` / `tool-toml` / `tool-which` / `tool-wc` / `tool-config` / `tool-completions` / `tool-git` / `tool-toolchain` | 编译对应子命令 |
+| `tool-doctor` / `tool-hash` / `tool-json` / `tool-code` / `tool-path` / `tool-regex` / `tool-search` / `tool-rename` / `tool-stat` / `tool-toml` / `tool-which` / `tool-csv` / `tool-diff` / `tool-id` / `tool-wc` / `tool-config` / `tool-completions` / `tool-git` / `tool-toolchain` | 编译对应子命令 |
 | `tool-tools` | 对称写法；`tools` 命令始终编译，本 feature 不控制任何东西 |
 | — | `adr` 是治理入口（ADR 0015），与 `tools` 一样始终编译，没有开关 |
 | `full` | 聚合全部工具，默认开启 |

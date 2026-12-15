@@ -17,12 +17,20 @@ pub mod code;
 pub mod completions;
 #[cfg(feature = "tool-config")]
 pub mod config;
+#[cfg(feature = "tool-csv")]
+pub mod csv;
+#[cfg(feature = "tool-diff")]
+pub mod diff;
 #[cfg(feature = "tool-doctor")]
 pub mod doctor;
+#[cfg(any(feature = "tool-search", feature = "tool-diff"))]
+pub(crate) mod fnmatch;
 #[cfg(feature = "tool-git")]
 pub mod git;
 #[cfg(feature = "tool-hash")]
 pub mod hash;
+#[cfg(feature = "tool-id")]
+pub mod id;
 #[cfg(feature = "tool-json")]
 pub mod json;
 #[cfg(feature = "tool-path")]
