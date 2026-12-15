@@ -5,7 +5,8 @@
 #   MINISIGN_SECRET_KEY=<密钥文件路径或密钥内容> sh scripts/ci/sign.sh SHA256SUMS.txt
 #   第二个参数可指定签名输出路径，默认 <file>.minisig。
 #
-# 密钥来自 CNB 密钥仓库的 minisign.yml（`MINISIGN_SECRET_KEY`）。内容既可以是
+# 密钥来自 CNB 密钥仓库 gkzhou/secrets 的 pypi.yml（`MINISIGN_SECRET_KEY`），由
+# .cnb.yml 三条发版流水线的 imports 注入；换文件必须同步改 imports。内容既可以是
 # 两行密钥文本（untrusted comment + base64），也可以是本机密钥文件路径。
 # 私钥不入库（H9）；本脚本只负责签名，不生成、不打印密钥。
 set -eu
@@ -18,6 +19,7 @@ sig=${2:-"$file.minisig"}
 key=${MINISIGN_SECRET_KEY:-}
 if [ -z "$key" ]; then
   echo "缺少 MINISIGN_SECRET_KEY：设置为密钥文件路径或两行密钥内容后再签名。" >&2
+  echo "CI 里该变量由 .cnb.yml 的 imports 注入，文件是 gkzhou/secrets 的 pypi.yml。" >&2
   echo "密钥托管见 docs/releasing.md §0。" >&2
   exit 1
 fi
