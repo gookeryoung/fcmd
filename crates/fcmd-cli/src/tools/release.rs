@@ -2425,6 +2425,64 @@ mod tests {
         let lock = fs::read_to_string(root.join("Cargo.lock")).expect("读 Cargo.lock");
         assert!(lock.contains("version = \"0.4.3\""));
     }
+
+    /// v0.5.0 的 musllinux 流水线在 wait-release 上红：Alpine 镜像里没有 git，
+    /// 而 `--ci wait` / `--ci verify-release` 每次都去 `git remote get-url`。
+    /// slug 与令牌都由平台注入时，一次 git 都不该调。
+    #[test]
+    fn cnb_context_skips_git_when_env_is_complete() {
+        let env = CnbEnv::new(
+            Some("gkzhou/fcmd".to_string()),
+            Some("cnb-token".to_string()),
+            Some("https://api.cnb.cool".to_string()),
+        );
+        let ctx = cnb_context_from(
+            env,
+            || panic!("环境变量齐备时不该读 git 远端"),
+            |_| panic!("环境变量齐备时不该读 git 凭据"),
+        )
+        .expect("拼上下文");
+        assert_eq!(ctx.slug, "gkzhou/fcmd");
+        assert_eq!(ctx.api, "https://api.cnb.cool");
+        assert_eq!(ctx.token.as_deref(), Some("cnb-token"));
+    }
+
+    /// 环境变量缺项时才回落到 git：这是本机 `--publish` 的路径，不能因为上面的捷径失效。
+    #[test]
+    fn cnb_context_falls_back_to_git_remote() {
+        let env = CnbEnv::new(None, None, None);
+        let ctx = cnb_context_from(
+            env,
+            || Ok("https://cnb.cool/gkzhou/fcmd.git".to_string()),
+            |url| Some(format!("token-for-{url}")),
+        )
+        .expect("拼上下文");
+        assert_eq!(ctx.slug, "gkzhou/fcmd");
+        assert_eq!(ctx.api, "https://api.cnb.cool");
+        assert_eq!(
+            ctx.token.as_deref(),
+            Some("token-for-https://cnb.cool/gkzhou/fcmd.git")
+        );
+    }
+
+    #[test]
+    fn cnb_context_rejects_non_cnb_remote() {
+        let env = CnbEnv::new(None, Some("cnb-token".to_string()), None);
+        let err = cnb_context_from(
+            env,
+            || Ok("https://github.com/gkzhou/fcmd.git".to_string()),
+            |_| None,
+        )
+        .expect_err("非 cnb.cool 远端应报前置条件失败");
+        assert!(err.to_string().contains("不是 cnb.cool"), "{err}");
+    }
+
+    #[test]
+    fn cnb_env_drops_blank_values() {
+        let env = CnbEnv::new(Some(" ".to_string()), Some(String::new()), None);
+        assert!(env.slug.is_none(), "空白 slug 不能当成有效值");
+        assert!(env.token.is_none(), "空令牌不能当成有效值");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3086,37 +3144,91 @@ fn wait_pypi_complete(
 // CNB Release
 // ---------------------------------------------------------------------------
 
+#[derive(Debug)]
 struct CnbContext {
     api: String,
     slug: String,
     token: Option<String>,
 }
 
+/// CNB 侧的环境变量：CI 里 slug / 令牌 / API 地址都由平台注入，
+/// 只有本机补发（`--publish`）才需要读 git 远端做兜底。
+struct CnbEnv {
+    slug: Option<String>,
+    token: Option<String>,
+    api: Option<String>,
+}
+
+impl CnbEnv {
+    fn from_process() -> Self {
+        Self::new(
+            env_value("CNB_REPO_SLUG_LOWERCASE").or_else(|| env_value("CNB_REPO_SLUG")),
+            env_value("CNB_TOKEN"),
+            env_value("CNB_API_ENDPOINT"),
+        )
+    }
+
+    fn new(slug: Option<String>, token: Option<String>, api: Option<String>) -> Self {
+        let clean = |value: Option<String>| value.filter(|text| !text.trim().is_empty());
+        Self {
+            slug: clean(slug),
+            token: clean(token),
+            api: clean(api),
+        }
+    }
+}
+
 fn cnb_context(root: &Path, remote: &str) -> Result<CnbContext, FcmdError> {
-    let remote_url = git_remote_url(root, remote)?;
-    let slug = std::env::var("CNB_REPO_SLUG_LOWERCASE")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| {
-            std::env::var("CNB_REPO_SLUG")
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-        })
-        .or_else(|| parse_cnb_slug(&remote_url))
-        .ok_or_else(|| {
+    cnb_context_from(
+        CnbEnv::from_process(),
+        || git_remote_url(root, remote),
+        |url| git_credential_token(root, url),
+    )
+}
+
+/// 拼出调用 CNB Release API 的上下文。
+///
+/// slug 与令牌都由平台注入时**完全不碰 git**：musllinux 流水线跑在 Alpine 镜像上，
+/// 那里没有 git，而 `--ci wait` / `--ci verify-release` 只需要环境变量加 curl。
+/// 缺任一项才回落到读 git 远端，那是本机 `--publish` 的路径。
+fn cnb_context_from(
+    env: CnbEnv,
+    remote_url: impl FnOnce() -> Result<String, FcmdError>,
+    credential_token: impl FnOnce(&str) -> Option<String>,
+) -> Result<CnbContext, FcmdError> {
+    let CnbEnv { slug, token, api } = env;
+    let api = api.unwrap_or_else(|| "https://api.cnb.cool".to_string());
+    if let (Some(slug), Some(token)) = (slug.as_ref(), token.as_ref()) {
+        return Ok(CnbContext {
+            api,
+            slug: slug.clone(),
+            token: Some(token.clone()),
+        });
+    }
+    let url = match remote_url() {
+        Ok(url) => Some(url),
+        // 没有环境变量时无从推断仓库，只能把 git 的失败原样报出来；
+        // slug 已有则只是少了令牌兜底，让调用方报「缺少 CNB 令牌」更好懂。
+        Err(err) if slug.is_none() => return Err(err),
+        Err(_) => None,
+    };
+    let slug = match slug {
+        Some(slug) => slug,
+        None => parse_cnb_slug(url.as_deref().unwrap_or_default()).ok_or_else(|| {
             FcmdError::precondition(format!(
-                "远端 {remote_url} 不是 cnb.cool，无法上传 CNB Release"
+                "远端 {} 不是 cnb.cool，无法上传 CNB Release",
+                url.as_deref().unwrap_or_default()
             ))
-        })?;
-    let api = std::env::var("CNB_API_ENDPOINT")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "https://api.cnb.cool".to_string());
-    let token = std::env::var("CNB_TOKEN")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| git_credential_token(root, &remote_url));
+        })?,
+    };
+    let token = token.or_else(|| url.as_deref().and_then(credential_token));
     Ok(CnbContext { api, slug, token })
+}
+
+fn env_value(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
 }
 
 fn git_remote_url(root: &Path, remote: &str) -> Result<String, FcmdError> {
