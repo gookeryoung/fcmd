@@ -122,7 +122,7 @@ fcmd release [--root DIR] [--version X.Y.Z]
 
 - 单元（`crates/fcmd-cli/src/tools/release.rs`）：版本解析与比较、CRLF 改写、`version.workspace = true` 不被误改、JSON 改写后 parse、锁文件只改指定 crate、骨架标记判定、fcmd / speeda 识别、同步后一致性复核。
 - 单元（`crates/fcmd-core/src/error.rs`）：`PreconditionDetailed` 的 `kind` 与 `details` 映射。
-- CLI E2E（`crates/fcmd-cli/tests/cli_e2e.rs`）：预演 `stage=plan` 且 `tag` 检查 ok；`--apply` 一次跑完 bump / notes / commit / tag / push 并把 tag 推到本地裸远端；未知项目退 3；speeda 布局 7 处同步、只提交不打 tag、README 不被改写；默认远端优先 `cnb`。
+- CLI E2E（`crates/fcmd-cli/tests/cli_e2e.rs`）：预演 `stage=plan` 且 `tag` 检查 ok；`--apply` 一次跑完 bump / notes / commit / tag / push 并把 tag 推到本地裸远端；`--check` 的 `stage=check` / 空 `steps` / 空 `next`、与 `--apply` 互斥退 2、预检失败退 3 并把 `version` 放进 `error.details`；未知项目退 3；speeda 布局 7 处同步、只提交不打 tag、README 不被改写；默认远端优先 `cnb`。
 - 手动：`cargo run --quiet -p fcmd-cli -- release` 在 fcmd 与 `--root F:\Dev\speeda` 上各跑一遍（文本 + `--json`），均为退出 0 的只读预演。
 - L3：`make wheel-smoke` 后以 `uvx fcmd release` 复跑预演。
 
@@ -146,11 +146,11 @@ fcmd release [--root DIR] [--version X.Y.Z]
 | --- | --- | --- | --- | --- |
 | P0 | 已落地 | `crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `98cf737` |
 | P1 | 进行中 | `crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
-| P2 | 未开始 | `crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P2 | 已落地 | `crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `9092b55` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已落地（`98cf737`，顶层 `fcmd release` 两态版本）；P1 的 fcmd 侧已落地（`fcmd bump`，删除 `scripts/bump_version.py`），speeda 侧待迁移；P2 的 `--check` 未开始。
-- 已完成：`release` 子命令、预检 9 项、默认预演 + `--apply` 一次跑完、fcmd / speeda 版本落点同步、说明草稿（按 Conventional Commits 汇总，草稿标记 + `--notes-refresh`）、cargo 门禁、最小暂存提交、fcmd tag / push 与 speeda 只到提交、`.git/fcmd-release` 版本记忆、默认远端推断（`cnb` > `origin` > 唯一远端）、`FcmdError::PreconditionDetailed`、CLI E2E 覆盖完整执行链。
-- 下一步：把 speeda 的 `scripts/bump-version.mjs` 改为调用 `fcmd bump` 并删除重复落点；P2 的 `--check` 视 CI 需求再排。
+- 当前阶段：P0 已落地（`98cf737`，顶层 `fcmd release` 两态版本）；P1 的 fcmd 侧已落地（`fcmd bump`，删除 `scripts/bump_version.py`），speeda 侧待迁移；P2 已落地（`9092b55`，`fcmd release --check`）。
+- 已完成：`release` 子命令、预检 9 项、默认预演 + `--apply` 一次跑完、fcmd / speeda 版本落点同步、说明草稿（按 Conventional Commits 汇总，草稿标记 + `--notes-refresh`）、cargo 门禁、最小暂存提交、fcmd tag / push 与 speeda 只到提交、`.git/fcmd-release` 版本记忆、默认远端推断（`cnb` > `origin` > 唯一远端）、`FcmdError::PreconditionDetailed`、`--check` 只读预检（`stage="check"`、无步骤、无下一步、与执行类开关互斥）、CLI E2E 覆盖完整执行链。
+- 下一步：把 speeda 的 `scripts/bump-version.mjs` 改为调用 `fcmd bump` 并删除重复落点；P2 已收口，无后续。
 - 已知坑：`release` 必须 `disable_version_flag`，否则 clap 自动 `--version` 与目标版本参数撞名（`command_tree_is_valid` 会 panic）；`--apply` 中断后当前版本已等于目标版本，重跑要靠 `.git/fcmd-release` 才不跳版（成功结束会删掉它）；speeda 的 `apps/desktop/src-tauri/Cargo.lock` 可能不存在，缺失要跳过而不是报错；草稿把提交信息当数据源，非约定式提交会原样落到「其他改动」，浅克隆会在文首标注历史可能不全。
