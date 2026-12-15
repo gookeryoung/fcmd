@@ -1,6 +1,6 @@
 # ADR 0018: 检查类退出码新增 5（CHECK_FAILED）
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-15
 Related: `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/tests/cli_e2e.rs`、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0012](0012-cli-output-contract.md)
 
@@ -120,12 +120,15 @@ CheckFailedDetailed { message: String, details: serde_json::Value },
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 未开始 | `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/adr.rs` | `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P0 | 已落地 | `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/adr.rs` | `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `d48a0bc` |
 | P1 | 未开始 | `crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/doctor.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：Proposed，待人工评审
-- 已完成：背景、决策、码表与错误模型、测试清单、分期
-- 下一步：评审通过后按 P0 改 `error.rs` / `adr.rs`，同轮更新 S0001 / S0005 / H6 与 ADR 0012 补充行
-- 已知坑：`adr check` 的失败码是外部脚本可见的；不要顺手把 `toolchain` / `doctor` 一起改（D2 明确不迁）
+- 当前阶段：P0 已落地；P1 未开始（观察一个 minor 后再定）
+- 已完成：码表加 5、`CheckFailed` / `CheckFailedDetailed`、`adr check` 两个出口迁到 5、
+  单元与 E2E 测试、S0001 / S0005 / H6 / AGENTS.md 摘要 / ADR 0012 补充行同步
+- 下一步：发版时按 S0001 升 minor（0.5.0），release notes 写明 `adr check` 的 4 → 5；
+  观察一个 minor 后评估 `toolchain` / `doctor` 是否也归 5（走 I4 增补或另立 ADR）
+- 已知坑：`adr check` 的失败码是外部脚本可见的；不要顺手把 `toolchain` / `doctor` 一起改（D2 明确不迁）；
+  `--json` 的 `error.kind` 由 `data` 变 `check_failed`，按 kind 分支的消费方也要跟着改
