@@ -1068,6 +1068,95 @@ fn verify_versions(root: &Path, profile: &ProfileDef, expected: &Version) -> Res
     }
 }
 
+/// `fcmd bump` 的结果。`release --apply` 也用同一套落点逻辑，但额外负责
+/// 说明、门禁、提交与 tag，所以这里单独暴露一个只改版本的入口。
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct BumpOutcome {
+    pub(crate) project: &'static str,
+    pub(crate) root: String,
+    pub(crate) from: String,
+    pub(crate) to: String,
+    pub(crate) dry_run: bool,
+    pub(crate) files: Vec<String>,
+}
+
+/// 只同步版本落点，不碰说明、门禁、提交与 tag。
+///
+/// 默认在当前 workspace 版本上 +1 patch；`--force` 允许同版本重写或降级。
+/// 写入后按仓库画像复核所有落点，避免「改了一半」留下不一致状态。
+pub(crate) fn bump(
+    root: &Path,
+    requested: Option<&str>,
+    dry_run: bool,
+    force: bool,
+) -> Result<BumpOutcome, FcmdError> {
+    if !root.is_dir() {
+        return Err(FcmdError::precondition(format!(
+            "目录不存在：{}",
+            root.display()
+        )));
+    }
+
+    let profile = detect_profile(root)?;
+    let current = read_current_version(root)?;
+    let target = match requested {
+        Some(raw) => Version::parse(raw)
+            .ok_or_else(|| FcmdError::data(format!("版本号不合法：{raw}（要 x.y.z）")))?,
+        None => current.next_patch(),
+    };
+
+    if target == current && !force {
+        return Err(FcmdError::data(format!(
+            "版本已经是 {current}；确需重写加 --force"
+        )));
+    }
+    if target < current && !force {
+        return Err(FcmdError::data(format!(
+            "禁止降级：{current} -> {target}（确需降级加 --force）"
+        )));
+    }
+
+    let files = if dry_run {
+        planned_version_changes(root, profile, &target)?
+    } else {
+        let mut changed = Vec::new();
+        for item in profile.targets {
+            if sync_target(root, item, &current, &target)? {
+                push_unique(&mut changed, item.path().to_string());
+            }
+        }
+        verify_versions(root, profile, &target)?;
+        changed
+    };
+
+    Ok(BumpOutcome {
+        project: profile.id,
+        root: root.display().to_string(),
+        from: current.to_string(),
+        to: target.to_string(),
+        dry_run,
+        files,
+    })
+}
+
+fn planned_version_changes(
+    root: &Path,
+    profile: &ProfileDef,
+    target: &Version,
+) -> Result<Vec<String>, FcmdError> {
+    let mut files = Vec::new();
+    for item in profile.targets {
+        let entries = target_versions(root, item)?;
+        if entries
+            .iter()
+            .any(|(_, raw)| Version::parse(raw) != Some(*target))
+        {
+            push_unique(&mut files, item.path().to_string());
+        }
+    }
+    Ok(files)
+}
+
 fn sync_target(
     root: &Path,
     item: &TargetDef,

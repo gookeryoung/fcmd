@@ -11,6 +11,7 @@
 // 工具级 feature（ADR 0014 P1）：模块、`Commands` 变体、registry 分类三处用同一组
 // `#[cfg(feature = "tool-<name>")]`；漏一处会被 full 与最小两种构建挡下来。
 pub mod adr;
+pub mod bump;
 #[cfg(feature = "tool-case")]
 pub mod case;
 #[cfg(feature = "tool-code")]

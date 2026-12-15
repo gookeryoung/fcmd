@@ -1,7 +1,7 @@
 # S0001 CLI 契约
 
 规格编号：S0001
-来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
+来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-15
 相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)
 相关约束：H1、H5、H6、H7
@@ -18,6 +18,7 @@ fcmd [全局开关] <工具> [工具参数]
 | 工具 | 分类 | 作用 | 状态 |
 | --- | --- | --- | --- |
 | `adr` | 仓库 | ADR 一览与落地校验（`docs/adr`） | P1 |
+| `bump` | 仓库 | 只同步版本落点：workspace 版本与 `Cargo.lock`（默认 patch+1） | P1 |
 | `git` | 仓库 | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉 | P1 |
 | `release` | 仓库 | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 | P1 |
 | `toolchain` | 仓库 | 外部工具链体检：内置画像或 `toolchain.toml` 清单，逐项校验命令与版本 | P1 |
@@ -131,7 +132,7 @@ fcmd [全局开关] <工具> [工具参数]
 | --- | --- | --- |
 | [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`regex`、`toml`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`date`、`conv`、`case`、`text`、`math` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具 | `hash`、`json`、`which`、`search`、`rename`、`git` |
-| [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`release`、`toolchain`、`config`、`completions`、`info`、`tools` |
+| [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`bump`、`release`、`toolchain`、`config`、`completions`、`info`、`tools` |
 
 新增工具时：在「命令树」表加一行，并把该工具的 `data` / 错误 / 退出码写进对应规格；
 信封字段与退出码本身仍以本文件为准。

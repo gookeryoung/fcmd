@@ -97,7 +97,7 @@ fcmd 任务入口（make <目标>）
 
 版本
   make version            校验版本只有一个源（Cargo.toml 的 [workspace.package]）
-  make bump               默认升 patch，只改版本文件
+  make bump               默认升 patch，同步 workspace 版本与 Cargo.lock
   make bump V=0.2.0       指定版本号
   make bump V=0.2.0 DRY=1 预演，不写盘
 
@@ -114,25 +114,10 @@ cmd_version() {
 
 cmd_bump() {
   local args=()
-  if [ -n "$VERSION" ]; then
-    args+=("$VERSION")
-  else
-    args+=("$(next_patch_version)")
-    info "未指定版本，默认升 patch：$(current_version) -> ${args[0]}"
-  fi
+  [ -n "$VERSION" ] && args+=("$VERSION")
   [ "$DRY_RUN" = 1 ] && args+=(--dry-run)
   [ "$FORCE" = 1 ] && args+=(--force)
-  run_py scripts/bump_version.py "${args[@]}"
-}
-
-current_version() {
-  sed -n '/^\[workspace\.package\]/,/^\[/p' Cargo.toml | sed -n 's/^version[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' | head -n 1
-}
-
-next_patch_version() {
-  local cur; cur=$(current_version)
-  [ -n "$cur" ] || die "无法从 Cargo.toml 读出版本号"
-  echo "$cur" | awk -F. '{ printf "%s.%s.%d", $1, $2, $3 + 1 }'
+  cargo run --quiet --release -p fcmd-cli -- bump "${args[@]}"
 }
 
 cmd_doctor() {

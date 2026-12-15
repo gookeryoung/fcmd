@@ -115,6 +115,7 @@ fn help_lists_every_tool() {
         "hash",
         "json",
         "adr",
+        "bump",
         "release",
         "toolchain",
         "git",
@@ -668,6 +669,73 @@ fn tools_index_lists_release_under_repo() {
         .find(|tool| tool["name"] == "release")
         .expect("索引里没有 release");
     assert_eq!(release["category"], "repo");
+    let bump = tools
+        .iter()
+        .find(|tool| tool["name"] == "bump")
+        .expect("索引里没有 bump");
+    assert_eq!(bump["category"], "repo");
+}
+
+#[test]
+fn bump_defaults_to_next_patch_and_syncs_lock() {
+    let root = release_fixture("bump-default");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) = run(&["bump", "--root", root_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "bump");
+    assert_eq!(value["data"]["from"], "0.1.0");
+    assert_eq!(value["data"]["to"], "0.1.1");
+    assert_eq!(value["data"]["dry_run"], false);
+    let files: Vec<&str> = value["data"]["files"]
+        .as_array()
+        .expect("files 不是数组")
+        .iter()
+        .map(|item| item.as_str().expect("files 元素不是字符串"))
+        .collect();
+    assert_eq!(files, ["Cargo.toml", "Cargo.lock"]);
+
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(cargo.contains("version = \"0.1.1\""));
+    let lock = std::fs::read_to_string(root.join("Cargo.lock")).expect("读 Cargo.lock");
+    assert!(lock.contains("name = \"fcmd-core\"\nversion = \"0.1.1\""));
+}
+
+#[test]
+fn bump_explicit_version_dry_run_does_not_write() {
+    let root = release_fixture("bump-dry-run");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) =
+        run(&["bump", "1.2.3", "--root", root_text, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["from"], "0.1.0");
+    assert_eq!(value["data"]["to"], "1.2.3");
+    assert_eq!(value["data"]["dry_run"], true);
+    assert_eq!(
+        value["data"]["files"].as_array().map(Vec::len),
+        Some(2),
+        "预演应列出 Cargo.toml 与 Cargo.lock"
+    );
+
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(cargo.contains("version = \"0.1.0\""), "预演不能写盘");
+    let lock = std::fs::read_to_string(root.join("Cargo.lock")).expect("读 Cargo.lock");
+    assert!(lock.contains("version = \"0.1.0\""), "预演不能写盘");
+}
+
+#[test]
+fn bump_rejects_downgrade_without_force() {
+    let root = release_fixture("bump-downgrade");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, _) = run(&["bump", "0.0.9", "--root", root_text, "--json"]);
+    assert_eq!(code, 4, "降级是数据错误");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "bump");
+    assert_eq!(value["error"]["kind"], "data");
 }
 
 /// 发版工具的 fixture：fcmd 布局（workspace 版本 + lock + pyproject），并 `git init` 到 main。

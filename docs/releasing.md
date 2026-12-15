@@ -62,7 +62,8 @@ fcmd release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 
 并在最后回查两端。下面的手工命令仍然有效，CLI 出问题时可退回：
 
 ```bash
-make bump V=0.2.0     # 只改 [workspace.package].version
+fcmd bump 0.2.0      # 同步 [workspace.package].version 与 Cargo.lock
+make bump V=0.2.0    # 同一命令的 make 包装（默认 patch+1）
 make version          # 确认所有 crate 都继承 workspace 版本
 ```
 

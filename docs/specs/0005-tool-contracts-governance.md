@@ -1,7 +1,7 @@
 # S0005 治理与发布工具契约
 
 规格编号：S0005
-来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/tools/info.rs`
+来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/tools/info.rs`
 最后核对：2026-12-15
 相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)
 相关约束：H5、H6、H7
@@ -34,6 +34,24 @@
 - `rule` 取值：`file-name` / `number-duplicate` / `title-number-mismatch` / `status-missing` / `status-invalid` / `status-retired` / `landing-missing` / `landing-header` / `landing-empty` / `state-invalid` / `code-path-absent` / `code-path-missing` / `commit-empty` / `implemented-in-progress` / `handover-missing` / `handover-field` / `accepted-all-landed` / `proposed-has-landed`；
 - 目录不存在退出 3；只有警告退出 0；单份格式异常在视图里只跳过，并提示跑 `check`；
 - 文本模式下校验明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细。
+
+### `bump`
+
+`bump` 只同步版本落点，不进入发版流程：默认 workspace 版本 +1 patch；`--dry-run` 只报告将改写的文件；`--force` 允许同版本重写或降级。仓库识别与 `release` 同一口径（fcmd / speeda），不要求当前目录是 git 仓库。
+
+```text
+fcmd bump [X.Y.Z] [--root DIR] [--dry-run] [--force]
+```
+
+```json
+{"ok":true,"tool":"bump","version":"0.4.4","data":{"project":"fcmd","root":".","from":"0.4.4","to":"0.4.5","dry_run":false,"files":["Cargo.toml","Cargo.lock"]}}
+```
+
+- `--root` 默认 `.`；不给 `X.Y.Z` 时按 `[workspace.package].version` 升 patch；
+- `data.from` / `data.to` 是同步前后的版本，`data.files` 是实际改写（或 `--dry-run` 下将改写）的路径；
+- 同版本或降级且没有 `--force` 时退出 4、`error.kind="data"`；目录不是 fcmd / speeda 布局时退出 3；
+- 写入后复核全部版本落点，任一落点不一致即失败；`--dry-run` 不写文件；
+- 文本模式：打印版本变化、改写的文件；fcmd 仓库在末尾提示补 `docs/releases/vX.Y.Z.md`。
 
 ### `release`
 
