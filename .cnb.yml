@@ -462,11 +462,18 @@ x-py_paths: &py_paths
   docker: *alpine
   volumes:
     - target:copy-on-write
+    # Rust 工具链按 rustup 默认落在 /root/.cargo。不挂卷的话每次发版都要从
+    # rsproxy 重新拉 ~250MB 工具链 + 全部 crate，冷启动就可能吃满整段超时；
+    # 挂上以后第二次起只做增量。不能用 glibc 镜像的 /usr/local/cargo：
+    # 那里面是 gnu 工具链，Alpine 里链不上 musl。
+    - /root/.cargo:copy-on-write
   env:
     <<: *cargo_mirror
   stages:
     - name: wheel
-      timeout: 60m
+      # 90m：这条流水线在容器里要装 musl 工具链，再跑两遍 release 编译
+      # （fcmd 二进制 + maturin 的 cdylib），30 个工具时 60m 不够。
+      timeout: 90m
       script: |
         set -eu
         start=$(date +%s)

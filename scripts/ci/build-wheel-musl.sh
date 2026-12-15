@@ -16,6 +16,11 @@ if [ ! -f /etc/alpine-release ]; then
   exit 1
 fi
 
+# 每个阶段打完就报一次累计耗时：这条流水线整段是「装工具链 + 两次 release 编译」，
+# 卡住时必须能从日志一眼看出卡在哪一步，而不是只看到超时。
+start=$(date +%s)
+mark() { printf '[%ss] %s\n' "$(( $(date +%s) - start ))" "$*"; }
+
 apk add --no-cache \
   build-base \
   ca-certificates \
@@ -24,9 +29,10 @@ apk add --no-cache \
   py3-pip \
   python3 \
   python3-dev
+mark "apk 依赖就绪"
 
 if ! command -v cargo >/dev/null 2>&1; then
-  echo "安装 Rust 1.100.0（musl 工具链）…"
+  echo "安装 Rust 1.100.0（musl 工具链，dist: ${RUSTUP_DIST_SERVER:-https://rsproxy.cn}）…"
   RUSTUP_DIST_SERVER=${RUSTUP_DIST_SERVER:-https://rsproxy.cn}
   RUSTUP_UPDATE_ROOT=${RUSTUP_UPDATE_ROOT:-https://rsproxy.cn/rustup}
   export RUSTUP_DIST_SERVER RUSTUP_UPDATE_ROOT
@@ -34,6 +40,9 @@ if ! command -v cargo >/dev/null 2>&1; then
     sh -s -- -y --profile minimal --default-toolchain 1.100.0
   PATH="$HOME/.cargo/bin:$PATH"
   export PATH
+  mark "rustup 装完"
+else
+  mark "已有 cargo（缓存命中）"
 fi
 # 覆盖仓库的 rust-toolchain.toml：那里列了 rustfmt / clippy 组件，
 # 构建 wheel 用不到，省掉一次组件下载。
@@ -47,6 +56,7 @@ python3 --version
 # 这是一次性容器，不需要 venv。
 python3 -m pip install --quiet --disable-pip-version-check --break-system-packages 'maturin>=1.9,<2.0'
 maturin --version
+mark "maturin 就绪"
 
 mkdir -p dist
 rm -f dist/*.whl
@@ -55,9 +65,11 @@ rm -f dist/*.whl
 PYO3_PYTHON=/usr/bin/python3
 export PYO3_PYTHON
 cargo build --release -p fcmd-cli
+mark "cargo build --release -p fcmd-cli"
 target/release/fcmd release --ci wheel \
   --compatibility musllinux_1_2 \
   --expected musllinux_1_2_x86_64
+mark "maturin 构建 musllinux wheel"
 
 # 装一遍再跑：构建成功不等于装得上，标签 / libc 依赖 / RPATH 在这一步才暴露。
 python3 -m pip install --quiet --disable-pip-version-check --break-system-packages \
