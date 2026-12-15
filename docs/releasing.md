@@ -59,7 +59,7 @@ fcmd release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
 非 `main` 分支、草稿或骨架未审阅的说明只提示不阻断。`--apply` 会依次完成版本同步、说明草稿、
 门禁、提交、tag 与推送；补上 `--publish` 后继续构建 Windows 产物、签名、发 PyPI 与 CNB Release，
-并在最后回查两端。下面的手工命令仍然有效，CLI 出问题时可退回：
+并在最后回查两端。只想单独改版本号（不跑发版流程）时：
 
 ```bash
 fcmd bump 0.2.0      # 同步 [workspace.package].version 与 Cargo.lock
