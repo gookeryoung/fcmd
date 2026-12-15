@@ -208,6 +208,57 @@ fn tools_index_is_a_flat_name_map() {
 }
 
 #[test]
+fn tools_can_filter_one_category() {
+    let (code, stdout, _) = run(&["tools", "--category", "file", "--color", "never"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains("文件[file]  "), "缺少文件分组：\n{stdout}");
+    assert!(stdout.contains("hash"), "缺少 hash：\n{stdout}");
+    assert!(!stdout.contains("仓库[repo]"), "分类过滤失效：\n{stdout}");
+    assert!(
+        !stdout.contains("内置[builtin]"),
+        "分类过滤失效：\n{stdout}"
+    );
+
+    let (code, stdout, _) = run(&["tools", "--category", "repo", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let tools = value["data"]["tools"].as_array().expect("tools 不是数组");
+    assert!(!tools.is_empty(), "仓库分类不该为空");
+    assert!(
+        tools.iter().all(|tool| tool["category"] == "repo"),
+        "分类过滤失效：{stdout}"
+    );
+}
+
+#[test]
+fn tools_empty_category_says_so() {
+    // 过滤是用户点的名：`image` 现在没有工具，要留一行提示而不是空白。
+    let (code, stdout, _) = run(&["tools", "--category", "image"]);
+    assert_eq!(code, 0, "空分类不是错误");
+    assert!(stdout.contains("暂无工具"), "空分类应留提示：\n{stdout}");
+
+    let (code, stdout, _) = run(&["tools", "--category", "image", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(
+        value["data"]["tools"].as_array().map(Vec::len),
+        Some(0),
+        "空分类的 --json 应为空数组：{stdout}"
+    );
+}
+
+#[test]
+fn tools_unknown_category_is_usage_error() {
+    // `dev` 已退场（ADR 0017 D3）：退场的 id 也要报用法错误，不能静默当成「空分类」。
+    let (code, _, stderr) = run(&["tools", "--category", "dev"]);
+    assert_eq!(code, 2, "非法分类是用法错误");
+    assert!(
+        stderr.contains("possible values"),
+        "应列出可选分类：\n{stderr}"
+    );
+}
+
+#[test]
 fn info_lists_descriptions_and_can_filter_category() {
     let (code, stdout, _) = run(&["info", "--color", "never"]);
     assert_eq!(code, 0);

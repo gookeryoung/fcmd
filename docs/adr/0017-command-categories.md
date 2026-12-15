@@ -1,6 +1,6 @@
 # ADR 0017: 命令分类拆成仓库 / 文件 / 数据 / 计算 / 文本
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-15
 Related: `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/tests/cli_e2e.rs`、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0012](0012-cli-output-contract.md)
 
@@ -54,20 +54,21 @@ Related: `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/list.rs`
 
 | id | 标题 | 颜色 | 顺序 | 工具数 | 工作对象 |
 | --- | --- | --- | --- | --- | --- |
-| `repo` | 仓库 | 32 绿 | 1 | 4 | 仓库本身：ADR、提交、发版、工具链 |
+| `repo` | 仓库 | 32 绿 | 1 | 5 | 仓库本身：ADR、版本号、提交、发版、工具链 |
 | `file` | 文件 | 34 蓝 | 2 | 6 | 文件系统对象：路径、查找、改名、差异、摘要 |
 | `data` | 数据 | 33 黄 | 3 | 5 | 内容的表示：格式、编码、标识值 |
 | `calc` | 计算 | 35 品红 | 4 | 4 | 数值与时间：表达式、统计、日期、单位 |
 | `text` | 文本 | 36 青 | 5 | 4 | 文本内容：行、命名、正则、计数 |
 | `image` | 图像 | 95 亮品红 | 6 | 0 | 图像处理（暂无工具） |
 | `other` | 其他 | 37 白 | 7 | 0 | 兜底，只在漏登记时出现 |
-| `builtin` | 内置 | 90 亮黑 | 8 | 4 | fcmd 自身的运转命令 |
+| `builtin` | 内置 | 90 亮黑 | 8 | 5 | fcmd 自身的运转命令 |
 
 ### 工具归属
 
 | 分类 | 工具 | 原分类 | 判定理由 |
 | --- | --- | --- | --- |
 | 仓库 | `adr` | 开发 | 读的是 `docs/adr`，属仓库治理 |
+| 仓库 | `bump` | —（本 ADR 之后新增） | 只改版本落点，属仓库生命周期 |
 | 仓库 | `git` | 开发 | 直接操作仓库 |
 | 仓库 | `release` | 开发 | 发版是仓库生命周期的一步 |
 | 仓库 | `toolchain` | 开发 | 按仓库画像体检外部命令 |
@@ -93,7 +94,11 @@ Related: `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/list.rs`
 | 内置 | `doctor` | 内置 | 环境自检 |
 | 内置 | `config` | 内置 | 改 fcmd 自身配置 |
 | 内置 | `completions` | 内置 | 生成 fcmd 自己的补全 |
+| 内置 | `info` | —（本 ADR 之后新增） | 按分类看带说明的清单 |
 | 内置 | `tools` | 内置 | 索引自身 |
+
+这张表是工具归属的唯一出处：本 ADR 之后新增的工具直接登记进来（`bump` → 仓库、`info` → 内置），
+改归属必须改这张表。
 
 ### 人读效果
 
@@ -111,6 +116,9 @@ fcmd 0.5.0 · Rust + Python 的命令行工具集
   hash       计算摘要：文件、目录批量或标准输入
   …
 ```
+
+补充（`46fccf3` / `690f955`）：索引随后改成「一个分类一行、名称平铺」，说明移到 `fcmd info`，
+分组标签带 id（`仓库[repo]`）；分组顺序、配色与 `--json` 形状不变。当前形状以 S0001 为准。
 
 `--json` 的形状不变，只有 `category` 的取值换了：
 
@@ -132,6 +140,9 @@ fcmd 0.5.0 · Rust + Python 的命令行工具集
 - 单分类目标 4–6 个工具；某类涨到 8 个以上再评估二级拆分，本轮不预分。
 - 归属有争议时按「工具的默认输入对象」判：`hash` 默认吃文件 → 文件；`id` 不读输入、只产值 → 数据。
 - 新工具先定分类再合入；`other` 不作为过渡站（I5 / I6）。
+- `tools --category <id>` 与 `info <分类>` 共用 `Category` 的 `ValueEnum`：值域就是分类 id，
+  非法 id 由 clap 报用法错误（退出 2），不另写一套校验；点名空分类时文本留一行「（该分类暂无工具）」、
+  `--json` 为空数组——过滤是用户点的名，静默空白看不出是「没工具」还是「命令坏了」。
 - Cargo feature 裁剪后某分类为空 → 该分组不渲染，不需要额外分支（`image` 现在就是这条路）。
 
 ## 测试清单
@@ -167,13 +178,18 @@ fcmd 0.5.0 · Rust + Python 的命令行工具集
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
 | P0 | 已落地 | `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/list.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `90a27f0` |
-| P1 | 未开始 | `crates/fcmd-cli/src/tools/list.rs` | — | — |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | 待回填 |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已落地（`90a27f0`）；P1（`fcmd tools --category` 过滤）未开始，按需求再排。
+- 当前阶段：P0 / P1 全部落地，本 ADR 收口。
 - 已完成：八个分类的枚举、id、标题与配色、`CATEGORIES` 迁移、展示顺序、`other` 兜底与
-  `no_tool_falls_into_other` 断言、S0001 / S0005 / ADR 0012 同步、单测与 E2E 覆盖六个分类的抽样映射。
+  `no_tool_falls_into_other` 断言、S0001 / S0005 / ADR 0012 同步、单测与 E2E 覆盖六个分类的抽样映射；
+  后续新增的 `bump`（仓库）与 `info`（内置）已登记进归属表。P1 给 `tools` 加 `--category <id>`
+  （值域复用 `Category` 的 `ValueEnum`，与 `info` 的位置参数同一套 id），文本与 `--json` 同源过滤，
+  空分类留提示 / 空数组，S0001、S0005 与 README 同轮更新，单测与 E2E 覆盖过滤、空分类、非法 id（退出 2）。
 - 下一步：发版时按 minor 升 `0.5.0`，在 `docs/releases/v0.5.0.md` 写 `category` 迁移（`dev` → 新 id）。
 - 已知坑：分类 id 是契约，只增不改；`other` 不得承载真实工具（测试会红）；断言分组顺序要用
-  「加粗 + 分类色 + 标题」定位分组头，否则会命中工具说明里的同名文字（`diff` 的说明里就有「文本」）。
+  「加粗 + 分类色 + 标题」定位分组头，否则会命中工具说明里的同名文字（`diff` 的说明里就有「文本」）；
+  `tools --category` 与 `info <分类>` 的可选值都来自 `Category::ALL`，加分类只改 `registry.rs`，
+  不要在 clap 参数上另写取值列表。

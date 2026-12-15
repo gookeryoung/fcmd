@@ -45,12 +45,14 @@ fcmd [全局开关] <工具> [工具参数]
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
 | `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
 | `info` | 内置 | 全部工具及一句话说明，可按分类筛选（由 clap 树生成） | P0 |
-| `tools` | 内置 | 工具名称索引：一个分类一行（说明见 `info`） | P0 |
+| `tools` | 内置 | 工具名称索引：一个分类一行，可按分类筛选（说明见 `info`） | P0 |
 
-`fcmd` 不带子命令时把**名称索引**打印到 **stderr** 并退出 2；`fcmd tools` 把同一份索引打印到 stdout；
+`fcmd` 不带子命令时把**名称索引**打印到 **stderr** 并退出 2；`fcmd tools [--category <id>]` 把同一份索引打印到 stdout；
 `fcmd info [分类]` 打印带一句话说明的清单（`--json` 时为扁平数组）。名称索引每行一个分类，
 名字之间两空格，超过终端宽度（`COLUMNS`，缺省 80）时缩进到名字列续行；分类标签带英文 id
-（`仓库[repo]`），`fcmd info <分类>` 用的就是方括号里的 id。
+（`仓库[repo]`），`fcmd info <分类>` 与 `fcmd tools --category <id>` 收的都是方括号里的 id，
+非法 id 由 clap 报用法错误（退出 2）。点名空分类时文本模式留一行「（该分类暂无工具）」，
+`--json` 给空数组。
 
 > 上表是**默认构建**（wheel 与 `cargo build`）的命令集。独立二进制可以用 Cargo feature 裁剪工具（[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)）：
 > 被裁掉的命令不会出现在 `--help`、`fcmd tools` 与 `fcmd info` 里，`tools` 与 `info` 本身始终存在；

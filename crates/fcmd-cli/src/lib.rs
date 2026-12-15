@@ -153,8 +153,8 @@ pub enum Commands {
     Completions(tools::completions::CompletionsArgs),
     /// 列出全部工具及一句话说明（可按分类筛选）
     Info(tools::info::InfoArgs),
-    /// 列出全部工具名称（说明见 `info`）
-    Tools,
+    /// 列出全部工具名称（说明见 `info`，可按分类筛选）
+    Tools(tools::list::ToolsArgs),
 }
 
 impl From<ColorWhen> for ColorMode {
@@ -222,7 +222,7 @@ impl Commands {
             #[cfg(feature = "tool-completions")]
             Self::Completions(_) => tools::completions::NAME,
             Self::Info(_) => tools::info::NAME,
-            Self::Tools => tools::list::NAME,
+            Self::Tools(_) => tools::list::NAME,
         }
     }
 }
@@ -337,6 +337,7 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Printer::new(&ctx, tools::list::NAME).block_err(&tools::list::render_map(
             ctx.color,
             tools::list::terminal_width(),
+            None,
         ));
         return ExitCode::Usage.as_i32();
     };
@@ -411,7 +412,7 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         #[cfg(feature = "tool-completions")]
         Commands::Completions(args) => tools::completions::run(&ctx, args),
         Commands::Info(args) => tools::info::run(&ctx, args),
-        Commands::Tools => tools::list::run(&ctx),
+        Commands::Tools(args) => tools::list::run(&ctx, args),
     };
 
     match result {

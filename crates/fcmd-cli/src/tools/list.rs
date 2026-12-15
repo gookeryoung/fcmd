@@ -8,10 +8,12 @@
 //! （一个分类一行，超宽按前缀缩进续行），说明归 `info`。名称是 ASCII，
 //! `chars().count()` 就是显示宽度，因此这里不引 `unicode-width`。
 //!
-//! 分组标签带英文 id（`仓库[repo]`）：`fcmd info` 收的是 id，标题旁边得能查到。
+//! 分组标签带英文 id（`仓库[repo]`）：`fcmd info` 与 `tools --category` 收的都是 id，
+//! 标题旁边得能查到。
 
 use std::fmt::Write as _;
 
+use clap::Args;
 use fcmd_core::{Ctx, Printer, ToolResult, VERSION};
 use serde::Serialize;
 
@@ -20,6 +22,13 @@ use crate::registry::Category;
 pub const NAME: &str = "tools";
 
 const TAGLINE: &str = "Rust + Python 的命令行工具集";
+
+#[derive(Debug, Args)]
+pub struct ToolsArgs {
+    /// 只看一个分类（默认全部）
+    #[arg(long, value_enum)]
+    pub category: Option<Category>,
+}
 
 /// 读不到 `COLUMNS` 时的兜底：传统 80 列，保证 CI 与重定向输出可复现。
 const FALLBACK_WIDTH: usize = 80;
@@ -100,15 +109,22 @@ pub fn terminal_width() -> usize {
 ///
 /// 只放名字、不放说明：说明占 18–59 个显示列，塞进同一行就只剩两三个命令，
 /// 命令一多又要滚屏。说明由 [`render_detail`] 承担（`fcmd info`）。
-pub fn render_map(color: bool, width: usize) -> String {
+///
+/// `only` 给定时只渲染该分类（`tools --category`）；空分类留一行提示，
+/// 因为过滤是用户明确点的名，静默输出空白看不出是「没工具」还是「命令坏了」。
+pub fn render_map(color: bool, width: usize, only: Option<Category>) -> String {
     let entries = entries();
     let limit = width.max(MIN_WIDTH).saturating_sub(1);
 
     let mut out = String::new();
     let _ = writeln!(out, "fcmd {VERSION} · {TAGLINE}");
     out.push('\n');
+    let mut rendered = 0usize;
 
     for category in Category::ALL {
+        if only.is_some_and(|wanted| wanted != category) {
+            continue;
+        }
         let group: Vec<&Entry> = entries
             .iter()
             .filter(|entry| entry.category == category)
@@ -116,6 +132,7 @@ pub fn render_map(color: bool, width: usize) -> String {
         if group.is_empty() {
             continue;
         }
+        rendered += 1;
 
         // 先按宽度把名字分到各行，再统一上色：颜色转义不参与宽度计算。
         let prefix = prefix_width(category);
@@ -156,6 +173,10 @@ pub fn render_map(color: bool, width: usize) -> String {
             }
             out.push('\n');
         }
+    }
+
+    if rendered == 0 {
+        out.push_str("（该分类暂无工具）\n");
     }
 
     let _ = writeln!(out, "\nfcmd info 看说明 · fcmd <命令> --help 看用法");
@@ -228,12 +249,12 @@ pub(crate) fn report(only: Option<Category>) -> Report {
     Report { tools }
 }
 
-pub fn run(ctx: &Ctx) -> ToolResult {
+pub fn run(ctx: &Ctx, args: &ToolsArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     if printer.is_json() {
-        printer.data(&report(None));
+        printer.data(&report(args.category));
     } else {
-        printer.block(&render_map(ctx.color, terminal_width()));
+        printer.block(&render_map(ctx.color, terminal_width(), args.category));
     }
     Ok(())
 }
@@ -249,7 +270,7 @@ mod tests {
 
     #[test]
     fn map_has_one_row_per_category() {
-        let text = render_map(false, 120);
+        let text = render_map(false, 120, None);
         let rows = map_rows(&text);
         assert_eq!(rows.len(), 8, "应为「标题 + 六个分类 + 页脚」：\n{text}");
         assert!(rows[1].starts_with("仓库[repo]  adr"), "仓库行：\n{text}");
@@ -260,7 +281,7 @@ mod tests {
 
     #[test]
     fn map_keeps_category_order() {
-        let text = render_map(false, 120);
+        let text = render_map(false, 120, None);
         let position = |prefix: &str| {
             text.find(prefix)
                 .unwrap_or_else(|| panic!("缺少 {prefix}：\n{text}"))
@@ -272,7 +293,7 @@ mod tests {
 
     #[test]
     fn map_is_plain_without_color() {
-        let text = render_map(false, 80);
+        let text = render_map(false, 80, None);
         assert!(!text.contains('\u{1b}'), "无色模式不应有 ANSI：\n{text}");
         for line in text.lines() {
             assert!(!line.ends_with(' '), "不要尾随空格：{line:?}");
@@ -281,7 +302,7 @@ mod tests {
 
     #[test]
     fn map_colors_titles_and_names() {
-        let text = render_map(true, 80);
+        let text = render_map(true, 80, None);
         assert!(text.contains("\u{1b}[1;32m仓库"), "仓库标题应为加粗绿色");
         assert!(text.contains("\u{1b}[32m[repo]"), "分类 id 应上分类色");
         assert!(text.contains("\u{1b}[34mhash"), "文件命令应为蓝色");
@@ -291,19 +312,39 @@ mod tests {
     #[test]
     fn map_fits_width_and_wraps_when_narrow() {
         for width in [40usize, 60, 80, 120] {
-            let text = render_map(false, width);
+            let text = render_map(false, width, None);
             for line in text.lines().filter(|line| !line.starts_with("fcmd info")) {
                 assert!(line.chars().count() <= width, "{width} 列下超宽：{line:?}");
             }
         }
 
         // 40 列下文件分类放不下，必须缩进续行。
-        let text = render_map(false, 40);
+        let text = render_map(false, 40, None);
         let wrapped = text
             .lines()
             .filter(|line| line.starts_with("      "))
             .count();
         assert!(wrapped > 0, "窄终端应折行：\n{text}");
+    }
+
+    #[test]
+    fn map_can_filter_one_category() {
+        let text = render_map(false, 120, Some(Category::File));
+        assert!(text.contains("文件[file]  "), "缺少文件分组：\n{text}");
+        assert!(text.contains("hash"), "缺少 hash：\n{text}");
+        assert!(!text.contains("仓库[repo]"), "不该出现其他分组：\n{text}");
+        assert!(
+            !text.contains("内置[builtin]"),
+            "不该出现其他分组：\n{text}"
+        );
+    }
+
+    #[test]
+    fn map_of_empty_category_says_so() {
+        // 过滤是用户点的名：空分类要留一行提示，不能静静输出空白。
+        let text = render_map(false, 120, Some(Category::Image));
+        assert!(text.contains("暂无工具"), "空分类应留提示：\n{text}");
+        assert!(!text.contains("仓库[repo]"), "不该出现其他分组：\n{text}");
     }
 
     #[test]
