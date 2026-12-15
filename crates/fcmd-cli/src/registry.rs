@@ -44,6 +44,12 @@ const CATEGORIES: &[(&str, Category)] = &[
     ("toml", Category::Dev),
     #[cfg(feature = "tool-path")]
     ("path", Category::Dev),
+    #[cfg(feature = "tool-search")]
+    ("search", Category::Dev),
+    #[cfg(feature = "tool-rename")]
+    ("rename", Category::Dev),
+    #[cfg(feature = "tool-regex")]
+    ("regex", Category::Text),
     #[cfg(feature = "tool-which")]
     ("which", Category::Dev),
     #[cfg(feature = "tool-stat")]

@@ -73,6 +73,18 @@ pub enum Commands {
     #[cfg(feature = "tool-toml")]
     #[command(visible_aliases = ["tomltool"])]
     Toml(tools::toml::TomlArgs),
+    /// 正则匹配、查找、替换与分割
+    #[cfg(feature = "tool-regex")]
+    #[command(visible_aliases = ["regextool"])]
+    Regex(tools::regex::RegexArgs),
+    /// 按文件名或内容递归搜索目录
+    #[cfg(feature = "tool-search")]
+    #[command(visible_aliases = ["filesearch"])]
+    Search(tools::search::SearchArgs),
+    /// 批量重命名文件名主干
+    #[cfg(feature = "tool-rename")]
+    #[command(visible_aliases = ["filerename"])]
+    Rename(tools::rename::RenameArgs),
     /// ADR 一览与落地校验（docs/adr）
     Adr(tools::adr::AdrArgs),
     /// 外部工具链体检：按仓库画像检查 make 目标需要的命令与版本
@@ -132,6 +144,12 @@ impl Commands {
             Self::Code(_) => tools::code::NAME,
             #[cfg(feature = "tool-toml")]
             Self::Toml(_) => tools::toml::NAME,
+            #[cfg(feature = "tool-regex")]
+            Self::Regex(_) => tools::regex::NAME,
+            #[cfg(feature = "tool-search")]
+            Self::Search(_) => tools::search::NAME,
+            #[cfg(feature = "tool-rename")]
+            Self::Rename(_) => tools::rename::NAME,
             Self::Adr(_) => tools::adr::NAME,
             #[cfg(feature = "tool-toolchain")]
             Self::Toolchain(_) => tools::toolchain::NAME,
@@ -294,6 +312,12 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Code(args) => tools::code::run(&ctx, args),
         #[cfg(feature = "tool-toml")]
         Commands::Toml(args) => tools::toml::run(&ctx, args),
+        #[cfg(feature = "tool-regex")]
+        Commands::Regex(args) => tools::regex::run(&ctx, args),
+        #[cfg(feature = "tool-search")]
+        Commands::Search(args) => tools::search::run(&ctx, args),
+        #[cfg(feature = "tool-rename")]
+        Commands::Rename(args) => tools::rename::run(&ctx, args),
         Commands::Adr(args) => tools::adr::run(&ctx, args),
         #[cfg(feature = "tool-toolchain")]
         Commands::Toolchain(args) => tools::toolchain::run(&ctx, args, cli.verbose),

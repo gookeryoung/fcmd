@@ -75,7 +75,7 @@ wheel 与默认 `cargo build` 始终全量（`full`）；只有独立二进制�
 
 | feature | 作用 |
 | --- | --- |
-| `tool-doctor` / `tool-hash` / `tool-json` / `tool-code` / `tool-path` / `tool-stat` / `tool-toml` / `tool-which` / `tool-wc` / `tool-config` / `tool-completions` / `tool-git` / `tool-toolchain` | 编译对应子命令 |
+| `tool-doctor` / `tool-hash` / `tool-json` / `tool-code` / `tool-path` / `tool-regex` / `tool-search` / `tool-rename` / `tool-stat` / `tool-toml` / `tool-which` / `tool-wc` / `tool-config` / `tool-completions` / `tool-git` / `tool-toolchain` | 编译对应子命令 |
 | `tool-tools` | 对称写法；`tools` 命令始终编译，本 feature 不控制任何东西 |
 | — | `adr` 是治理入口（ADR 0015），与 `tools` 一样始终编译，没有开关 |
 | `full` | 聚合全部工具，默认开启 |

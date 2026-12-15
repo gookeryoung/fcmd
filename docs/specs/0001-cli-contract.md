@@ -21,12 +21,15 @@ fcmd [全局开关] <工具> [工具参数]
 | `hash` | 开发 | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
 | `json` | 开发 | 校验、格式化、压缩 JSON | P0 |
 | `code` | 文本 | Base64 / Hex / URL / HTML / ROT13 编解码 | P1 |
+| `regex` | 文本 | 正则匹配、查找、替换与分割 | P1 |
 | `toml` | 开发 | TOML 取值、顶层键、JSON 格式化与语法校验 | P1 |
 | `adr` | 开发 | ADR 一览与落地校验（`docs/adr`） | P1 |
 | `release` | 开发 | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 | P1 |
 | `git` | 开发 | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉 | P1 |
 | `toolchain` | 开发 | 外部工具链体检：内置画像或 `toolchain.toml` 清单，逐项校验命令与版本 | P1 |
 | `path` | 开发 | 路径拼接、规范化、相对化、拆分与差异比较 | P1 |
+| `search` | 开发 | 按文件名或内容递归搜索目录 | P1 |
+| `rename` | 开发 | 批量重命名文件名主干：替换、插入、大小写 | P1 |
 | `which` | 开发 | 跨平台查找可执行命令路径 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
 | `stat` | 文本 | 均值、中位数、百分位、样本方差与标准差 | P1 |
@@ -161,6 +164,23 @@ fcmd [全局开关] <工具> [工具参数]
 - ROT13 只转换 ASCII 字母；
 - 非法编码退出 4，标准输入读取失败退出 1。
 
+### `regex`
+
+子命令：`match` / `find` / `replace` / `split`。`TEXT` 省略或传 `-` 时读标准输入；
+终端下没有输入退出 4。语法为 Rust `regex-lite` 子集：支持捕获组、命名组、字符类与常用量词，
+模式内不支持 lookaround 和反向引用（替换串的反向引用见下）。
+
+```json
+{"action":"match","result":{"match":"user@example","start":0,"end":12,"groups":["user","example"]}}
+```
+
+- `match` 只从文本**开头**匹配，不是全文搜索；`groups` 按捕获组顺序，未参与匹配的组为空串；
+  `start` / `end` 是字符偏移（不是字节偏移）；未匹配时 `result` 为 `null`；
+- `find` 返回所有非重叠匹配的完整文本；没有匹配时 `result` 为空数组；
+- `replace` 替换所有匹配，替换串用 `$1` / `$name` 引用捕获组，也兼容旧版的 `\1` / `\g<name>`；
+- `split` 返回分段数组，保留首尾空段；
+- 非法正则退出 4。
+
 ### `toml`
 
 子命令：`get <FILE> <KEY>` / `keys <FILE>` / `format <FILE>` / `validate <FILE>`；
@@ -215,6 +235,45 @@ fcmd [全局开关] <工具> [工具参数]
 - Windows 无扩展名时按 `PATHEXT` 依次尝试；
 - `missing` 非空仍返回 0，便于一次查询多个命令；找不到不是运行失败；
 - 文本模式逐行输出 `<name> -> <path>` 或 `<name> -> 未找到`。
+
+### `search`
+
+子命令：`name <DIR> <GLOB>` / `content <DIR> <REGEX>`；`DIR` 必须存在，否则退出 4。
+
+```json
+{"action":"name","matches":["src/a.py"],"total":1,"returned":1,"truncated":false}
+```
+
+- `name` 按文件名做 fnmatch：`*` / `?` / `[abc]` / `[!abc]`；默认 Windows 不区分大小写、
+  其他平台区分，`--case-sensitive` 可强制区分；`--include-dirs` 同时返回目录；
+- `content` 逐行匹配内容正则（与 `regex` 工具相同的 `regex-lite` 子集）；`--extension .py` 与 `--extension py` 等价；
+  二进制文件（前 8192 字节含 NUL）跳过，每个文件最多读 100000 行；
+- 默认跳过 `.git`、`__pycache__`、`.venv`、`.idea`、`.vscode`、`node_modules`、`dist`、
+  `build`、`.pytest_cache`、`.tox`、`.mypy_cache`、`.ruff_cache`、`.pyrefly_cache` 与 `*.egg-info`；
+- 不递归进入符号链接目录；
+- `--limit N` 限制返回条数（0 不限），`--count` 只输出总数且不受 limit 影响；
+- 文本模式逐行输出路径，或在 content 下输出 `<path>:<line>:<text>`；截断时追加总数提示；
+- 目录不存在退出 4，内容正则错误退出 4。
+
+### `rename`
+
+子命令：`replace <PATTERN> <REPLACEMENT> <FILE...>` / `insert <TEXT> <FILE...> [--position N]` /
+`case <lower|upper|title> <FILE...>`。`replace` 使用与 `regex` 相同的 `regex-lite` 子集；
+只改文件名主干，保留最后一个扩展名；默认执行，`--preview` 只打印计划。
+
+```json
+{"action":"replace","preview":false,"changes":[{"from":"a.txt","to":"b.txt","status":"renamed","detail":null}],"renamed":1,"skipped":0,"missing":0,"failed":0}
+```
+
+- 目标已存在且不是同一个文件时跳过，不覆盖；`status` 取 `renamed` / `preview` / `skipped` /
+  `missing` / `failed`；
+- 替换串同样兼容 `$1` / `$name` 与旧版 `\1` / `\g<name>`；
+- 实际执行采用两阶段改名：先把源文件移到同目录临时名，再落到目标名；失败时尽力回滚；
+- 新名称为空、为 `.` / `..` 或包含 `/`、`\` 时跳过；重复文件、非普通文件跳过；
+- `insert` 的 `--position` 负数从末尾计算，超出范围自动截断；
+- `case` 的 `title` 以非字母字符为词边界（接近 Python `str.title()`）；
+- 单文件改名失败或跳过不改变整体退出码，数量在 `failed` / `skipped` / `missing` 中报告；
+- 替换正则非法退出 4。
 
 ### `adr`
 

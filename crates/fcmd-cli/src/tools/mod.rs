@@ -27,7 +27,15 @@ pub mod hash;
 pub mod json;
 #[cfg(feature = "tool-path")]
 pub mod path;
+#[cfg(feature = "tool-regex")]
+pub mod regex;
 pub mod release;
+#[cfg(feature = "tool-rename")]
+pub mod rename;
+#[cfg(any(feature = "tool-regex", feature = "tool-rename"))]
+pub(crate) mod replacement;
+#[cfg(feature = "tool-search")]
+pub mod search;
 #[cfg(feature = "tool-stat")]
 pub mod stat;
 #[cfg(feature = "tool-toml")]

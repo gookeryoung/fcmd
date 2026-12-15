@@ -108,6 +108,9 @@ fn help_lists_every_tool() {
         "stat",
         "toml",
         "which",
+        "regex",
+        "search",
+        "rename",
     ] {
         assert!(stdout.contains(tool), "--help 里缺少 {tool}：\n{stdout}");
     }
@@ -1379,6 +1382,214 @@ fn toml_invalid_file_is_data_error() {
     let file_text = file.to_str().expect("路径不是 UTF-8");
 
     let (code, stdout, _) = run_in(&home, &["toml", "validate", file_text, "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn regex_match_find_replace_and_split() {
+    let (code, stdout, stderr) = run(&[
+        "regex",
+        "match",
+        r"(\w+)@(\w+)",
+        "user@example rest",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"]["match"], "user@example");
+    assert_eq!(value["data"]["result"]["groups"][0], "user");
+
+    let (code, stdout, stderr) = run(&["regex", "find", r"\w+", "hi there", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"], serde_json::json!(["hi", "there"]));
+
+    let (code, stdout, stderr) = run(&["regex", "replace", r"(\w+)", "[$1]", "hi there", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"], "[hi] [there]");
+
+    let (code, stdout, stderr) = run(&["regex", "split", ",", "a,b,c", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"], serde_json::json!(["a", "b", "c"]));
+
+    let (code, stdout, stderr) = run_with_stdin(&["regex", "find", r"\w+", "--json"], b"hi there");
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"], serde_json::json!(["hi", "there"]));
+}
+
+#[test]
+fn regex_invalid_pattern_is_data_error() {
+    let (code, stdout, _) = run(&["regex", "find", "[unclosed", "text", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn search_name_and_content_skip_common_caches() {
+    let home = temp_home("search-tool");
+    std::fs::create_dir_all(home.join(".git")).unwrap();
+    std::fs::create_dir_all(home.join("nested")).unwrap();
+    std::fs::write(home.join("a.txt"), "needle\n").unwrap();
+    std::fs::write(home.join("nested/b.txt"), "hay\n").unwrap();
+    std::fs::write(home.join(".git/ignored.txt"), "needle\n").unwrap();
+    std::fs::write(home.join("c.rs"), "needle\n").unwrap();
+    let root = home.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) = run(&["search", "name", root, "*.txt", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    let paths = value["data"]["matches"]
+        .as_array()
+        .expect("matches 不是数组");
+    assert_eq!(paths.len(), 2, "实际路径：{paths:?}");
+    assert!(
+        paths
+            .iter()
+            .all(|path| !path.as_str().unwrap().contains(".git"))
+    );
+
+    let (code, stdout, stderr) = run(&["search", "name", root, "*.txt", "--count"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert_eq!(stdout.trim(), "2");
+
+    let (code, stdout, stderr) = run(&[
+        "search",
+        "content",
+        root,
+        "needle",
+        "--extension",
+        ".txt",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["total"], 1);
+    assert_eq!(value["data"]["matches"][0]["line"], 1);
+    assert!(
+        value["data"]["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|hit| !hit["path"].as_str().unwrap().contains(".git"))
+    );
+}
+
+#[test]
+fn search_missing_directory_is_data_error() {
+    let home = temp_home("search-missing");
+    let missing = home.join("no-such-directory");
+    let (code, stdout, _) = run(&["search", "name", missing.to_str().unwrap(), "*", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn rename_preview_and_apply_preserve_extension() {
+    let home = temp_home("rename-tool");
+    let source = home.join("alpha.txt");
+    let target = home.join("XlphX.txt");
+    std::fs::write(&source, "a").unwrap();
+    let source_text = source.to_str().unwrap();
+
+    let (code, stdout, stderr) = run(&[
+        "rename",
+        "replace",
+        "a",
+        "X",
+        source_text,
+        "--preview",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["preview"], true);
+    assert!(source.exists(), "预览不应移动文件");
+    assert!(!target.exists());
+
+    let (code, stdout, stderr) = run(&["rename", "replace", "a", "X", source_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["renamed"], 1);
+    assert!(!source.exists());
+    assert!(target.exists());
+    assert_eq!(target.extension().unwrap(), "txt");
+}
+
+#[test]
+fn rename_insert_and_case_work() {
+    let home = temp_home("rename-modes");
+    let file = home.join("beta.txt");
+    std::fs::write(&file, "b").unwrap();
+    let file_text = file.to_str().unwrap();
+
+    let (code, _, stderr) = run(&[
+        "rename",
+        "insert",
+        "pre-",
+        file_text,
+        "--position",
+        "0",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let prefixed = home.join("pre-beta.txt");
+    assert!(prefixed.exists());
+
+    let (code, _, stderr) = run(&[
+        "rename",
+        "case",
+        "upper",
+        prefixed.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert!(home.join("PRE-BETA.txt").exists());
+}
+
+#[test]
+fn rename_refuses_to_overwrite_existing_target() {
+    let home = temp_home("rename-conflict");
+    let source = home.join("one.txt");
+    let target = home.join("two.txt");
+    std::fs::write(&source, "1").unwrap();
+    std::fs::write(&target, "2").unwrap();
+
+    let (code, stdout, stderr) = run(&[
+        "rename",
+        "replace",
+        "one",
+        "two",
+        source.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["renamed"], 0);
+    assert!(value["data"]["skipped"].as_u64().unwrap() >= 1);
+    assert!(source.exists());
+    assert!(target.exists());
+}
+
+#[test]
+fn rename_invalid_regex_is_data_error() {
+    let home = temp_home("rename-bad-regex");
+    let file = home.join("a.txt");
+    std::fs::write(&file, "a").unwrap();
+    let (code, stdout, _) = run(&[
+        "rename",
+        "replace",
+        "[unclosed",
+        "x",
+        file.to_str().unwrap(),
+        "--json",
+    ]);
     assert_eq!(code, 4);
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
     assert_eq!(value["error"]["kind"], "data");
