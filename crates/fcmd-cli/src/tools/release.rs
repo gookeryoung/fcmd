@@ -2327,10 +2327,9 @@ fn publish(
     let pypi_token = std::env::var("PYPI_TOKEN")
         .ok()
         .filter(|value| !value.trim().is_empty());
-    if pypi_token.is_none() && !pypirc_exists() {
-        return Err(FcmdError::precondition(
-            "缺少 PyPI 凭据：设置 PYPI_TOKEN，或配置 ~/.pypirc",
-        ));
+    let pypi_ready = pypi_token.is_some() || pypirc_exists();
+    if !pypi_ready {
+        printer.ok("未配置 PyPI 凭据，跳过 PyPI 上传（仅补 CNB Release 附件）");
     }
     let cnb = cnb_context(root, remote)?;
     if cnb.token.is_none() {
@@ -2361,7 +2360,7 @@ fn publish(
 
     let sums = write_checksums(
         root,
-        "SHA256SUMS-windows.txt",
+        "dist/SHA256SUMS-windows.txt",
         &[wheel.clone(), zip.clone()],
     )?;
     let sig = sign_checksums(root, &sums, &key)?;
@@ -2374,13 +2373,22 @@ fn publish(
     report.files.push(file_label(&sums));
     report.files.push(file_label(&sig));
 
-    upload_pypi(root, &wheel, pypi_token.as_deref())?;
-    set_step(
-        &mut report.steps,
-        "pypi",
-        StepStatus::Done,
-        file_label(&wheel),
-    );
+    if pypi_ready {
+        upload_pypi(root, &wheel, pypi_token.as_deref())?;
+        set_step(
+            &mut report.steps,
+            "pypi",
+            StepStatus::Done,
+            file_label(&wheel),
+        );
+    } else {
+        set_step(
+            &mut report.steps,
+            "pypi",
+            StepStatus::Skipped,
+            "未配置 PyPI 凭据".to_string(),
+        );
+    }
 
     let release = wait_release(root, &cnb, tag, 1800, printer)?;
     upload_release_assets(
@@ -2396,7 +2404,18 @@ fn publish(
         "zip / wheel / SHA256SUMS-windows.txt / .minisig".to_string(),
     );
 
-    verify_release_assets(&release, &expected_windows_assets(version))?;
+    let token = cnb
+        .token
+        .as_deref()
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+    let url = format!("{}/{}/-/releases/tags/{}", cnb.api, cnb.slug, tag);
+    let (status, refreshed) = http_json(root, "GET", &url, Some(token), None)?;
+    if status != 200 {
+        return Err(FcmdError::failure(format!(
+            "上传后回查 CNB Release 失败：HTTP {status}"
+        )));
+    }
+    verify_release_assets(&refreshed, &expected_windows_assets(version))?;
     wait_pypi_complete(root, version, 900, printer)?;
     set_step(
         &mut report.steps,
@@ -2563,10 +2582,6 @@ fn validate_sdist(root: &Path, tarball: &Path) -> Result<(), FcmdError> {
 }
 
 fn build_binary(root: &Path, version: &Version) -> Result<PathBuf, FcmdError> {
-    let mut command = Command::new("cargo");
-    command.args(["build", "--release", "-p", "fcmd-cli"]);
-    run_checked(root, &mut command, "cargo build")?;
-
     let triple = host_triple(root)?;
     let (exe_name, archive_ext) = match triple.as_str() {
         "x86_64-pc-windows-msvc" => ("fcmd.exe", "zip"),
@@ -2581,6 +2596,26 @@ fn build_binary(root: &Path, version: &Version) -> Result<PathBuf, FcmdError> {
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("target"));
     let exe = target_dir.join("release").join(exe_name);
+    // Windows 不能在进程运行期间覆盖自己的 exe。用 target 里的 fcmd 自举时必须换一个
+    // target-dir，否则 cargo 会在链接后复制阶段报 os error 32。
+    let current = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.canonicalize().ok());
+    let conflict = current.is_some() && current == exe.canonicalize().ok();
+    let build_dir = if conflict {
+        root.join("dist/.binary/target")
+    } else {
+        target_dir.clone()
+    };
+
+    let mut command = Command::new("cargo");
+    command.args(["build", "--release", "-p", "fcmd-cli"]);
+    if conflict {
+        command.arg("--target-dir").arg(&build_dir);
+    }
+    run_checked(root, &mut command, "cargo build")?;
+
+    let exe = build_dir.join("release").join(exe_name);
     if !exe.is_file() {
         return Err(FcmdError::failure(format!("找不到 {}", exe.display())));
     }
@@ -2624,6 +2659,9 @@ fn build_binary(root: &Path, version: &Version) -> Result<PathBuf, FcmdError> {
             "二进制归档没有生成：{}",
             out.display()
         )));
+    }
+    if conflict {
+        let _ = fs::remove_dir_all(&build_dir);
     }
     Ok(out)
 }
@@ -2752,7 +2790,7 @@ fn minisign_key() -> Result<PathBuf, FcmdError> {
 }
 
 fn sign_checksums(root: &Path, file: &Path, key: &Path) -> Result<PathBuf, FcmdError> {
-    let sig = root.join(format!("{}.minisig", file_label(file)));
+    let sig = PathBuf::from(format!("{}.minisig", file.display()));
     let _ = fs::remove_file(&sig);
     let mut command = Command::new("minisign");
     command

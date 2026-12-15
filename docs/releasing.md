@@ -144,8 +144,9 @@ fcmd release --publish             # 构建 → 校验和 → 签名 → PyPI �
 
 `--publish` 依次完成：Windows wheel、`x86_64-pc-windows-msvc.zip`、`SHA256SUMS-windows.txt`、
 `.minisig`、PyPI 的 `win_amd64` wheel、Release 四个附件，最后核对 PyPI 五个文件与 Release 附件。
-预检会拒绝：工作区不干净、tag 不指向 HEAD、版本未同步、缺 minisign、缺 PyPI 凭据、
-缺 `CNB_TOKEN`（需要 `repo-release:rw`）。PyPI 凭据优先 `PYPI_TOKEN`，否则读 `~/.pypirc`。
+预检会拒绝：工作区不干净、tag 不指向 HEAD、版本未同步、缺 minisign、缺 `CNB_TOKEN`
+（需要 `repo-release:rw`）。PyPI 凭据缺失时不阻断：优先 `PYPI_TOKEN`，否则读 `~/.pypirc`，
+两者都没有就跳过 PyPI 上传，只补 CNB Release 附件，最后仍会回查 PyPI 是否已齐。
 
 失败时按阶段单独重试（`--ci` 是隐藏参数，供流水线与排障使用）：
 
