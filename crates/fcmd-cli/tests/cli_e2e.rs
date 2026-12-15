@@ -114,6 +114,9 @@ fn help_lists_every_tool() {
         "csv",
         "diff",
         "id",
+        "date",
+        "conv",
+        "case",
         "path",
         "stat",
         "toml",
@@ -1837,4 +1840,79 @@ fn csv_missing_file_is_data_error() {
     assert_eq!(code, 4);
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
     assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn date_contract_covers_add_workdays_diff_and_compare() {
+    let (code, stdout, stderr) = run(&["date", "add", "2026-01-15", "-7", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["action"], "add");
+    assert_eq!(value["data"]["result"], "2026-01-08");
+
+    let (code, stdout, stderr) = run(&["date", "workdays", "2026-01-01", "2026-01-05", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["result"], 3);
+
+    let (code, stdout, stderr) = run(&["date", "diff", "2026-01-01", "2026-02-01", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["result"], 31);
+
+    let (code, stdout, stderr) = run(&["date", "compare", "2026-02-01", "2026-01-01", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["result"], "after");
+
+    let (code, stdout, _) = run(&["date", "add", "2026-02-30", "1", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn conv_contract_covers_units_temperature_and_datasize() {
+    let (code, stdout, stderr) = run(&["conv", "length", "1", "m", "ft", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    let result = value["data"]["result"].as_f64().unwrap();
+    assert!((result - 3.280839895013123).abs() < 1e-9);
+
+    let (code, stdout, stderr) = run(&["conv", "temp", "-300", "C", "F", "--json"]);
+    assert_eq!(code, 4, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["kind"], "data");
+
+    let (code, stdout, stderr) = run(&[
+        "conv", "datasize", "1", "GB", "MB", "--base", "decimal", "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["base"], "decimal");
+    assert_eq!(value["data"]["result"], 1000.0);
+
+    let (code, stdout, _) = run(&["conv", "weight", "1", "kg", "nope", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn case_contract_and_old_alias() {
+    let (code, stdout, stderr) = run(&["case", "snake", "HTTPServer", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["action"], "snake");
+    assert_eq!(value["data"]["result"], "http_server");
+
+    let (code, stdout, stderr) = run(&["casetool", "pascal", "hello-world", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["result"], "HelloWorld");
+
+    let (code, stdout, stderr) = run(&["case", "kebab", "", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["result"], "");
 }

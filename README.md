@@ -52,6 +52,9 @@ sh install.sh
 | `fcmd csv` | CSV 预览、JSON 双向转换、列筛选与多文件合并（对标旧版 `csvtool`） |
 | `fcmd diff` | 文本文件 unified diff 与目录差异比较（对标旧版 `textdiff`） |
 | `fcmd id` | UUID v1/v4、UTC 时间戳与随机字母数字串（对标旧版 `idtool`） |
+| `fcmd date` | ISO 日期加减、工作日、差值与比较（对标旧版 `calcdate`） |
+| `fcmd conv` | 长度、重量、温度与数据大小换算（对标旧版 `convtool`） |
+| `fcmd case` | snake / camel / pascal / kebab 命名风格转换（对标旧版 `casetool`） |
 | `fcmd which` | 跨平台查找可执行命令路径，一次可查多个 |
 | `fcmd adr` | ADR 一览与落地校验（任何有 `docs/adr` 的仓库；`--json` 给 agent） |
 | `fcmd release` | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 |

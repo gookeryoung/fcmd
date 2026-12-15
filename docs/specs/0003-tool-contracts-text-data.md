@@ -1,0 +1,243 @@
+# S0003 文本与数据工具契约
+
+规格编号：S0003
+来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`
+最后核对：2026-12-15
+相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)
+相关约束：H5、H6、H7
+
+> 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
+> 命令树、全局开关、退出码与 JSON 信封以 S0001 为准，本文件不重复定义。
+
+### `code`
+
+子命令：`base64` / `hex` / `url` / `html` / `rot13`。默认编码，`--decode` 解码；
+`TEXT` 省略或传 `-` 时读标准输入。
+
+```json
+{"action":"base64","decode":false,"result":"YWJj"}
+```
+
+- 解码结果必须是 UTF-8，否则退出 4；
+- Base64 使用标准字母表与填充；Hex 忽略空白；
+- URL 只做百分号编解码（`+` 不转空格）；HTML 处理常见实体与数字实体；
+- ROT13 只转换 ASCII 字母；
+- 非法编码退出 4，标准输入读取失败退出 1。
+
+### `regex`
+
+子命令：`match` / `find` / `replace` / `split`。`TEXT` 省略或传 `-` 时读标准输入；
+终端下没有输入退出 4。语法为 Rust `regex-lite` 子集：支持捕获组、命名组、字符类与常用量词，
+模式内不支持 lookaround 和反向引用（替换串的反向引用见下）。
+
+```json
+{"action":"match","result":{"match":"user@example","start":0,"end":12,"groups":["user","example"]}}
+```
+
+- `match` 只从文本**开头**匹配，不是全文搜索；`groups` 按捕获组顺序，未参与匹配的组为空串；
+  `start` / `end` 是字符偏移（不是字节偏移）；未匹配时 `result` 为 `null`；
+- `find` 返回所有非重叠匹配的完整文本；没有匹配时 `result` 为空数组；
+- `replace` 替换所有匹配，替换串用 `$1` / `$name` 引用捕获组，也兼容旧版的 `\1` / `\g<name>`；
+- `split` 返回分段数组，保留首尾空段；
+- 非法正则退出 4。
+
+### `toml`
+
+子命令：`get <FILE> <KEY>` / `keys <FILE>` / `format <FILE>` / `validate <FILE>`；
+`FILE` 为 `-` 时读标准输入。
+
+```json
+{"action":"get","file":"pyproject.toml","key":"project.name","value":"fcmd"}
+```
+
+- `get` 按点路径进入表；键不存在或中途不是表退出 4；
+- `format` 输出整份文档的 JSON 缩进结果，不重排 TOML，也不把注释带进输出；
+- TOML 日期时间在 JSON 中输出为字符串（如 `1979-05-27T07:32:00Z`），不暴露库内部结构；
+- `validate` 只校验语法，成功时 `valid:true`；
+- 文件读不到退出 1，TOML 语法错误退出 4。
+
+### `path`
+
+子命令：`show` / `rel` / `join` / `kind` / `norm` / `diff`。
+
+```json
+{"action":"show","input":".","absolute":"C:\\Dev\\fcmd","anchor":"C:\\","parent":"C:\\Dev","name":"fcmd","stem":"fcmd","suffix":null,"suffixes":[],"parts":["C:\\","Dev","fcmd"]}
+```
+
+- 规范化只做词法处理：展开 `~`、转绝对路径、消掉 `.` / `..`，不解析符号链接；
+- `kind` 只看字面写法，`~` 与相对路径都算相对路径；
+- `rel` 要求目标在基准路径下，否则退出 4；同一路径返回 `.`；
+- `diff` 按路径组件比较，输出 `common` / `only1` / `only2`；
+- `join` 至少一个片段；后一个绝对路径会替换前面的结果；
+- `show` 的 `suffix` 带点（如 `.gz`），`suffixes` 为多段扩展名数组。
+
+### `stat`
+
+子命令：`mean` / `median` / `percentile` / `stddev` / `variance` / `summarize`；
+每个子命令接受 `[FILE]`，`-` 读标准输入；省略 `FILE` 时若有管道输入则读标准输入。
+
+```json
+{"action":"mean","count":3,"result":2.0}
+```
+
+- 输入每行一个数字，空行与 `#` 注释行忽略；解析失败退出 4；
+- `percentile --p 0..100` 使用线性插值；超出范围退出 4；
+- `stddev` / `variance` 为样本统计量（除以 `n-1`），少于 2 个点退出 4；
+- `summarize` 输出 `count/sum/mean/median/min/max/stddev/variance`，单点样本的离散度记为 0。
+
+### `wc`
+
+```json
+{"items":[{"source":"-","lines":2,"words":3,"bytes":16}],"total":{"lines":2,"words":3,"bytes":16}}
+```
+
+- 默认三列（行 / 词 / 字节）；`--lines`、`--words`、`--bytes` 选中哪列就只输出哪列；
+- 多个文件时文本模式追加一行 `total`；`--json` 始终带 `total`；
+- 「词」按 ASCII 空白分隔，UTF-8 多字节字符不会被拆开；
+- 文本输出与 `-` 输入的对齐方式：`<8 宽数字>  <source>`。
+
+### `csv`
+
+子命令：`show FILE` / `to-json FILE` / `from-json FILE` / `select FILE COLUMN...` /
+`merge FILE FILE...`。读取按 RFC 4180 处理引号、转义引号与字段内换行；空行是空记录。
+写入统一使用 `\n`，字段仅在包含逗号、双引号或换行时加引号；父目录自动创建。
+
+```json
+{"action":"show","file":"a.csv","rows":5,"total_rows":2,"returned":2,"truncated":false,"columns":["name","age"],"data":[["Alice","30"],["Bob","25"]]}
+```
+
+`show`：
+
+- `--rows N` 是请求预览的行数（默认 5），`total_rows` 是数据行总数，`returned` 是实际返回行数；
+  `truncated` 表示还有未显示的数据行；
+- `--no-header` 时首行不当作表头，`columns` 为空数组，`data` 从第一行开始。
+
+`to-json`：
+
+```json
+{"action":"to-json","file":"a.csv","count":2,"rows":[{"name":"Alice","age":"30"}]}
+```
+
+- 表头是对象键；数据行不足列数时按空字符串补齐，因此每行对象字段齐全；
+- 文本模式直接输出 JSON 数组，`--indent 0..=16` 控制缩进（默认 2）；
+- 对象字段顺序与表头一致。
+
+`from-json`：
+
+```json
+{"action":"from-json","file":"a.json","output":"a.csv","header":["name","age"],"rows":[["Alice","30"]],"count":1}
+```
+
+- 顶层必须是数组，元素必须是对象；否则退出 4；
+- 表头按键在对象中第一次出现的顺序合并；某行缺少某键时该列留空；
+- 值转字符串：字符串原样，数字用 JSON 表示，布尔为 `true` / `false`，`null` 与缺失为空串，
+  数组 / 对象用紧凑 JSON 表示；
+- 默认输出到源文件同名的 `.csv`，`--output` 可改路径。
+
+`select`：
+
+```json
+{"action":"select","file":"a.csv","output":null,"header":["age"],"rows":[["30"]],"count":1}
+```
+
+- 列按命令行给出的顺序输出；列名不存在退出 4；
+- 不给 `--output` 时打印表格（`--json` 时 `rows` 全量返回）；给 `--output` 时写 CSV，`output` 为路径。
+
+`merge`：
+
+```json
+{"action":"merge","files":["a.csv","b.csv"],"mode":"union","output":null,"header":["name","age","city"],"rows":[["Alice","30",""]],"count":1}
+```
+
+- 至少 2 个文件；`union` 按首次出现顺序合并表头，`intersection` 保留第一个文件的顺序与所有文件共有列；
+- 每个文件的每一行都保留，缺少的列补空串；文本模式打印表格或写 `--output`。
+
+### `diff`
+
+子命令：`file FILE1 FILE2 [--context N]` / `dir DIR1 DIR2 [--pattern GLOB] [--no-recursive]`。
+
+```json
+{"equal":false,"diff":"--- a.txt\n+++ b.txt\n@@ -1 +1 @@\n-old\n+new\n","added":1,"removed":1,"hunks":1}
+```
+
+`file`：
+
+- 使用 Myers 行差分输出 unified diff；`--context` 默认 3，`0` 表示只输出变更行；
+- 比较前把 CRLF / CR 统一成 LF，并去掉 UTF-8 BOM；行尾是否带换行参与比较，
+  缺失换行的最后一行在 diff 中标记 `\ No newline at end of file`；
+- 前 1024 字节含 NUL 的文件判为二进制，退出 4；文件不存在、不是普通文件也退出 4；
+- `equal=true` 时 `diff` 为空串；`added` / `removed` 是新增 / 删除行数，`hunks` 是 hunk 数；
+- 颜色由全局 `--color` 控制：文本模式 `-` 红、`+` 绿、`@@` 青；`--json` 的 `diff` 永不含 ANSI。
+
+`dir`：
+
+```json
+{"equal":false,"only_left":["only.txt"],"only_right":[],"different":["same-name.txt"],"errors":[]}
+```
+
+- 按相对路径集合比较；`only_left` / `only_right` / `different` / `errors` 都按路径排序；
+- `--pattern` 是文件名 fnmatch（默认 `*`），只比较匹配的文件；默认递归子目录，`--no-recursive` 只看当前层；
+- 不递归进入符号链接目录；读取失败的文件放进 `errors`，不中断其余比较；
+- 目录不存在退出 4；目录完全一致时 `equal=true` 且四个数组都为空。
+
+### `id`
+
+子命令：`uuid [--version 1|4]` / `timestamp [--fmt iso|unix]` / `random [--length N]`。
+
+```json
+{"action":"uuid","version":4,"value":"6f1c2a4e-9d38-4b7a-8c21-5e6f7a8b9c0d"}
+```
+
+- `uuid` 默认 v4；v1 使用当前时间、随机 clock sequence 与随机 node，
+  v4 与随机串使用操作系统熵源；
+- `timestamp` 默认 `iso`，输出 UTC ISO 8601（形如 `2026-12-15T04:45:38Z`）；
+  `unix` 输出秒级 Unix 时间戳字符串；
+- `random` 默认长度 16，字符集为 ASCII 字母与数字；长度必须大于 0 且不超过 1,000,000，否则退出 4；
+- 文本模式只输出值本身；`--json` 的 `data` 字段为 `action` / `version`（仅 uuid）/ `format`（仅 timestamp）/
+  `length`（仅 random）/ `value`。
+
+### `date`
+
+子命令：`add DATE DAYS` / `workdays START END` / `diff DATE1 DATE2` / `compare DATE1 DATE2`。
+日期必须是严格的 `YYYY-MM-DD`，范围 `0001-01-01..=9999-12-31`；不读系统时区，也不支持节假日表。
+
+```json
+{"action":"add","date":"2026-01-15","days":-7,"result":"2026-01-08"}
+```
+
+- `add` 可跨月、跨年，`DAYS` 可为负数；结果越界退出 4；
+- `workdays` 是闭区间，只排除周六、周日；起止颠倒时自动交换，同日周末为 0；
+- `diff` 返回 `date2 - date1` 的天数，可为负数；
+- `compare` 返回 `before` / `equal` / `after`；
+- 非法日期统一退出 4、`error.kind="data"`；文本模式只输出结果。
+
+### `conv`
+
+子命令：`length VALUE FROM TO` / `weight VALUE FROM TO` / `temp VALUE FROM TO` /
+`datasize VALUE FROM TO [--base binary|decimal]`。
+
+```json
+{"action":"datasize","value":1.0,"from":"GB","to":"MB","base":"decimal","result":1000.0}
+```
+
+- 长度单位：`m` / `km` / `cm` / `mm` / `mile` / `ft` / `in` / `yd`；区分大小写；
+- 重量单位：`g` / `kg` / `mg` / `t` / `lb` / `oz`；区分大小写；
+- 温度单位：`C` / `F` / `K`，不区分大小写；低于 `-273.15°C` 的输入退出 4；
+- 数据大小单位：`B` / `KB` / `MB` / `GB` / `TB` / `PB`，不区分大小写；`--base` 默认 `binary`（1024），
+  `decimal` 使用 1000；
+- 数值或换算结果不是有限数、单位未知时退出 4、`error.kind="data"`；
+- 文本模式只输出结果，整数结果保留 `.0`（如 `1000.0`）；`--json` 的 `data` 含 `action` / `value` / `from` /
+  `to` / `result`，`datasize` 另带 `base`。
+
+### `case`
+
+子命令：`snake TEXT` / `camel TEXT` / `pascal TEXT` / `kebab TEXT`。
+
+```json
+{"action":"snake","result":"http_server"}
+```
+
+- 非 ASCII 字母数字都是分隔符；在「小写/数字 → 大写」和「连续大写 → 大写+小写」处断词，
+  因此 `HTTPServer` 转为 `http_server`；
+- 空串返回空串；转换本身没有错误分支；
+- 文本模式只输出结果；`--json` 的 `data` 为 `action` / `result`。

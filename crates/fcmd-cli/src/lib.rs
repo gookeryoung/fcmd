@@ -81,6 +81,18 @@ pub enum Commands {
     #[cfg(feature = "tool-id")]
     #[command(visible_aliases = ["idtool"])]
     Id(tools::id::IdArgs),
+    /// ISO 日期加减、工作日、差值与比较
+    #[cfg(feature = "tool-date")]
+    #[command(visible_aliases = ["calcdate"])]
+    Date(tools::date::DateArgs),
+    /// 长度、重量、温度与数据大小换算
+    #[cfg(feature = "tool-conv")]
+    #[command(visible_aliases = ["convtool"])]
+    Conv(tools::conv::ConvArgs),
+    /// 命名风格转换：snake / camel / pascal / kebab
+    #[cfg(feature = "tool-case")]
+    #[command(visible_aliases = ["casetool"])]
+    Case(tools::case::CaseArgs),
     /// TOML 取值、顶层键、JSON 格式化与语法校验
     #[cfg(feature = "tool-toml")]
     #[command(visible_aliases = ["tomltool"])]
@@ -160,6 +172,12 @@ impl Commands {
             Self::Diff(_) => tools::diff::NAME,
             #[cfg(feature = "tool-id")]
             Self::Id(_) => tools::id::NAME,
+            #[cfg(feature = "tool-date")]
+            Self::Date(_) => tools::date::NAME,
+            #[cfg(feature = "tool-conv")]
+            Self::Conv(_) => tools::conv::NAME,
+            #[cfg(feature = "tool-case")]
+            Self::Case(_) => tools::case::NAME,
             #[cfg(feature = "tool-toml")]
             Self::Toml(_) => tools::toml::NAME,
             #[cfg(feature = "tool-regex")]
@@ -334,6 +352,12 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Diff(args) => tools::diff::run(&ctx, args),
         #[cfg(feature = "tool-id")]
         Commands::Id(args) => tools::id::run(&ctx, args),
+        #[cfg(feature = "tool-date")]
+        Commands::Date(args) => tools::date::run(&ctx, args),
+        #[cfg(feature = "tool-conv")]
+        Commands::Conv(args) => tools::conv::run(&ctx, args),
+        #[cfg(feature = "tool-case")]
+        Commands::Case(args) => tools::case::run(&ctx, args),
         #[cfg(feature = "tool-toml")]
         Commands::Toml(args) => tools::toml::run(&ctx, args),
         #[cfg(feature = "tool-regex")]
