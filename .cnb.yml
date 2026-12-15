@@ -480,12 +480,15 @@ x-py_paths: &py_paths
         start=$(date +%s)
         target/release/fcmd release --ci checksum --sums SHA256SUMS-musllinux.txt
         echo "checksum 耗时 $(( $(date +%s) - start ))s"
+    # Alpine 镜像不带 curl，而 `release --ci wait` 用它调 CNB API；每个 stage 都是新容器，
+    # apk 装的包不会跟到下一个 stage，所以这两步各自补一次（v0.5.0 就是这里红的）。
     - name: wait-release
       <<: *alpine
       timeout: 40m
       script: |
         set -eu
         start=$(date +%s)
+        sh scripts/ci/ensure-curl.sh
         target/release/fcmd release --ci wait
         echo "wait-release 耗时 $(( $(date +%s) - start ))s"
     - name: upload-release-assets
@@ -501,6 +504,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
+        sh scripts/ci/ensure-curl.sh
         target/release/fcmd release --ci verify-release --expected musllinux_1_2_x86_64 --sums SHA256SUMS-musllinux.txt
         echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
     - name: publish-pypi

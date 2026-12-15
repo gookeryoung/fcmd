@@ -126,6 +126,11 @@ CNB 侧 `uv publish --check-url`、本机侧 `uvx twine upload --skip-existing`�
 （最多 30 分钟），所以某个平台先跑完不会 404。校验文件按平台各一份
 （`SHA256SUMS.txt` / `-aarch64` / `-musllinux`），同名附件会在 Release 里互相覆盖。
 
+> `release-musllinux` 的 `wait-release` / `verify-release-assets` 跑在 Alpine 镜像里，那里既没有 git
+> 也没有 curl：slug 与令牌都取自平台环境变量（`CNB_REPO_SLUG_LOWERCASE` / `CNB_TOKEN`），不再调
+> `git remote get-url`，curl 由每个 stage 开头 `sh scripts/ci/ensure-curl.sh` 补（apk 装的包不跨 stage，
+> 两个 stage 各补一次）。v0.5.0 就是在这条上红的：`✗ 无法执行 git：No such file or directory`。
+
 > `installer-smoke` 必须跑在 glibc 镜像里（沿用 `rust:*-bookworm`，用 apt 装 minisign）：
 > 发布归档是 `x86_64-unknown-linux-gnu`，在 Alpine（musl）里二进制连进程都起不来，安装器
 > 自检只会拿到空版本号（`期望 'fcmd x.y.z'，实际 ''`）。冒烟脚本自己也会在 musl 上直接退出，
