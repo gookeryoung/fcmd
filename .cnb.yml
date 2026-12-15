@@ -27,6 +27,12 @@ x-rust: &rust_image
 x-alpine: &alpine
   image: alpine:3.20
 
+# musl 发版专用：官方 Rust 镜像的 alpine 变体，自带 1.100.0 musl 工具链。
+# 为什么不用 alpine:3.20 + rustup：那样每次都在容器里现拉 dist 清单与 ~250MB 工具链，
+# 镜像一抖就发不出 wheel（v0.5.0 / v0.5.1 都卡在 rsproxy 的 504 上）。
+x-rust_alpine: &rust_alpine
+  image: rust:1.100.0-alpine
+
 x-python: &python_image
   image: python:3.13-slim-bookworm
 
@@ -459,20 +465,18 @@ x-py_paths: &py_paths
   imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
   runner:
     cpus: 4
-  docker: *alpine
+  docker: *rust_alpine
   volumes:
     - target:copy-on-write
-    # Rust 工具链按 rustup 默认落在 /root/.cargo。不挂卷的话每次发版都要从
-    # rsproxy 重新拉 ~250MB 工具链 + 全部 crate，冷启动就可能吃满整段超时；
-    # 挂上以后第二次起只做增量。不能用 glibc 镜像的 /usr/local/cargo：
-    # 那里面是 gnu 工具链，Alpine 里链不上 musl。
-    - /root/.cargo:copy-on-write
+    # rust 镜像的 CARGO_HOME 是 /usr/local/cargo（工具链随镜像走，不在这里），
+    # 只把 registry 挂成卷，和 aarch64 那条流水线同构：crate 不用每次重下。
+    - /usr/local/cargo/registry:copy-on-write
   env:
     <<: *cargo_mirror
   stages:
     - name: wheel
-      # 90m：这条流水线在容器里要装 musl 工具链，再跑两遍 release 编译
-      # （fcmd 二进制 + maturin 的 cdylib），30 个工具时 60m 不够。
+      # 90m：容器里要跑两遍 release 编译（fcmd 二进制 + maturin 的 cdylib），
+      # 30 个工具时 60m 不够；工具链自带以后余量留给编译。
       timeout: 90m
       script: |
         set -eu

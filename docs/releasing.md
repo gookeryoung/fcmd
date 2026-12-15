@@ -112,7 +112,7 @@ git push origin main --tags
 | --- | --- | --- |
 | `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 `manylinux_2_34` wheel + sdist + Linux 二进制 tar.gz → `SHA256SUMS.txt` → minisign 签名 → 安装器冒烟 → CNB Release → PyPI（Linux 组 + sdist） |
 | `release-aarch64`（CNB） | `tag_push` | arm64 节点构建 `manylinux_2_34_aarch64` wheel → `SHA256SUMS-aarch64.txt` → 等 Release 就绪后补附件 → PyPI |
-| `release-musllinux`（CNB） | `tag_push` | Alpine 原生构建 `musllinux_1_2_x86_64` wheel → `SHA256SUMS-musllinux.txt` → 等 Release 就绪后补附件 → PyPI |
+| `release-musllinux`（CNB） | `tag_push` | Alpine 原生构建（`rust:1.100.0-alpine`）`musllinux_1_2_x86_64` wheel → `SHA256SUMS-musllinux.txt` → 等 Release 就绪后补附件 → PyPI |
 | 本机 Windows | 手动 | `fcmd release --publish`：Windows wheel + 二进制 → `SHA256SUMS-windows.txt` + 签名 → PyPI `win_amd64` → Release 的 zip / 清单 / 签名 → 双端回查 |
 | `audit` | 本地 `make audit`（或每周手动） | `cargo audit` 结果 |
 
@@ -130,6 +130,12 @@ CNB 侧 `uv publish --check-url`、本机侧 `uvx twine upload --skip-existing`�
 > 也没有 curl：slug 与令牌都取自平台环境变量（`CNB_REPO_SLUG_LOWERCASE` / `CNB_TOKEN`），不再调
 > `git remote get-url`，curl 由每个 stage 开头 `sh scripts/ci/ensure-curl.sh` 补（apk 装的包不跨 stage，
 > 两个 stage 各补一次）。v0.5.0 就是在这条上红的：`✗ 无法执行 git：No such file or directory`。
+
+> `release-musllinux` 的 `wheel` stage 用 `rust:1.100.0-alpine`：工具链随镜像来，容器里不再装 rustup。
+> v0.5.1 是在这里红的，`could not download file from 'https://rsproxy.cn/dist/channel-rust-1.100.0.toml'`
+> （504）——dist 清单一抖，整条发版就出不了 wheel。万一这条流水线退化成裸 `alpine`，
+> `scripts/ci/build-wheel-musl.sh` 会按 rsproxy → 官方源 → USTC 的顺序各试两遍，并在 `cargo --version`
+> 上卡一道 1.100.x 的断言，不靠「装了个寂寞」往下走。
 
 > `installer-smoke` 必须跑在 glibc 镜像里（沿用 `rust:*-bookworm`，用 apt 装 minisign）：
 > 发布归档是 `x86_64-unknown-linux-gnu`，在 Alpine（musl）里二进制连进程都起不来，安装器
@@ -199,7 +205,7 @@ fcmd release --ci verify-windows
 - CNB 产线产出 `manylinux_2_34`（glibc 2.34+，已按 ADR 0010 定为唯一基线）；Ubuntu 20.04 等老发行版只能从 sdist 构建；
 - PyPI 的 sdist：旧项目占用了 0.1.0–0.3.22，这些版本发不了源码包；0.4.0 起恢复（`fcmd-0.4.0.tar.gz` 已上传）；
 - aarch64 / musllinux 已接入流水线（`release-aarch64` / `release-musllinux`），首个 tag 实跑通过后才算
-  「已支持」；musl 构建要在 Alpine 里拉一份 Rust 工具链，首次约 200 MB；
+  「已支持」；musl 构建靠 `rust:1.100.0-alpine` 镜像自带的工具链，不再在容器里拉 rustup；
 - 独立二进制安装器只覆盖 Windows x86_64 与 Linux x86_64；macOS / aarch64 未做（ADR 0014 边界）；
 - Windows 没有 Authenticode 签名，SmartScreen 会提示；证书到位前只靠 minisign；
 - Linux 二进制在 Debian 12 构建，最低 glibc 未单独验证；老发行版优先 `uvx`；

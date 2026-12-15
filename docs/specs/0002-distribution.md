@@ -54,14 +54,14 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 | `win_amd64` | 维护者的 Windows 机器（`make wheel`），PyO3 需 MSVC | P0，0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 / 0.4.2 已发布 |
 | `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 / 0.4.2 已发布（glibc 2.34+，见 ADR 0010） |
 | `manylinux_2_34_aarch64` | CNB `release-aarch64`（`cnb:arch:arm64:v8`） | P1，0.4.2 已发布 |
-| `musllinux_1_2_x86_64` | CNB `release-musllinux`（Alpine 3.20 原生构建） | P1，0.4.2 已发布 |
+| `musllinux_1_2_x86_64` | CNB `release-musllinux`（`rust:1.100.0-alpine` 原生构建） | P1，0.4.2 已发布 |
 
 CNB 直接在 bookworm 上构建，产出的是 `manylinux_2_34`（glibc 2.34+）；[ADR 0010](../adr/0010-glibc-baseline-2-34.md)
 把 2.34 定为 Linux x86_64 的唯一基线，不再产 2.17 的 x86_64 wheel。Ubuntu 20.04 及更老的发行版
 没有可用 wheel，只能从 sdist 构建（需要 Rust）。
 
 aarch64 与 musllinux 已由 [ADR 0011](../adr/0011-release-only-on-cnb.md) 的 P1 接入：前者走 CNB 的
-`cnb:arch:arm64:v8` 节点，后者在 Alpine 3.20 里用 rustup 装的 1.100.0 原生构建。两条流水线都先断言
+`cnb:arch:arm64:v8` 节点，后者在 `rust:1.100.0-alpine` 里原生构建。两条流水线都先断言
 wheel 标签再装包冒烟；0.4.2 首次三平台实跑全部通过，此后状态按「已发布」记。
 
 **macOS 不在支持范围内**：不产 `macosx_*` wheel，也不为它维护 runner。用户说明里写清这一点。
@@ -164,7 +164,7 @@ else:
 | --- | --- | --- |
 | CNB `release-linux` | 门禁（fmt / clippy / test / 治理 / feature 矩阵）+ Linux x86_64 glibc wheel + sdist + Linux 二进制归档 + 安装器冒烟 + minisign 签名 + Release | CNB Release 附件 / PyPI（`manylinux_2_34_x86_64` + `.tar.gz` + `SHA256SUMS.txt` + `SHA256SUMS.txt.minisig` + Linux 二进制 tar.gz） |
 | CNB `release-aarch64` | `cnb:arch:arm64:v8` 节点上的 aarch64 wheel | CNB Release 附件 / PyPI（`manylinux_2_34_aarch64` + `SHA256SUMS-aarch64.txt`） |
-| CNB `release-musllinux` | Alpine 3.20 原生构建的 musl wheel | CNB Release 附件 / PyPI（`musllinux_1_2_x86_64` + `SHA256SUMS-musllinux.txt`） |
+| CNB `release-musllinux` | `rust:1.100.0-alpine` 原生构建的 musl wheel | CNB Release 附件 / PyPI（`musllinux_1_2_x86_64` + `SHA256SUMS-musllinux.txt`） |
 | 维护者的 Windows 机器 | Windows wheel + Windows 二进制 zip + 本平台校验/签名 | PyPI（`win_amd64`）；CNB Release 手动补 `win_amd64` wheel、`fcmd-*.zip`、`SHA256SUMS-windows.txt` 与 `.minisig` |
 
 仓库只有 CNB 一个远程，`.github/` 里只留 `audit.yml` 作参考，不参与发版。
