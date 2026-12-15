@@ -780,6 +780,14 @@ mod tests {
     fn push_and_pull_work_with_local_bare_remote() {
         let bare = temp("bare");
         assert!(run_git(&bare, ["init", "--bare"]).unwrap().status.success());
+        // bare 的 HEAD 也要固定：clone 会照着它的默认分支检出，不固定就跟
+        // `init.defaultBranch` 走（老版本 git 是 master），与推上来的 main 对不上。
+        assert!(
+            run_git(&bare, ["symbolic-ref", "HEAD", "refs/heads/main"])
+                .unwrap()
+                .status
+                .success()
+        );
 
         let src = temp("push-src");
         init_repo(&src);
