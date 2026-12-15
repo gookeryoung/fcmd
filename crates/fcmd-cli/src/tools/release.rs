@@ -123,7 +123,7 @@ impl Stage {
         match self {
             Self::Plan => "预演（只读：不改文件、不跑门禁）",
             Self::Check => "检查（只读：不改文件、不跑门禁、不联网）",
-            Self::Publish => "补发（本机打包 → 签名 → PyPI → Release）",
+            Self::Publish => "补发（本机打包 → 签名 → Release → 取回校验 → 一次性发 PyPI）",
             Self::Apply => "执行（版本 → 说明 → 门禁 → 提交 → tag → 推送）",
         }
     }
@@ -2359,6 +2359,30 @@ mod tests {
             ]
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn publish_plan_waits_for_release_before_touching_pypi() {
+        let steps = publish_steps_planned("v0.5.2");
+        let ids = steps.iter().map(|step| step.id).collect::<Vec<_>>();
+        // 顺序即契约：先把本机产物挂上 Release，等齐并校验别的平台产物，最后才一次性写 PyPI。
+        assert_eq!(
+            ids,
+            vec![
+                "windows-wheel",
+                "windows-binary",
+                "sign",
+                "release-assets",
+                "collect",
+                "pypi",
+                "verify"
+            ]
+        );
+        let pypi = steps
+            .iter()
+            .find(|step| step.id == "pypi")
+            .expect("pypi 步");
+        assert!(pypi.detail.contains("5 个文件"));
     }
 
     #[test]

@@ -9,10 +9,10 @@
 | --- | --- | --- |
 | 占用 PyPI 名 `fcmd` | pypi.org | 首个版本上传即占名，之后不可改名 |
 | 本机 PyPI 凭据 | `~/.pypirc` | `[pypi]` 段写 `username = __token__`、`password = pypi-...`；`fcmd release --publish` 优先用 `PYPI_TOKEN` 调 `uv publish`，没有 uv 时回退 `uvx twine` 并读这个文件 |
-| 密钥仓库 `gkzhou/secrets` | cnb.cool | Web 端建 `pypi.yml` 写 `PYPI_TOKEN: "pypi-..."`，建议加 `allow_slugs: ["gkzhou/fcmd"]`、`allow_events: ["tag_push"]`；平台禁止 clone/push |
+| 密钥仓库 `gkzhou/secrets` | cnb.cool | Web 端建 `pypi.yml`（文件名沿用了旧称，现在只放签名私钥）。**不放 `PYPI_TOKEN`**：PyPI 只由本机 `--publish` 写，令牌只留在维护者机器上（ADR 0021）。平台禁止 clone/push |
 | 发布签名密钥 | 密钥仓库 `gkzhou/secrets` 的 `pypi.yml` | 追加 `MINISIGN_SECRET_KEY` 两行私钥；公钥已写入 `scripts/minisign.pub` 与两个安装脚本。私钥不入库（H9），轮换见 §0.1 |
 | Windows 本机 minisign | 维护者机器 | `winget install --id jedisct1.minisign -e`；本机补发 Windows 二进制与签名时用 |
-| 给发版流水线加 `imports` | `.cnb.yml` | 三条发版流水线（`release-linux` / `release-aarch64` / `release-musllinux`）都 imports 同一个 `pypi.yml`；文件读不到会让 tag 流水线在解析配置时变红，改动前先确认文件在 |
+| 给发版流水线加 `imports` | `.cnb.yml` | 只有 `release-linux` imports 密钥仓库（取 `MINISIGN_SECRET_KEY` 签名）；`release-aarch64` / `release-musllinux` 不拿任何仓库密钥。文件读不到会让 tag 流水线在解析配置时变红，改动前先确认文件在 |
 | 确认 CNB 仓库 slug | `.cnb.yml` | 发布流水线用 `CNB_REPO_SLUG` |
 | 许可证 | `Cargo.toml` / `pyproject.toml` | MIT，已就位 |
 
