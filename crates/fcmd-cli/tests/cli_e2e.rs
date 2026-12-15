@@ -632,7 +632,7 @@ fn commit_all(root: &Path, message: &str) {
         .expect("无法执行 git add");
     assert!(added.success(), "git add 失败");
     let committed = Command::new("git")
-        .args(["commit", "-q", "-m", message])
+        .args(["commit", "-q", "--allow-empty", "-m", message])
         .current_dir(root)
         .status()
         .expect("无法执行 git commit");
@@ -694,6 +694,9 @@ fn release_plans_fixture_project() {
 fn release_apply_runs_every_step() {
     let root = release_fixture("apply");
     commit_all(&root, "chore: init");
+    commit_all(&root, "feat(cli): 新增 demo 子命令");
+    commit_all(&root, "fix(cli): 修正 demo 的空输入");
+    commit_all(&root, "docs(adr): 回填 demo 落地状态");
     let bare = add_bare_remote(&root, "apply");
     let root_text = root.to_str().expect("路径不是 UTF-8");
     let (code, stdout, stderr) = run(&[
@@ -733,11 +736,28 @@ fn release_apply_runs_every_step() {
         "Cargo.lock 未升级：{lock}"
     );
     let notes =
-        std::fs::read_to_string(root.join("docs/releases/v0.1.1.md")).expect("缺少发布说明骨架");
+        std::fs::read_to_string(root.join("docs/releases/v0.1.1.md")).expect("缺少发布说明");
     assert!(
-        notes.contains("fcmd:release-skeleton"),
-        "骨架缺少标记：{notes}"
+        notes.contains("fcmd:release-draft"),
+        "说明应是自动草稿：{notes}"
     );
+    assert!(
+        notes.contains("- **cli**：新增 demo 子命令"),
+        "草稿没收集到 feat：{notes}"
+    );
+    assert!(
+        notes.contains("- **cli**：修正 demo 的空输入"),
+        "草稿没收集到 fix：{notes}"
+    );
+    assert!(
+        !notes.contains("fcmd:release-skeleton"),
+        "有提交时不该退回骨架：{notes}"
+    );
+    assert!(
+        !notes.contains("chore(release)"),
+        "发版提交不该进说明：{notes}"
+    );
+    assert!(notes.contains("items=4"), "草稿条数不对：{notes}");
 
     let subject = Command::new("git")
         .args(["log", "-1", "--format=%s"])
@@ -768,6 +788,58 @@ fn release_apply_runs_every_step() {
         String::from_utf8_lossy(&remote_tags.stdout).contains("v0.1.1"),
         "远端没有收到 tag：{}",
         String::from_utf8_lossy(&remote_tags.stdout)
+    );
+}
+
+#[test]
+fn release_notes_refresh_fills_skeleton() {
+    let root = release_fixture("notes-refresh");
+    commit_all(&root, "feat(cli): 新增 demo 子命令");
+    std::fs::create_dir_all(root.join("docs/releases")).expect("建说明目录");
+    std::fs::write(
+        root.join("docs/releases/v0.1.1.md"),
+        "# v0.1.1\n\n一句话概括这个版本。\n\n<!-- fcmd:release-skeleton 写完删掉本行。-->\n",
+    )
+    .expect("预置骨架");
+    commit_all(&root, "docs: 预置说明骨架");
+    add_bare_remote(&root, "notes-refresh");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        root_text,
+        "--apply",
+        "--no-gates",
+        "--notes-refresh",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let notes = std::fs::read_to_string(root.join("docs/releases/v0.1.1.md")).expect("缺说明");
+    assert!(
+        notes.contains("fcmd:release-draft"),
+        "应刷新成草稿：{notes}"
+    );
+    assert!(
+        notes.contains("- **cli**：新增 demo 子命令"),
+        "没收集到 feat：{notes}"
+    );
+    assert!(
+        !notes.contains("fcmd:release-skeleton"),
+        "旧骨架标记应消失：{notes}"
+    );
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let step = value["data"]["steps"]
+        .as_array()
+        .expect("steps 不是数组")
+        .iter()
+        .find(|step| step["id"] == "notes")
+        .expect("缺少 notes 步骤");
+    assert_eq!(step["status"], "done");
+    assert!(
+        step["detail"].as_str().unwrap_or("").contains("刷新"),
+        "notes 步骤应说明是刷新：{step:?}"
     );
 }
 

@@ -37,10 +37,10 @@
 
 ### `release`
 
-`release` 是发版工具：默认只读预演；`--apply` 按顺序跑完全部步骤（版本同步 → 说明骨架 → 门禁 → 提交 → tag → 推送），没有中间档位。当前识别 fcmd 与 speeda 两种仓库布局（[ADR 0016](../adr/0016-release-command.md)）。
+`release` 是发版工具：默认只读预演；`--apply` 按顺序跑完全部步骤（版本同步 → 说明草稿 → 门禁 → 提交 → tag → 推送），没有中间档位。当前识别 fcmd 与 speeda 两种仓库布局（[ADR 0016](../adr/0016-release-command.md)）。
 
 ```text
-fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--remote NAME] [--no-gates]
+fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--remote NAME] [--no-gates] [--notes-refresh]
 ```
 
 ```json
@@ -53,7 +53,8 @@ fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--remote NAME] [--no-gate
 - `checks[].id` 稳定：`project` / `branch` / `worktree` / `version` / `tag` / `notes` / `readme` / `tag-flow` / `remote` / `gates`；`level` 取 `ok` / `warn` / `error`；
 - `steps[].id` 稳定：`bump` / `notes` / `gates` / `commit` / `tag` / `push`；
 - 预检有 error 时退出 3、`error.kind="precondition"`，`error.details[]` 每项 `{"id":"version","level":"error","message":"…"}`，`id` 与 `checks[].id` 一致；
-- 降级（目标版本低于当前）退出 4；`--no-gates` 跳过 fmt / clippy / test；非 `main` 分支与未填写的说明骨架只 warn；
+- 降级（目标版本低于当前）退出 4；`--no-gates` 跳过 fmt / clippy / test；非 `main` 分支与未审阅的说明草稿只 warn；
+- `notes` 在文件缺失时按 `git log <上一个 tag>..HEAD` 生成草稿：`feat`→包含，`fix` / `perf` / `refactor` / `revert`→这一版改了什么，`docs` / `test` / `style` / `build` / `ci` / `chore`→维护（折叠成一行），`!` 或 `BREAKING CHANGE:`→升级说明；草稿带 `fcmd:release-draft` 标记，已有草稿不自动覆盖，`--notes-refresh` 才重生成，已填写的内容不覆盖；
 - `--apply` 会 tag 与推送，因此会先 `git fetch` 判远端是否落后；预演不联网；
 - speeda 的 `tag` / `push` 步骤固定为 `skipped`：本命令只到提交，tag 由 `make release` 在 OCI 制品校验后打；
 - 文本模式：预检用 `✓` / `!` 标记，步骤与下一步分节输出。

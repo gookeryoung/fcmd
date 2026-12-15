@@ -49,7 +49,7 @@ MINISIGN_SECRET_KEY: |
 ## 1. 版本与说明
 
 发版步骤已收进 CLI（[ADR 0016](adr/0016-release-command.md)）：默认只读预演；
-`--apply` 一次按顺序跑完版本同步、说明骨架、门禁、提交、tag 与推送。预演会列出预检项与将执行的步骤。
+`--apply` 一次按顺序跑完版本同步、说明草稿、门禁、提交、tag 与推送。预演会列出预检项与将执行的步骤。
 
 ```bash
 fcmd release           # 预演：预检 + 计划，不写文件、不跑门禁、不联网
@@ -57,7 +57,7 @@ fcmd release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 
 ```
 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
-非 `main` 分支、骨架未填写的说明只提示不阻断。speeda 的 `tag` / `push` 步骤固定跳过：本命令只到提交，
+非 `main` 分支、草稿或骨架未审阅的说明只提示不阻断。speeda 的 `tag` / `push` 步骤固定跳过：本命令只到提交，
 之后仍走 `make push` → `make release`（构建 → OCI → 校验 → tag）。下面的手工命令仍然有效，CLI 出问题时可退回：
 
 ```bash
@@ -65,7 +65,12 @@ make bump V=0.2.0     # 只改 [workspace.package].version
 make version          # 确认所有 crate 都继承 workspace 版本
 ```
 
-写 `docs/releases/v0.2.0.md`，三段：
+说明文件缺失时，`notes` 步骤按 `git log <上一个 tag>..HEAD` 汇总成草稿：`feat` 进「包含」，
+`fix` / `perf` / `refactor` 进「这一版改了什么」，`docs` / `test` / `style` / `ci` 折叠成「维护」，
+`!` 或 `BREAKING CHANGE:` 进「升级说明」。草稿带 `fcmd:release-draft` 标记，预检只提示不阻断；
+已有草稿不会自动覆盖，要按最新提交重算用 `--notes-refresh`（已填写的内容不覆盖）。
+
+补齐 `docs/releases/v0.2.0.md` 的三段（CLI 已按历史生成草稿，仍建议过一遍措辞）：
 
 - **包含**：这个版本有什么（用户能感知的能力）；
 - **更新**：修了什么、改了什么行为；

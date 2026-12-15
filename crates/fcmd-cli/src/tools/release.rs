@@ -20,6 +20,10 @@ pub const NAME: &str = "release";
 
 /// 骨架里的标记：`SKELETON_MARKER` 出现说明说明还没写完。
 const SKELETON_MARKER: &str = "<!-- fcmd:release-skeleton";
+/// 草稿标记：由 `git log` 汇总生成，人没过一遍之前一直保留。
+const DRAFT_MARKER: &str = "<!-- fcmd:release-draft";
+/// 每个段落最多列出的条目数；超出只留一句「另有 N 条」。
+const MAX_ITEMS: usize = 20;
 /// 发版分支：两个仓库都只在 main 上打 tag。
 const DEFAULT_BRANCH: &str = "main";
 /// 版本准备状态：写在 `.git/` 里，不提交；让 `--apply` 重跑时沿用同一版本。
@@ -47,6 +51,10 @@ pub struct ReleaseArgs {
     /// 跳过 fmt / clippy / test（CI 仍会跑全量门禁）
     #[arg(long)]
     pub no_gates: bool,
+
+    /// 重新生成发布说明草稿（只覆盖草稿或骨架，不覆盖已填写的内容）
+    #[arg(long)]
+    pub notes_refresh: bool,
 }
 
 pub fn run(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
@@ -141,7 +149,7 @@ impl Step {
     fn label(&self) -> &'static str {
         match self.id {
             "bump" => "版本同步",
-            "notes" => "说明骨架",
+            "notes" => "发布说明",
             "gates" => "门禁",
             "commit" => "提交",
             "tag" => "tag",
@@ -306,27 +314,63 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         );
     }
 
-    let notes = notes_state(&notes_path)?;
-    match notes {
+    let draft = collect_draft(root);
+    match notes_state(&notes_path)? {
         NotesState::Filled => push_check(
             &mut checks,
             &mut errors,
             Check::ok("notes", format!("发布说明 {notes_rel} 已填写")),
         ),
+        NotesState::Draft { items } => push_check(
+            &mut checks,
+            &mut errors,
+            Check::warn(
+                "notes",
+                format!("{notes_rel} 是自动草稿（{items} 条），发布前建议过一遍措辞"),
+            ),
+        ),
         NotesState::Skeleton => push_check(
             &mut checks,
             &mut errors,
-            Check::warn("notes", format!("{notes_rel} 还是骨架，发布前建议补写")),
+            Check::warn(
+                "notes",
+                format!("{notes_rel} 还是骨架，发布前建议补写（--notes-refresh 可按历史汇总）"),
+            ),
+        ),
+        NotesState::Missing if stage >= Stage::Apply && draft.items.is_empty() => push_check(
+            &mut checks,
+            &mut errors,
+            Check::ok(
+                "notes",
+                format!(
+                    "将创建 {notes_rel}（骨架：{} 没有可汇总的提交）",
+                    draft.range
+                ),
+            ),
         ),
         NotesState::Missing if stage >= Stage::Apply => push_check(
             &mut checks,
             &mut errors,
-            Check::ok("notes", format!("将创建 {notes_rel}")),
+            Check::ok(
+                "notes",
+                format!(
+                    "将创建 {notes_rel}（自动汇总 {} 条，{}）",
+                    draft.items.len(),
+                    draft.range
+                ),
+            ),
         ),
         NotesState::Missing => push_check(
             &mut checks,
             &mut errors,
-            Check::warn("notes", format!("缺少 {notes_rel}（--apply 时创建）")),
+            Check::warn(
+                "notes",
+                format!(
+                    "缺少 {notes_rel}（--apply 时按 {} 汇总 {} 条创建）",
+                    draft.range,
+                    draft.items.len()
+                ),
+            ),
         ),
     }
 
@@ -419,6 +463,16 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         );
     }
 
+    let notes_detail = if draft.items.is_empty() {
+        notes_rel.clone()
+    } else {
+        format!(
+            "{notes_rel}（自动汇总 {} 条，{}）",
+            draft.items.len(),
+            draft.range
+        )
+    };
+
     let mut report = Report {
         project: profile.id,
         root: root.display().to_string(),
@@ -429,7 +483,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             tag: tag.clone(),
         },
         checks,
-        steps: planned_steps(profile, &tag, &notes_rel, &remote, &branch),
+        steps: planned_steps(profile, &tag, &notes_detail, &remote, &branch),
         files: Vec::new(),
         next: next_steps(profile, stage, &notes_rel),
     };
@@ -509,29 +563,60 @@ fn execute(
     }
     write_marker(root, target)?;
 
-    // 2. 说明骨架
-    if matches!(notes_state(&notes_path)?, NotesState::Missing) {
-        // 老仓库没有 docs/releases 也能建骨架。
-        if let Some(parent) = notes_path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|err| FcmdError::failure(format!("建不了 {notes_rel} 的目录：{err}")))?;
+    // 2. 说明：缺失时按 git 历史生成草稿；已有草稿不自动覆盖
+    let draft = collect_draft(root);
+    let state = notes_state(&notes_path)?;
+    let mut wrote = false;
+    let detail = match state {
+        NotesState::Missing => {
+            write_notes(&notes_path, &notes_rel, &report.version.tag, &draft)?;
+            wrote = true;
+            if draft.items.is_empty() {
+                format!("新建 {notes_rel}（骨架：{} 没有可汇总的提交）", draft.range)
+            } else {
+                format!(
+                    "新建 {notes_rel}（自动汇总 {} 条，{}）",
+                    draft.items.len(),
+                    draft.range
+                )
+            }
         }
-        std::fs::write(&notes_path, skeleton(&report.version.tag))
-            .map_err(|err| FcmdError::failure(format!("写不了 {notes_rel}：{err}")))?;
-        set_step(
-            &mut report.steps,
-            "notes",
-            StepStatus::Done,
-            format!("新建 {notes_rel}"),
-        );
+        NotesState::Filled => {
+            if args.notes_refresh {
+                format!("已填写，不覆盖（要重写请先删掉 {notes_rel}）")
+            } else {
+                "已填写".to_string()
+            }
+        }
+        NotesState::Skeleton | NotesState::Draft { .. }
+            if args.notes_refresh && draft.items.is_empty() =>
+        {
+            format!("没有可汇总的提交，保留原文（{}）", draft.range)
+        }
+        NotesState::Skeleton | NotesState::Draft { .. } if args.notes_refresh => {
+            write_notes(&notes_path, &notes_rel, &report.version.tag, &draft)?;
+            wrote = true;
+            format!(
+                "刷新 {notes_rel}（自动汇总 {} 条，{}）",
+                draft.items.len(),
+                draft.range
+            )
+        }
+        NotesState::Skeleton => "已存在（骨架）".to_string(),
+        NotesState::Draft { items } => format!("已存在（草稿 {items} 条）"),
+    };
+    set_step(
+        &mut report.steps,
+        "notes",
+        if wrote {
+            StepStatus::Done
+        } else {
+            StepStatus::Skipped
+        },
+        detail,
+    );
+    if wrote {
         push_unique(&mut report.files, notes_rel.clone());
-    } else {
-        set_step(
-            &mut report.steps,
-            "notes",
-            StepStatus::Skipped,
-            "已存在".to_string(),
-        );
     }
 
     // 3. 门禁
@@ -1154,12 +1239,65 @@ fn key_value(line: &str, key: &str) -> Option<String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NotesState {
     Filled,
+    Draft { items: usize },
     Skeleton,
     Missing,
 }
 
+/// 一个待写入说明的提交条目。
+#[derive(Debug, Clone)]
+struct CommitItem {
+    sha: String,
+    kind: String,
+    scope: Option<String>,
+    summary: String,
+    breaking: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Section {
+    Feature,
+    Change,
+    Maintenance,
+    Other,
+}
+
+impl CommitItem {
+    fn section(&self) -> Section {
+        match self.kind.as_str() {
+            "feat" => Section::Feature,
+            "fix" | "perf" | "refactor" | "revert" => Section::Change,
+            "docs" | "test" | "style" | "build" | "ci" | "chore" => Section::Maintenance,
+            _ => Section::Other,
+        }
+    }
+
+    /// 发版提交本身不进说明：重跑时它已经在历史里。
+    fn is_release_commit(&self) -> bool {
+        self.kind == "chore" && self.scope.as_deref() == Some("release")
+    }
+
+    fn bullet(&self) -> String {
+        match &self.scope {
+            Some(scope) => format!("**{scope}**：{}（`{}`）", self.summary, self.sha),
+            None => format!("{}（`{}`）", self.summary, self.sha),
+        }
+    }
+}
+
+/// 从上一个 tag 到 HEAD 的提交汇总。
+#[derive(Debug, Clone)]
+struct Draft {
+    range: String,
+    shallow: bool,
+    items: Vec<CommitItem>,
+}
+
 fn notes_state(path: &Path) -> Result<NotesState, FcmdError> {
     match std::fs::read_to_string(path) {
+        Ok(text) if text.contains(DRAFT_MARKER) => Ok(NotesState::Draft {
+            items: draft_items(&text),
+        }),
         Ok(text) if text.contains(SKELETON_MARKER) || text.trim().is_empty() => {
             Ok(NotesState::Skeleton)
         }
@@ -1172,11 +1310,238 @@ fn notes_state(path: &Path) -> Result<NotesState, FcmdError> {
     }
 }
 
+fn draft_items(text: &str) -> usize {
+    text.lines()
+        .find(|line| line.contains(DRAFT_MARKER))
+        .and_then(|line| line.split("items=").nth(1))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
+}
+
+/// 上一个版本 tag：只认 `v` 开头的版本号，避免被别的 tag 干扰。
+fn last_release_tag(root: &Path) -> Option<String> {
+    let output = run_git(
+        root,
+        &["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
+    )
+    .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let tag = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!tag.is_empty()).then_some(tag)
+}
+
+fn shallow_repo(root: &Path) -> bool {
+    run_git(root, &["rev-parse", "--is-shallow-repository"])
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim() == "true")
+        .unwrap_or(false)
+}
+
+fn collect_draft(root: &Path) -> Draft {
+    let baseline = last_release_tag(root);
+    let range = match baseline.as_deref() {
+        Some(tag) => format!("{tag}..HEAD"),
+        None => "全部历史".to_string(),
+    };
+    let mut items = collect_commits(root, baseline.as_deref());
+    items.reverse();
+    Draft {
+        range,
+        shallow: shallow_repo(root),
+        items,
+    }
+}
+
+fn collect_commits(root: &Path, baseline: Option<&str>) -> Vec<CommitItem> {
+    let range = baseline
+        .map(|tag| format!("{tag}..HEAD"))
+        .unwrap_or_else(|| "HEAD".to_string());
+    let output = match run_git(
+        root,
+        &["log", "--no-merges", "--format=%h%x1f%s%x1f%b%x1e", &range],
+    ) {
+        Ok(output) if output.status.success() => output,
+        _ => return Vec::new(),
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.split('\u{1e}')
+        .filter_map(parse_record)
+        .filter(|item| !item.is_release_commit())
+        .collect()
+}
+
+fn parse_record(record: &str) -> Option<CommitItem> {
+    let record = record.trim_matches('\n');
+    if record.trim().is_empty() {
+        return None;
+    }
+    let mut parts = record.splitn(3, '\u{1f}');
+    let sha = parts.next()?.trim().to_string();
+    let subject = parts.next()?.trim().to_string();
+    let body = parts.next().unwrap_or("");
+    if sha.is_empty() || subject.is_empty() {
+        return None;
+    }
+    let (kind, scope, summary, mut breaking) = match split_subject(&subject) {
+        Some((kind, scope, summary, breaking)) => (kind, scope, summary, breaking),
+        None => (String::new(), None, subject, false),
+    };
+    breaking = breaking || has_breaking_footer(body);
+    Some(CommitItem {
+        sha,
+        kind,
+        scope,
+        summary,
+        breaking,
+    })
+}
+
+/// `type(scope)!: 摘要`；不符合约定式的返回 `None`，由调用方原样保留。
+fn split_subject(subject: &str) -> Option<(String, Option<String>, String, bool)> {
+    let colon = subject.find(": ")?;
+    let head = subject[..colon].trim();
+    let summary = subject[colon + 2..].trim();
+    if summary.is_empty() {
+        return None;
+    }
+    let (head, breaking) = match head.strip_suffix('!') {
+        Some(rest) => (rest, true),
+        None => (head, false),
+    };
+    let (kind, scope) = match head.find('(') {
+        Some(open) if head.ends_with(')') && open + 1 < head.len() - 1 => (
+            &head[..open],
+            Some(head[open + 1..head.len() - 1].to_string()),
+        ),
+        Some(_) => return None,
+        None => (head, None),
+    };
+    if kind.is_empty() || !kind.chars().all(|ch| ch.is_ascii_lowercase()) {
+        return None;
+    }
+    Some((kind.to_string(), scope, summary.to_string(), breaking))
+}
+
+fn has_breaking_footer(body: &str) -> bool {
+    body.lines().any(|line| {
+        let line = line.trim_start();
+        line.starts_with("BREAKING CHANGE:") || line.starts_with("BREAKING-CHANGE:")
+    })
+}
+
+fn draft_notes(tag: &str, draft: &Draft) -> String {
+    let total = draft.items.len();
+    let shallow = if draft.shallow {
+        "（浅克隆，历史可能不全）"
+    } else {
+        ""
+    };
+    let mut out = String::new();
+    out.push_str(&format!("# {tag}\n\n"));
+    out.push_str(&format!(
+        "> 自动汇总自 {}，共 {total} 条提交{shallow}；请补一句概括，并删掉本行。\n\n",
+        draft.range
+    ));
+
+    out.push_str("## 包含\n\n");
+    let feature: Vec<&CommitItem> = draft
+        .items
+        .iter()
+        .filter(|item| item.section() == Section::Feature)
+        .collect();
+    push_items(&mut out, &feature, &draft.range);
+
+    out.push_str("## 这一版改了什么\n\n");
+    let changed: Vec<&CommitItem> = draft
+        .items
+        .iter()
+        .filter(|item| item.section() == Section::Change)
+        .collect();
+    push_items(&mut out, &changed, &draft.range);
+
+    out.push_str("## 升级说明\n\n");
+    let breaking: Vec<&CommitItem> = draft.items.iter().filter(|item| item.breaking).collect();
+    if breaking.is_empty() {
+        out.push_str("- 无破坏性变更。\n\n");
+    } else {
+        for item in breaking.iter().take(MAX_ITEMS) {
+            out.push_str(&format!("- {}\n", item.bullet()));
+        }
+        out.push('\n');
+    }
+
+    let maintenance: Vec<&CommitItem> = draft
+        .items
+        .iter()
+        .filter(|item| item.section() == Section::Maintenance)
+        .collect();
+    if !maintenance.is_empty() {
+        out.push_str("## 维护\n\n");
+        out.push_str(&format!(
+            "- 文档 / 测试 / 样式 / 构建 / CI / 杂项共 {} 项；完整列表见 `git log {}`。\n\n",
+            maintenance.len(),
+            draft.range
+        ));
+    }
+
+    let other: Vec<&CommitItem> = draft
+        .items
+        .iter()
+        .filter(|item| item.section() == Section::Other)
+        .collect();
+    if !other.is_empty() {
+        out.push_str("## 其他改动\n\n");
+        push_items(&mut out, &other, &draft.range);
+    }
+
+    out.push_str(&format!(
+        "{DRAFT_MARKER} items={total} range={}：审阅后删掉本行 -->\n",
+        draft.range
+    ));
+    out
+}
+
+fn push_items(out: &mut String, items: &[&CommitItem], range: &str) {
+    if items.is_empty() {
+        out.push_str("- 无。\n\n");
+        return;
+    }
+    for item in items.iter().take(MAX_ITEMS) {
+        out.push_str(&format!("- {}\n", item.bullet()));
+    }
+    if items.len() > MAX_ITEMS {
+        out.push_str(&format!(
+            "- …另有 {} 条，见 `git log {range}`\n",
+            items.len() - MAX_ITEMS
+        ));
+    }
+    out.push('\n');
+}
+
 fn skeleton(tag: &str) -> String {
     format!(
         "# {tag}\n\n一句话概括这个版本。\n\n## 包含\n\n- \n\n## 这一版改了什么\n\n- \n\n## 升级说明\n\n- 无破坏性变更。\n\n\
          {SKELETON_MARKER} 写完删掉本行；留着会在预检里提示「还是骨架」。-->\n"
     )
+}
+
+fn write_notes(path: &Path, notes_rel: &str, tag: &str, draft: &Draft) -> Result<(), FcmdError> {
+    // 老仓库没有 docs/releases 也能建。
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| FcmdError::failure(format!("建不了 {notes_rel} 的目录：{err}")))?;
+    }
+    let body = if draft.items.is_empty() {
+        skeleton(tag)
+    } else {
+        draft_notes(tag, draft)
+    };
+    std::fs::write(path, body)
+        .map_err(|err| FcmdError::failure(format!("写不了 {notes_rel}：{err}")))
 }
 
 // ---------------------------------------------------------------------------
@@ -1452,7 +1817,7 @@ fn clear_marker(root: &Path) {
 fn planned_steps(
     profile: &ProfileDef,
     tag: &str,
-    notes_rel: &str,
+    notes_detail: &str,
     remote: &str,
     branch: &str,
 ) -> Vec<Step> {
@@ -1470,7 +1835,7 @@ fn planned_steps(
         .join(" / ");
     let mut steps = vec![
         Step::planned("bump", paths),
-        Step::planned("notes", notes_rel.to_string()),
+        Step::planned("notes", notes_detail.to_string()),
         Step::planned("gates", gate_names),
         Step::planned("commit", format!("chore(release): {tag}")),
     ];
@@ -1496,7 +1861,7 @@ fn next_steps(profile: &ProfileDef, stage: Stage, notes_rel: &str) -> Vec<String
         ],
         (_, Stage::Plan) => vec!["fcmd release --apply".to_string()],
         (_, Stage::Apply) => vec![
-            format!("若 {notes_rel} 还是骨架，补写内容（可 git commit --amend）"),
+            format!("若 {notes_rel} 还是草稿或骨架，补写内容（可 git commit --amend）"),
             "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string(),
             "本机补发 win_amd64 wheel 与 Windows 二进制".to_string(),
         ],
@@ -1622,6 +1987,113 @@ mod tests {
         assert!(text.contains("# v0.5.0"));
         assert!(text.contains("## 升级说明"));
         assert!(text.contains(SKELETON_MARKER));
+    }
+
+    fn commit(
+        sha: &str,
+        kind: &str,
+        scope: Option<&str>,
+        summary: &str,
+        breaking: bool,
+    ) -> CommitItem {
+        CommitItem {
+            sha: sha.to_string(),
+            kind: kind.to_string(),
+            scope: scope.map(str::to_string),
+            summary: summary.to_string(),
+            breaking,
+        }
+    }
+
+    #[test]
+    fn conventional_subject_splits_scope_and_breaking() {
+        let (kind, scope, summary, breaking) =
+            split_subject("feat(cli)!: 移除 --old").expect("应识别约定式提交");
+        assert_eq!(kind, "feat");
+        assert_eq!(scope.as_deref(), Some("cli"));
+        assert_eq!(summary, "移除 --old");
+        assert!(breaking);
+
+        let (kind, scope, _, breaking) = split_subject("docs: 补说明").expect("无 scope 也应识别");
+        assert_eq!(kind, "docs");
+        assert_eq!(scope, None);
+        assert!(!breaking);
+
+        assert!(split_subject("~ignore").is_none());
+        assert!(split_subject("feat(): 空 scope").is_none());
+        assert!(split_subject("feat: ").is_none());
+        assert!(has_breaking_footer("正文\n\nBREAKING CHANGE: 改了契约\n"));
+    }
+
+    #[test]
+    fn draft_notes_groups_commits_and_marks_review() {
+        let draft = Draft {
+            range: "v0.4.2..HEAD".to_string(),
+            shallow: false,
+            items: vec![
+                commit("aaaaaaa", "feat", Some("cli"), "新增 X", false),
+                commit("bbbbbbb", "fix", Some("git"), "修 Y", false),
+                commit("ccccccc", "docs", Some("adr"), "回填 Z", false),
+                commit("ddddddd", "", None, "~ignore", false),
+            ],
+        };
+        let text = draft_notes("v0.5.0", &draft);
+        assert!(text.contains("# v0.5.0"));
+        assert!(text.contains("共 4 条提交"));
+        assert!(text.contains("- **cli**：新增 X（`aaaaaaa`）"));
+        assert!(text.contains("- **git**：修 Y（`bbbbbbb`）"));
+        assert!(text.contains("## 维护"));
+        assert!(text.contains("共 1 项"));
+        assert!(!text.contains("**adr**"));
+        assert!(text.contains("## 其他改动"));
+        assert!(text.contains("~ignore（`ddddddd`）"));
+        assert!(text.contains("- 无破坏性变更。"));
+        assert!(text.contains("fcmd:release-draft items=4 range=v0.4.2..HEAD"));
+    }
+
+    #[test]
+    fn draft_notes_lists_breaking_changes_separately() {
+        let draft = Draft {
+            range: "v0.4.2..HEAD".to_string(),
+            shallow: false,
+            items: vec![commit("aaaaaaa", "feat", Some("cli"), "移除 --old", true)],
+        };
+        let text = draft_notes("v0.5.0", &draft);
+        let upgrade = text.split("## 升级说明").nth(1).expect("缺少升级说明段落");
+        assert!(upgrade.contains("**cli**：移除 --old"));
+        assert!(!upgrade.contains("无破坏性变更"));
+    }
+
+    #[test]
+    fn draft_file_is_reported_until_marker_removed() {
+        let dir = temp("notes-draft-state");
+        let path = dir.join("v0.5.0.md");
+        let draft = Draft {
+            range: "v0.4.2..HEAD".to_string(),
+            shallow: false,
+            items: vec![
+                commit("aaaaaaa", "feat", None, "新增 X", false),
+                commit("bbbbbbb", "fix", None, "修 Y", false),
+            ],
+        };
+        fs::write(&path, draft_notes("v0.5.0", &draft)).expect("写草稿");
+        assert_eq!(
+            notes_state(&path).expect("读状态"),
+            NotesState::Draft { items: 2 }
+        );
+
+        let text = fs::read_to_string(&path).expect("读草稿");
+        fs::write(&path, text.replace(DRAFT_MARKER, "")).expect("去掉标记");
+        assert_eq!(notes_state(&path).expect("读状态"), NotesState::Filled);
+    }
+
+    #[test]
+    fn release_commit_is_filtered_from_draft() {
+        let item = parse_record("abc1234\u{1f}chore(release): v0.4.3\u{1f}").expect("解析记录");
+        assert!(item.is_release_commit());
+        let feat = parse_record("abc1234\u{1f}feat(cli): 新增 X\u{1f}\n").expect("解析记录");
+        assert!(!feat.is_release_commit());
+        assert_eq!(feat.section(), Section::Feature);
     }
 
     #[test]
