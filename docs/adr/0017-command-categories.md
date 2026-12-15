@@ -178,7 +178,7 @@ fcmd 0.5.0 · Rust + Python 的命令行工具集
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
 | P0 | 已落地 | `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/list.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `90a27f0` |
-| P1 | 已落地 | `crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | 待回填 |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `48459fa` |
 
 ## 交接（会话结束更新）
 
