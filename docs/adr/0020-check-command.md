@@ -135,12 +135,12 @@ CHECK: docs | constraints（缺省：两项都跑）
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 进行中 | `crates/fcmd-cli/src/tools/check.rs`、`scripts/make.sh`、`scripts/ci/governance.sh`、`.cnb.yml` | `crates/fcmd-cli/tests/cli_e2e.rs`、`crates/fcmd-cli/tests/check_repo.rs` | — |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/check.rs`、`scripts/make.sh`、`scripts/ci/governance.sh`、`.cnb.yml` | `crates/fcmd-cli/tests/cli_e2e.rs`、`crates/fcmd-cli/tests/check_repo.rs` | `d86e870` |
 | P1 | 未开始 | `crates/fcmd-cli/src/tools/check.rs` | — | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 实现完成，待跑门禁与提交
+- 当前阶段：P0 已落地，P1 待观察后评估
 - 已完成：两项检查的规则移植、命令注册、单测 / E2E / 仓库自检、删除两份脚本、make / pre-commit / CI 切换、S0001 / S0005 / README / development / CONSTRAINTS 同轮更新
-- 下一步：跑 `make check-fast` / `make check` / `make feature-matrix`，提交后回填 P0 的 commit
+- 下一步：跟随一个版本的 CI 观察耗时与误报；若 `adr check` 的调用点继续增加，再评估 `fcmd check adr`（P1）
 - 已知坑：pre-commit 只剩 fmt（H8 口径不变）；`fcmd check` 默认两项都跑，缺台账会先退出 3、看不到 docs 的问题，单查用 `fcmd check docs`；代码块里的链接也会被检查；`rule` 是稳定 id，改判据时先改 S0005 与测试
