@@ -28,6 +28,7 @@ Related: `.cnb.yml`（三条 tag 流水线）、`crates/fcmd-cli/src/tools/relea
 | D5 | 三条流水线还要不要 `imports` 密钥 | 只有 `release-linux` 保留（签名要 `MINISIGN_SECRET_KEY`），aarch64 与 musllinux 去掉 | 这两条只用 CNB 令牌（平台注入），不需要任何仓库密钥 | 三条都留（多两处令牌暴露面，且它们已经用不上 `PYPI_TOKEN`） | `.cnb.yml` 三条流水线的 `imports` |
 | D6 | `--ci publish-pypi` 留不留 | 留着，降级为手动恢复手段，流水线不再调用 | 补发某一次漏传的文件时仍然有用；删掉会让「只补 PyPI」变成没有工具可用的手工操作 | 一并删除（省一个入口，但丢失应急能力）；继续由流水线调用（等于没改） | `run_ci` 的 `publish-pypi` 分支 |
 | D7 | 发版卡住时怎么自查 | 新增 `fcmd release --status`：15 个附件 × 本地 / Release / PyPI 三列 | 发版失败时的第一问是「还差哪个文件」，现在只能手搓 API 查询 | 只靠 `--ci verify-release`（按平台拆开、要记参数，且不看本地） | `run_status` |
+| D8 | P1 那份密钥文件还拆不拆 | 不拆（未采用）：`pypi.yml` 保持原名，只放 `MINISIGN_SECRET_KEY` | P0 之后三条 tag 流水线都不写 PyPI，只有 `release-linux` 为签名 imports 它，而文件里已无 `PYPI_TOKEN`——拆分剩下的只是文件名。改名的代价是先 Web 建新文件、再改 `imports`，顺序反了就让下个 tag 在解析配置阶段变红 | ①改名 `minisign.yml`：名实更符，但收益为零、风险不为零（窗口期内 `imports` 指向一个还不存在的文件）；②留一个只装 `PYPI_TOKEN` 的空文件占位：等于把令牌请回 CI 的可见范围，与 D1 相反 | `docs/releasing.md` §0（`.cnb.yml` 的 `imports` 不动） |
 
 ## 不变量
 
@@ -71,7 +72,7 @@ tag push ─┬─ release-linux      → wheel(x86_64) + sdist + binary + sums 
 | 期 | 内容 | 风险 |
 |---|---|---|
 | **P0** | 流水线删 `publish-pypi`；`--publish` 等齐 → 取回 → 校验 → 一次性上传；`--status` 自查 | 中：首个 tag 才能验证全链路 |
-| **P1** | 把 `pypi.yml` 拆成「签名密钥」与「PyPI 令牌」两份，让 `release-linux` 只拿到前者 | 低 |
+| **P1** | 把 `pypi.yml` 拆成「签名密钥」与「PyPI 令牌」两份，让 `release-linux` 只拿到前者（改判未采用，见 D8） | 低 |
 
 ## 后果
 
@@ -86,17 +87,19 @@ tag push ─┬─ release-linux      → wheel(x86_64) + sdist + binary + sums 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`docs/releasing.md` | `crates/fcmd-cli/src/tools/release.rs` 的 `mod tests`；真跑记录见「测试清单」 | 见 git log |
-| P1 | 未开始 | `docs/releasing.md` §0、`.cnb.yml` | — | — |
+| P1 | 未采用 | `docs/releasing.md` §0 | — | — |
+
+补充（2026-12-15）：P1 评估完成，不迁（D8）。密钥仓库 `gkzhou/secrets` 的 `pypi.yml` 经维护者确认只剩
+`MINISIGN_SECRET_KEY`，`PYPI_TOKEN` 只留在本机；`release-linux` 已经拿不到任何 PyPI 凭据，拆分的收益只剩
+「文件名更准」，不足以换一次 Web 手工编辑和一个 tag 解析期的风险窗口。约束改为写在 §0：这个文件只放签名私钥，
+不要把令牌加回去。
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已收口；P1 卡在外部前置——密钥仓库只能 CNB Web 编辑，仓库里没有可写的接口。
+- 当前阶段：P0 已落地、P1 改判未采用——本 ADR 收口（Implemented）。
 - 已完成：三条 tag 流水线只出 Release 附件；`--publish` 等 15 个附件齐 → 取回 13 个 → 四份校验和通过 →
   一次性发 5 个文件；`--status` 三处自查；无 PyPI 凭据时 `collect` / `pypi` / `verify` 三步标 `Skipped`
-  且不再空等 PyPI。
-- 下一步（P1，顺序不能反）：
-  1. CNB Web 端在密钥仓库 `gkzhou/secrets` 新建 `minisign.yml`，内容只有 `MINISIGN_SECRET_KEY`；
-     同轮确认 `pypi.yml` 里已经没有 `PYPI_TOKEN`（`release-linux` 取的就是这个文件）。
-  2. 改 `.cnb.yml` 的 `imports` 指向 `minisign.yml`，同轮改 `docs/releasing.md` §0 的两处文件名。
-  3. 下一个 tag 验证：`imports` 读不到会让 tag 流水线**在解析配置阶段**变红，所以第 1 步必须先做完。
+  且不再空等 PyPI；密钥文件的令牌面由 D1 / D5 / D8 合力收到「只剩签名私钥」。
+- 下一步：下一个 tag 实跑验证 I1——`release-linux` 建 Release、另两条补附件、本机 `--publish` 之后
+  `fcmd release --status` 应退 0；新增平台时要同步 `expected_release_assets` 的 15 项清单。
 - 已知坑：下载端点会 302 到对象存储，不能开 `curl -L`（令牌会被带过去）。
