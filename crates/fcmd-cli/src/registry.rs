@@ -37,6 +37,7 @@ const CATEGORIES: &[(&str, Category)] = &[
     ("config", Category::Builtin),
     #[cfg(feature = "tool-completions")]
     ("completions", Category::Builtin),
+    ("info", Category::Builtin),
     ("tools", Category::Builtin),
     ("adr", Category::Repo),
     ("release", Category::Repo),
@@ -156,6 +157,18 @@ impl Category {
     }
 }
 
+/// `fcmd info <分类>` 用它解析位置参数：可选值就是 `--json` 里的分类 id，
+/// 非法取值由 clap 报用法错误（退出 2），不给工具层再造一套校验。
+impl clap::ValueEnum for Category {
+    fn value_variants<'a>() -> &'a [Self] {
+        &Self::ALL
+    }
+
+    fn to_possible_value(&self) -> Option<clap::builder::PossibleValue> {
+        Some(clap::builder::PossibleValue::new(self.id()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,5 +226,33 @@ mod tests {
     #[test]
     fn builtin_is_last() {
         assert_eq!(Category::ALL.last(), Some(&Category::Builtin));
+    }
+
+    #[test]
+    fn every_title_is_two_hanzi() {
+        // `list.rs` 按「标题 4 列 + 2 空格」对齐名称（PREFIX_WIDTH = 6）。
+        for category in Category::ALL {
+            assert_eq!(
+                category.title().chars().count(),
+                2,
+                "分类 {} 的标题不是两个汉字",
+                category.id()
+            );
+        }
+    }
+
+    #[test]
+    fn value_enum_exposes_every_id() {
+        use clap::ValueEnum;
+        for category in Category::value_variants() {
+            assert_eq!(
+                category
+                    .to_possible_value()
+                    .map(|value| value.get_name().to_string()),
+                Some(category.id().to_string()),
+                "分类 {} 的可选值不一致",
+                category.id()
+            );
+        }
     }
 }

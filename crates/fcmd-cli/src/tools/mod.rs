@@ -37,6 +37,7 @@ pub mod git;
 pub mod hash;
 #[cfg(feature = "tool-id")]
 pub mod id;
+pub mod info;
 #[cfg(feature = "tool-json")]
 pub mod json;
 #[cfg(feature = "tool-math")]

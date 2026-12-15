@@ -85,7 +85,7 @@ wheel 与默认 `cargo build` 始终全量（`full`）；只有独立二进制�
 cargo build --release --no-default-features --features tool-hash,tool-tools
 ```
 
-`fcmd tools` 与 `--help` 只反映编译集；不按工具拆发行包（H1）。wheel 的构建脚本显式
+`fcmd tools`、`fcmd info` 与 `--help` 只反映编译集；不按工具拆发行包（H1）。wheel 的构建脚本显式
 `--features full`，`uvx fcmd` 的行为不随构建变化（ADR 0014 I3）。
 CI 用 `scripts/ci/check-features.sh` 同时验证 full、最小、零工具与单工具四种构建。
 

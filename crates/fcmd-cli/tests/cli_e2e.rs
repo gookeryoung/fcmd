@@ -34,6 +34,7 @@ fn fcmd() -> Command {
     command
         .env("FCMD_HOME", base_home())
         .env_remove("FCMD_OUTPUT")
+        .env_remove("COLUMNS")
         .env_remove("NO_COLOR")
         .env_remove("CLICOLOR_FORCE");
     command
@@ -120,6 +121,7 @@ fn help_lists_every_tool() {
         "wc",
         "config",
         "completions",
+        "info",
         "tools",
         "code",
         "csv",
@@ -154,15 +156,18 @@ fn bare_invocation_prints_grouped_index_to_stderr() {
     let (code, stdout, stderr) = run(&[]);
     assert_eq!(code, 2, "没给子命令是用法错误");
     assert!(stdout.is_empty(), "用法提示应走 stderr：{stdout}");
-    assert!(stderr.contains("\n仓库\n"), "缺少仓库分组：\n{stderr}");
-    assert!(stderr.contains("\n文件\n"), "缺少文件分组：\n{stderr}");
-    assert!(stderr.contains("\n内置\n"), "缺少内置分组：\n{stderr}");
+    assert!(stderr.contains("\n仓库  adr"), "缺少仓库分组：\n{stderr}");
+    assert!(stderr.contains("\n文件  diff"), "缺少文件分组：\n{stderr}");
+    assert!(stderr.contains("\n内置  "), "缺少内置分组：\n{stderr}");
     assert!(!stderr.contains("\n开发\n"), "开发分组应已退场：\n{stderr}");
-    assert!(stderr.contains("\n  hash "), "命令应缩进两格：\n{stderr}");
+    assert!(
+        stderr.lines().count() <= 12,
+        "名称索引应压在一屏内：\n{stderr}"
+    );
 }
 
 #[test]
-fn tools_index_groups_commands_and_honors_color() {
+fn tools_index_is_a_flat_name_map() {
     let (code, stdout, _) = run(&["tools", "--color", "always"]);
     assert_eq!(code, 0);
     assert!(
@@ -178,10 +183,71 @@ fn tools_index_groups_commands_and_honors_color() {
         repo < file && file < text && text < builtin,
         "分组顺序不对：\n{stdout}"
     );
+    assert!(
+        !stdout.contains("计算摘要"),
+        "tools 只列名字，说明归 info：\n{stdout}"
+    );
 
     let (code, plain, _) = run(&["tools", "--color", "never"]);
     assert_eq!(code, 0);
     assert!(!plain.contains('\u{1b}'), "never 不能带 ANSI：\n{plain}");
+    assert!(
+        plain.lines().count() <= 12,
+        "名称索引应压在一屏内：\n{plain}"
+    );
+}
+
+#[test]
+fn info_lists_descriptions_and_can_filter_category() {
+    let (code, stdout, _) = run(&["info", "--color", "never"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains("\n仓库\n"), "每个分类单独起段：\n{stdout}");
+    assert!(stdout.contains("\n  hash  "), "缺少 hash：\n{stdout}");
+    assert!(stdout.contains("计算摘要"), "info 必须带说明：\n{stdout}");
+
+    let (code, repo, _) = run(&["info", "repo", "--color", "never"]);
+    assert_eq!(code, 0);
+    assert!(repo.contains("\n  adr "), "缺少 adr：\n{repo}");
+    assert!(!repo.contains("\n文件\n"), "分类过滤失效：\n{repo}");
+}
+
+#[test]
+fn info_unknown_category_is_usage_error() {
+    let (code, _, stderr) = run(&["info", "no-such-category"]);
+    assert_eq!(code, 2, "非法分类是用法错误");
+    assert!(
+        stderr.contains("possible values"),
+        "应列出可选分类：\n{stderr}"
+    );
+}
+
+#[test]
+fn info_json_matches_the_tools_payload() {
+    let (code, stdout, _) = run(&["info", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "info");
+    let tools = value["data"]["tools"].as_array().expect("tools 不是数组");
+
+    let (_, tools_stdout, _) = run(&["tools", "--json"]);
+    let tools_value: serde_json::Value =
+        serde_json::from_str(&tools_stdout).expect("不是合法 JSON");
+    assert_eq!(
+        tools.len(),
+        tools_value["data"]["tools"].as_array().unwrap().len(),
+        "info 与 tools 应是同一份清单"
+    );
+
+    let (_, file_stdout, _) = run(&["info", "file", "--json"]);
+    let file_value: serde_json::Value = serde_json::from_str(&file_stdout).expect("不是合法 JSON");
+    let files = file_value["data"]["tools"]
+        .as_array()
+        .expect("tools 不是数组");
+    assert!(!files.is_empty(), "文件分类不该为空");
+    assert!(
+        files.iter().all(|tool| tool["category"] == "file"),
+        "分类过滤失效：{file_stdout}"
+    );
 }
 
 #[test]

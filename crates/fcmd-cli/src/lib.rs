@@ -29,7 +29,7 @@ pub enum ColorWhen {
     version,
     about = "fcmd：Rust + Python 的命令行工具集",
     long_about = "fcmd 是一组可组合的命令行工具，统一入口、统一退出码、统一 JSON 输出。\n\
-                  用 `fcmd tools` 查看全部工具，用 `fcmd <工具> --help` 查看单个工具的用法。",
+                  用 `fcmd tools` 看工具名称索引、`fcmd info` 看一句话说明，用 `fcmd <工具> --help` 查看单个工具的用法。",
     override_usage = "fcmd [OPTIONS] <COMMAND>",
     propagate_version = true
 )]
@@ -149,7 +149,9 @@ pub enum Commands {
     /// 生成 bash / zsh / fish / PowerShell 补全脚本
     #[cfg(feature = "tool-completions")]
     Completions(tools::completions::CompletionsArgs),
-    /// 列出全部工具及其一句话说明
+    /// 列出全部工具及一句话说明（可按分类筛选）
+    Info(tools::info::InfoArgs),
+    /// 列出全部工具名称（说明见 `info`）
     Tools,
 }
 
@@ -216,6 +218,7 @@ impl Commands {
             Self::Config(_) => tools::config::NAME,
             #[cfg(feature = "tool-completions")]
             Self::Completions(_) => tools::completions::NAME,
+            Self::Info(_) => tools::info::NAME,
             Self::Tools => tools::list::NAME,
         }
     }
@@ -328,7 +331,10 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
     let Some(subcommand) = cli.command.as_ref() else {
         let ctx = Ctx::resolve(cli.json, cli.quiet, cli.verbose, mode)
             .unwrap_or_else(|_| Ctx::without_config(cli.json, cli.quiet, cli.verbose, mode));
-        Printer::new(&ctx, tools::list::NAME).block_err(&tools::list::render_index(ctx.color));
+        Printer::new(&ctx, tools::list::NAME).block_err(&tools::list::render_map(
+            ctx.color,
+            tools::list::terminal_width(),
+        ));
         return ExitCode::Usage.as_i32();
     };
 
@@ -400,6 +406,7 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Config(args) => tools::config::run(&ctx, args),
         #[cfg(feature = "tool-completions")]
         Commands::Completions(args) => tools::completions::run(&ctx, args),
+        Commands::Info(args) => tools::info::run(&ctx, args),
         Commands::Tools => tools::list::run(&ctx),
     };
 

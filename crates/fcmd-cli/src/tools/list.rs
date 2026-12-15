@@ -1,8 +1,12 @@
-//! `fcmd tools` 与裸 `fcmd` 共用的命令索引。
+//! `fcmd tools`（名称索引）与 `fcmd info`（带说明的清单）共用同一棵 clap 命令树。
 //!
 //! 名称与说明不手工维护——直接遍历 clap 命令树，帮助里有的索引里一定有；
 //! 分类来自 [`crate::registry::Category`]，按「工具分类在前、内置垫底」分组，
-//! 组内按名称排序。空分类不渲染，等工具有了自动出现（ADR 0017）。
+//! 组内按名称排序，空分类不渲染（ADR 0017 I3）。
+//!
+//! 命令多起来后「一条命令一行」会把第一屏撑满，所以 `tools` 只平铺名字
+//! （一个分类一行，超宽按前缀缩进续行），说明归 `info`。名称是 ASCII，
+//! `chars().count()` 就是显示宽度，因此这里不引 `unicode-width`。
 
 use std::fmt::Write as _;
 
@@ -15,15 +19,24 @@ pub const NAME: &str = "tools";
 
 const TAGLINE: &str = "Rust + Python 的命令行工具集";
 
+/// 分类前缀的显示宽度：标题两个汉字（4 列）+ 两个空格。折行续行也缩进这么多。
+const PREFIX_WIDTH: usize = 6;
+
+/// 读不到 `COLUMNS` 时的兜底：传统 80 列，保证 CI 与重定向输出可复现。
+const FALLBACK_WIDTH: usize = 80;
+/// 过窄的 `COLUMNS`（有的 CI 会设成个位数）不可信，按兜底走。
+const MIN_WIDTH: usize = 40;
+const MAX_WIDTH: usize = 400;
+
 #[derive(Debug, Serialize)]
-struct ToolInfo {
+pub(crate) struct ToolInfo {
     name: String,
     category: &'static str,
     about: String,
 }
 
 #[derive(Debug, Serialize)]
-struct Report {
+pub(crate) struct Report {
     tools: Vec<ToolInfo>,
 }
 
@@ -60,17 +73,26 @@ fn entries() -> Vec<Entry> {
     entries
 }
 
-/// 渲染分类索引。`color` 通常取 `ctx.color`；测试用它固定无色/有色两种形态。
-pub fn render_index(color: bool) -> String {
+/// 终端宽度：优先 `COLUMNS`，否则 80。只影响人读布局，坏值静默回落。
+pub fn terminal_width() -> usize {
+    std::env::var("COLUMNS")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|width| (MIN_WIDTH..=MAX_WIDTH).contains(width))
+        .unwrap_or(FALLBACK_WIDTH)
+}
+
+/// 名称索引：一个分类一行，名字之间两空格；超过 `width` 时缩进到名字列续行。
+///
+/// 只放名字、不放说明：说明占 18–59 个显示列，塞进同一行就只剩两三个命令，
+/// 命令一多又要滚屏。说明由 [`render_detail`] 承担（`fcmd info`）。
+pub fn render_map(color: bool, width: usize) -> String {
     let entries = entries();
-    let width = entries
-        .iter()
-        .map(|entry| entry.name.chars().count())
-        .max()
-        .unwrap_or(0);
+    let limit = width.max(MIN_WIDTH).saturating_sub(1);
 
     let mut out = String::new();
     let _ = writeln!(out, "fcmd {VERSION} · {TAGLINE}");
+    out.push('\n');
 
     for category in Category::ALL {
         let group: Vec<&Entry> = entries
@@ -81,14 +103,89 @@ pub fn render_index(color: bool) -> String {
             continue;
         }
 
+        // 先按宽度把名字分到各行，再统一上色：颜色转义不参与宽度计算。
+        let mut rows: Vec<Vec<&str>> = Vec::new();
+        let mut row: Vec<&str> = Vec::new();
+        let mut used = PREFIX_WIDTH;
+        for entry in group {
+            let name = entry.name.as_str();
+            let name_width = name.chars().count();
+            if !row.is_empty() {
+                if used + 2 + name_width > limit {
+                    rows.push(std::mem::take(&mut row));
+                    used = PREFIX_WIDTH;
+                    row.push(name);
+                    used += name_width;
+                    continue;
+                }
+                used += 2;
+            }
+            row.push(name);
+            used += name_width;
+        }
+        rows.push(row);
+
+        let style = category.style();
+        for (index, row) in rows.iter().enumerate() {
+            if index == 0 {
+                out.push_str(&style.bold().paint(category.title(), color));
+                out.push_str("  ");
+            } else {
+                out.push_str(&" ".repeat(PREFIX_WIDTH));
+            }
+            for (position, name) in row.iter().enumerate() {
+                if position > 0 {
+                    out.push_str("  ");
+                }
+                out.push_str(&style.paint(name, color));
+            }
+            out.push('\n');
+        }
+    }
+
+    let _ = writeln!(out, "\nfcmd info 看说明 · fcmd <命令> --help 看用法");
+    out
+}
+
+/// 带一句话说明的清单。`only` 给定时只渲染该分类；空分类留一行提示（I3）。
+pub fn render_detail(color: bool, only: Option<Category>) -> String {
+    let entries = entries();
+    let name_column = entries
+        .iter()
+        .map(|entry| entry.name.chars().count())
+        .max()
+        .unwrap_or(0);
+
+    let mut out = String::new();
+    let _ = writeln!(out, "fcmd {VERSION} · {TAGLINE}");
+    let mut rendered = 0usize;
+
+    for category in Category::ALL {
+        if only.is_some_and(|wanted| wanted != category) {
+            continue;
+        }
+        let group: Vec<&Entry> = entries
+            .iter()
+            .filter(|entry| entry.category == category)
+            .collect();
+        if group.is_empty() {
+            continue;
+        }
+        rendered += 1;
+
         out.push('\n');
         let title = category.style().bold().paint(category.title(), color);
         let _ = writeln!(out, "{title}");
         for entry in group {
-            let name = format!("{:<width$}", entry.name, width = width);
+            let name = format!("{:<name_column$}", entry.name);
             let name = category.style().paint(&name, color);
             let _ = writeln!(out, "  {name}  {}", entry.about);
         }
+    }
+
+    if rendered == 0 {
+        out.push('\n');
+        out.push_str("（该分类暂无工具）\n");
     }
 
     out.push('\n');
@@ -99,24 +196,30 @@ pub fn render_index(color: bool) -> String {
     out
 }
 
+/// `--json` 的载荷：`tools` 与 `info` 同一份形状，脚本可以互换。
+pub(crate) fn report(only: Option<Category>) -> Report {
+    let tools = entries()
+        .into_iter()
+        .filter(|entry| match only {
+            Some(wanted) => entry.category == wanted,
+            None => true,
+        })
+        .map(|entry| ToolInfo {
+            name: entry.name,
+            category: entry.category.id(),
+            about: entry.about,
+        })
+        .collect();
+    Report { tools }
+}
+
 pub fn run(ctx: &Ctx) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
-    let entries = entries();
-
     if printer.is_json() {
-        let tools: Vec<ToolInfo> = entries
-            .iter()
-            .map(|entry| ToolInfo {
-                name: entry.name.clone(),
-                category: entry.category.id(),
-                about: entry.about.clone(),
-            })
-            .collect();
-        printer.data(&Report { tools });
+        printer.data(&report(None));
     } else {
-        printer.block(&render_index(ctx.color));
+        printer.block(&render_map(ctx.color, terminal_width()));
     }
-
     Ok(())
 }
 
@@ -124,9 +227,72 @@ pub fn run(ctx: &Ctx) -> ToolResult {
 mod tests {
     use super::*;
 
+    /// 地图里非空行的顺序：标题、六个分类、页脚。
+    fn map_rows(text: &str) -> Vec<&str> {
+        text.lines().filter(|line| !line.is_empty()).collect()
+    }
+
     #[test]
-    fn index_puts_builtin_last_and_indents_tools() {
-        let text = render_index(false);
+    fn map_has_one_row_per_category() {
+        let text = render_map(false, 120);
+        let rows = map_rows(&text);
+        assert_eq!(rows.len(), 8, "应为「标题 + 六个分类 + 页脚」：\n{text}");
+        assert!(rows[1].starts_with("仓库  adr"), "仓库行：\n{text}");
+        assert!(rows[2].starts_with("文件  diff"), "文件行：\n{text}");
+        assert!(rows[6].starts_with("内置  "), "内置行：\n{text}");
+        assert!(rows[7].starts_with("fcmd info "), "页脚：\n{text}");
+    }
+
+    #[test]
+    fn map_keeps_category_order() {
+        let text = render_map(false, 120);
+        let position = |prefix: &str| {
+            text.find(prefix)
+                .unwrap_or_else(|| panic!("缺少 {prefix}：\n{text}"))
+        };
+        assert!(position("仓库  ") < position("文件  "));
+        assert!(position("文件  ") < position("数据  "));
+        assert!(position("文本  ") < position("内置  "));
+    }
+
+    #[test]
+    fn map_is_plain_without_color() {
+        let text = render_map(false, 80);
+        assert!(!text.contains('\u{1b}'), "无色模式不应有 ANSI：\n{text}");
+        for line in text.lines() {
+            assert!(!line.ends_with(' '), "不要尾随空格：{line:?}");
+        }
+    }
+
+    #[test]
+    fn map_colors_titles_and_names() {
+        let text = render_map(true, 80);
+        assert!(text.contains("\u{1b}[1;32m仓库"), "仓库标题应为加粗绿色");
+        assert!(text.contains("\u{1b}[34mhash"), "文件命令应为蓝色");
+        assert!(text.contains("\u{1b}[90mtools"), "内置命令应为亮黑");
+    }
+
+    #[test]
+    fn map_fits_width_and_wraps_when_narrow() {
+        for width in [40usize, 60, 80, 120] {
+            let text = render_map(false, width);
+            for line in text.lines().filter(|line| !line.starts_with("fcmd info")) {
+                assert!(line.chars().count() <= width, "{width} 列下超宽：{line:?}");
+            }
+        }
+
+        // 40 列下文件分类放不下，必须缩进续行。
+        let text = render_map(false, 40);
+        let wrapped = text
+            .lines()
+            .filter(|line| line.starts_with("      "))
+            .count();
+        assert!(wrapped > 0, "窄终端应折行：\n{text}");
+    }
+
+    #[test]
+    fn detail_puts_builtin_last_and_indents_tools() {
+        let text = render_detail(false, None);
         let repo = text.find("\n仓库\n").expect("缺少仓库分组");
         let file = text.find("\n文件\n").expect("缺少文件分组");
         let text_group = text.find("\n文本\n").expect("缺文本分组");
@@ -138,13 +304,13 @@ mod tests {
     }
 
     #[test]
-    fn index_is_plain_without_color() {
-        assert!(!render_index(false).contains('\u{1b}'));
+    fn detail_is_plain_without_color() {
+        assert!(!render_detail(false, None).contains('\u{1b}'));
     }
 
     #[test]
-    fn index_colors_headers_and_names() {
-        let text = render_index(true);
+    fn detail_colors_headers_and_names() {
+        let text = render_detail(true, None);
         assert!(
             text.contains("\u{1b}[1;32m"),
             "分组标题应为加粗绿色：\n{text}"
@@ -154,11 +320,39 @@ mod tests {
     }
 
     #[test]
-    fn empty_categories_are_not_rendered() {
-        let text = render_index(false);
+    fn detail_skips_empty_categories() {
+        let text = render_detail(false, None);
         // image / other 当前没有工具，标题不该出现。
         assert!(!text.contains("\n图像\n"), "空分类图像不应渲染：\n{text}");
         assert!(!text.contains("\n其他\n"), "兜底分类不应渲染：\n{text}");
+    }
+
+    #[test]
+    fn detail_can_filter_one_category() {
+        let text = render_detail(false, Some(Category::Repo));
+        assert!(text.contains("\n仓库\n"), "缺少仓库分组：\n{text}");
+        assert!(text.contains("\n  adr "), "缺少 adr：\n{text}");
+        assert!(!text.contains("\n文件\n"), "不该出现其他分组：\n{text}");
+        assert!(!text.contains("\n内置\n"), "不该出现其他分组：\n{text}");
+    }
+
+    #[test]
+    fn detail_of_empty_category_says_so() {
+        let text = render_detail(false, Some(Category::Image));
+        assert!(text.contains("暂无工具"), "空分类应留提示：\n{text}");
+    }
+
+    #[test]
+    fn report_filters_by_category() {
+        let all = report(None).tools.len();
+        let repo = report(Some(Category::Repo)).tools.len();
+        assert!(repo > 0 && repo < all, "全量 {all}，仓库 {repo}");
+        assert!(
+            report(Some(Category::Repo))
+                .tools
+                .iter()
+                .all(|tool| tool.category == "repo")
+        );
     }
 
     #[test]

@@ -62,7 +62,7 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
    （[S0003](specs/0003-tool-contracts-text-data.md) / [S0004](specs/0004-tool-contracts-dev-files.md) /
    [S0005](specs/0005-tool-contracts-governance.md)）补 `data`、错误与退出码；用户可见行为写进 `README.md`。
 
-不需要改：`fcmd tools`、`--help`、版本号、CI 配置。漏掉第 2–5 步任一处，`make feature-matrix`
+不需要改：`fcmd tools` / `fcmd info`、`--help`、版本号、CI 配置。漏掉第 2–5 步任一处，`make feature-matrix`
 会在 full 或最小构建里报错。
 
 ## 5. 测试布局

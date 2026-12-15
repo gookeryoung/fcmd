@@ -1,7 +1,7 @@
 # S0005 治理与发布工具契约
 
 规格编号：S0005
-来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`
+来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/tools/info.rs`
 最后核对：2026-12-15
 相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)
 相关约束：H5、H6、H7
@@ -132,12 +132,26 @@ scope = "build"
 - 参数是 `bash` / `zsh` / `fish` / `powershell` / `elvish`；
 - 文本模式把脚本原样写到 stdout，不修改任何 rc 文件；`--json` 把脚本放进信封。
 
+### `info`
+
+```json
+{"tools":[{"name":"hash","category":"file","about":"计算摘要：文件、目录批量或标准输入"}]}
+```
+
+- 位置参数可选：`repo` / `file` / `data` / `calc` / `text` / `image` / `other` / `builtin`，只列该分类；
+  非法取值由 clap 报用法错误（退出 2）；
+- 与 `tools` 同一份数据与顺序（分类顺序 + 组内名称），区别只在文本模式：`info` 带一句话说明，
+  `tools` 只平铺名称；
+- 空分类在文本模式下留一行「（该分类暂无工具）」，`--json` 为空数组。
+
 ### `tools`
 
 ```json
 {"tools":[{"name":"hash","category":"file","about":"计算摘要：文件、目录批量或标准输入"}]}
 ```
 
+- 文本模式是名称索引：一个分类一行，名字之间两空格，超过终端宽度（`COLUMNS`，缺省 80）时缩进续行；
+  说明见 `info`；
 - 数组顺序与文本索引一致：先按分类（仓库 → 文件 → 数据 → 计算 → 文本 → 图像 → 内置），组内按名称；
 - `category` 是稳定 id（`repo` / `file` / `data` / `calc` / `text` / `image` / `builtin`），中文标题只用于文本模式；
   分类口径与归属见 [ADR 0017](../adr/0017-command-categories.md)；

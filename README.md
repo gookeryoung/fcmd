@@ -66,12 +66,14 @@ sh install.sh
 | `fcmd stat` | 均值、中位数、百分位、样本方差与标准差（文件或标准输入） |
 | `fcmd config` | 读写 `$FCMD_HOME/config.toml`（`output` / `color` / `quiet`） |
 | `fcmd completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
-| `fcmd tools` | 工具索引：按分类分组（内置垫底），直接遍历 clap 命令树，不会漂 |
+| `fcmd info` | 全部工具及一句话说明，可按分类筛选（`repo` / `file` / `data` / `calc` / `text` / `builtin`） |
+| `fcmd tools` | 工具名称索引：一个分类一行；`--json` 给脚本 |
 
-不带参数运行 `fcmd` 会打印同一份分类索引；终端里默认着色，遵循 `NO_COLOR` 与 `--color`。
+不带参数运行 `fcmd` 会打印同一份名称索引（一屏内看完）；说明用 `fcmd info [分类]`，
+终端里默认着色，遵循 `NO_COLOR` 与 `--color`。
 
 > 上表是默认构建（wheel 与 `cargo build`）的全集。独立二进制可以用 Cargo feature 裁剪工具，
-> `fcmd tools` 与 `--help` 只列编译进来的命令；`tools` 始终存在，wheel 始终全量（ADR 0014）。
+> `fcmd tools`、`fcmd info` 与 `--help` 只列编译进来的命令；`tools` 与 `info` 始终存在，wheel 始终全量（ADR 0014）。
 
 设计约束只有三条：**一个入口**（不按工具拆 PyPI 包）、**一套退出码**、**每个工具都有 `--json`**。
 
