@@ -54,11 +54,17 @@ MINISIGN_SECRET_KEY: |
 ```bash
 fcmd release           # 预演：预检 + 计划，不写文件、不跑门禁、不联网
 fcmd release --check   # 只跑预检：给 CI 定时判断现在能不能发版
+fcmd release --status  # 只读自查：产物在本地 / Release / PyPI 三处的状态
 fcmd release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 → tag → 推送
 ```
 
 `--check` 不列步骤、不写文件、不联网：退出 0 表示当前可发（警告不阻断），退出 3 表示有阻断项，
 明细在 `--json` 的 `checks[]`（失败时在 `error.details[]`）。
+
+`--status` 联网查 CNB Release 与 PyPI（要 `CNB_TOKEN`），把 15 个 Release 附件列成一张表，
+本地 / Release / PyPI 三列各算各的（`·` 表示这一处没有，`—` 表示这个文件本来就不上 PyPI）。
+三处齐全退 0；缺件退 5，缺口在表下面点名，明细在 `--json` 的 `error.details.rows[]`。
+发版卡住时先跑它，比翻流水线日志快。
 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
 非 `main` 分支、草稿或骨架未审阅的说明只提示不阻断。`--apply` 会依次完成版本同步、说明草稿、
@@ -178,6 +184,7 @@ fcmd release --ci verify-windows
 
 ## 5. 发布后核对
 
+- [ ] `fcmd release --status` 退 0（三处齐全；缺件它会把名字点出来）；
 - [ ] `uvx fcmd --version` 输出新版本（换一台没装过 fcmd 的机器）；
 - [ ] `uvx fcmd doctor` 在 Windows 与 Linux 各跑一次；
 - [ ] `fcmd release --ci verify-release` 与 `fcmd release --ci verify-windows` 均通过：PyPI 覆盖 `win_amd64` /

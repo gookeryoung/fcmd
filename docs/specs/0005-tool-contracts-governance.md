@@ -94,10 +94,10 @@ fcmd bump [X.Y.Z] [--root DIR] [--dry-run] [--force]
 
 ### `release`
 
-`release` 是发版工具：默认只读预演；`--apply` 按顺序跑完全部步骤（版本同步 → 说明草稿 → 门禁 → 提交 → tag → 推送），没有中间档位。`--check` 只跑预检，供 CI 定时判断「现在能不能发版」：不列步骤、不写文件、不联网（[ADR 0016](../adr/0016-release-command.md)）。当前识别 fcmd 与 speeda 两种仓库布局（[ADR 0016](../adr/0016-release-command.md)）。开关口径与 [S0001](0001-cli-contract.md) 的「变更类工具开关」一致：本工具是「默认预演 + `--apply`」那一类，不引入 `--dry-run` 主名（[ADR 0019](../adr/0019-dry-run-apply-convention.md)）。
+`release` 是发版工具：默认只读预演；`--apply` 按顺序跑完全部步骤（版本同步 → 说明草稿 → 门禁 → 提交 → tag → 推送），没有中间档位。`--check` 只跑预检，供 CI 定时判断「现在能不能发版」：不列步骤、不写文件、不联网（[ADR 0016](../adr/0016-release-command.md)）。`--status` 只读自查：联网读 CNB Release 与 PyPI，把 15 个 Release 附件按「本地 `dist/` / Release / PyPI」三列列出；三处齐全退 0，缺件退 5，缺口同时进 `error.details.missing`。当前识别 fcmd 与 speeda 两种仓库布局（[ADR 0016](../adr/0016-release-command.md)）。开关口径与 [S0001](0001-cli-contract.md) 的「变更类工具开关」一致：本工具是「默认预演 + `--apply`」那一类，不引入 `--dry-run` 主名（[ADR 0019](../adr/0019-dry-run-apply-convention.md)）。
 
 ```text
-fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--check] [--remote NAME] [--no-gates] [--notes-refresh]
+fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--check] [--status] [--remote NAME] [--no-gates] [--notes-refresh]
 ```
 
 ```json
