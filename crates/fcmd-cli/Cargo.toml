@@ -46,3 +46,4 @@ fcmd-core = { path = "../fcmd-core" }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = { workspace = true, optional = true }
+toml.workspace = true

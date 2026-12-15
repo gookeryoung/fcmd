@@ -1014,3 +1014,60 @@ fn toolchain_unknown_layout_is_precondition() {
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
     assert_eq!(value["error"]["kind"], "precondition");
 }
+
+#[test]
+fn toolchain_reads_project_manifest() {
+    let dir = std::env::temp_dir().join(format!(
+        "fcmd-e2e-toolchain-manifest-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("建临时目录");
+    std::fs::write(
+        dir.join("toolchain.toml"),
+        "[[tool]]\nid = \"git\"\nmin = \"1.0\"\nwhy = \"版本管理\"\n\n\
+         [[tool]]\nid = \"definitely-not-a-real-command-fcmd\"\noptional = true\n",
+    )
+    .expect("写清单");
+    let dir_text = dir.to_str().expect("路径不是 UTF-8");
+
+    let value = toolchain_json(&["toolchain", "--json", "--advisory", "--root", dir_text]);
+    assert_eq!(value["data"]["profile"], "manifest");
+    assert!(
+        value["data"]["manifest"]
+            .as_str()
+            .unwrap()
+            .ends_with("toolchain.toml")
+    );
+
+    let checks = value["data"]["checks"].as_array().expect("checks 不是数组");
+    let git = checks
+        .iter()
+        .find(|check| check["id"] == "git")
+        .expect("缺 git");
+    assert_eq!(git["why"], "版本管理");
+    let missing = checks
+        .iter()
+        .find(|check| check["id"] == "definitely-not-a-real-command-fcmd")
+        .expect("缺可选项");
+    assert_eq!(missing["status"], "warn");
+}
+
+#[test]
+fn toolchain_rejects_broken_manifest() {
+    let dir = std::env::temp_dir().join(format!("fcmd-e2e-toolchain-bad-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("建临时目录");
+    std::fs::write(
+        dir.join("toolchain.toml"),
+        "[[tool]]\nid = \"git\"\nscope = \"nope\"\n",
+    )
+    .expect("写清单");
+    let dir_text = dir.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, _) = run(&["toolchain", "--json", "--root", dir_text]);
+    assert_eq!(code, 4, "清单写错属于数据错误");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+    assert!(value["data"].is_null(), "错误信封里不该先打一份 data");
+}

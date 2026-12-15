@@ -13,7 +13,7 @@ use std::process::Command;
 use clap::{Args, ValueEnum};
 use fcmd_core::style::Style;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const NAME: &str = "toolchain";
 
@@ -29,6 +29,10 @@ pub struct ToolchainArgs {
     /// 仓库画像（默认按目录自动识别）
     #[arg(long, value_enum, default_value_t = Profile::Auto)]
     pub profile: Profile,
+
+    /// 项目自带的清单（TOML）；给了就忽略画像识别
+    #[arg(long, value_name = "FILE")]
+    pub manifest: Option<PathBuf>,
 
     /// 校验范围：core 最窄，all 最全
     #[arg(long, value_enum, default_value_t = Scope::All)]
@@ -155,7 +159,7 @@ enum Check {
     Oras,
 }
 
-struct Spec {
+struct SpecDef {
     id: &'static str,
     scope: Scope,
     /// 缺失只 warn，不挡退出码
@@ -169,8 +173,76 @@ struct Spec {
     fix: &'static str,
 }
 
-const SPEEDA_SPECS: &[Spec] = &[
-    Spec {
+/// 运行期的工具要求：静态画像与 `toolchain.toml` 都归一到这里。
+#[derive(Debug, Clone)]
+struct Spec {
+    id: String,
+    scope: Scope,
+    optional: bool,
+    os: Option<Os>,
+    why: String,
+    check: CheckRt,
+    fix: String,
+}
+
+/// 运行期检查种类：与 [`Check`] 一一对应，只把借用字符串换成 owned。
+#[derive(Debug, Clone)]
+enum CheckRt {
+    Cmd {
+        min: Option<String>,
+        pin: Option<String>,
+    },
+    Bash,
+    CargoClippy,
+    PowerShell,
+    Python,
+    Env,
+    GitRemote,
+    Msvc,
+    WebView2,
+    SevenZip,
+    NsisCache,
+    Dir {
+        rel: String,
+    },
+    Oras,
+}
+
+impl From<&SpecDef> for Spec {
+    fn from(def: &SpecDef) -> Self {
+        Self {
+            id: def.id.to_string(),
+            scope: def.scope,
+            optional: def.optional,
+            os: def.os,
+            why: def.why.to_string(),
+            check: match def.check {
+                Check::Cmd { min, pin } => CheckRt::Cmd {
+                    min: min.map(str::to_string),
+                    pin: pin.map(str::to_string),
+                },
+                Check::Bash => CheckRt::Bash,
+                Check::CargoClippy => CheckRt::CargoClippy,
+                Check::PowerShell => CheckRt::PowerShell,
+                Check::Python => CheckRt::Python,
+                Check::Env => CheckRt::Env,
+                Check::GitRemote => CheckRt::GitRemote,
+                Check::Msvc => CheckRt::Msvc,
+                Check::WebView2 => CheckRt::WebView2,
+                Check::SevenZip => CheckRt::SevenZip,
+                Check::NsisCache => CheckRt::NsisCache,
+                Check::Dir { rel } => CheckRt::Dir {
+                    rel: rel.to_string(),
+                },
+                Check::Oras => CheckRt::Oras,
+            },
+            fix: def.fix.to_string(),
+        }
+    }
+}
+
+const SPEEDA_SPECS: &[SpecDef] = &[
+    SpecDef {
         id: "bash",
         scope: Scope::Core,
         optional: false,
@@ -179,7 +251,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         check: Check::Bash,
         fix: "winget install --id Git.Git -e（提供 Git Bash） / apt-get install -y bash",
     },
-    Spec {
+    SpecDef {
         id: "make",
         scope: Scope::Core,
         optional: false,
@@ -191,7 +263,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         },
         fix: "scoop install make / choco install make / apt-get install -y make",
     },
-    Spec {
+    SpecDef {
         id: "git",
         scope: Scope::Core,
         optional: false,
@@ -203,7 +275,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         },
         fix: "winget install --id Git.Git -e / apt-get install -y git",
     },
-    Spec {
+    SpecDef {
         id: "node",
         scope: Scope::Core,
         optional: false,
@@ -215,7 +287,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         },
         fix: "winget install --id OpenJS.NodeJS.LTS -e / nvm install 22",
     },
-    Spec {
+    SpecDef {
         id: "npm",
         scope: Scope::Core,
         optional: false,
@@ -227,7 +299,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         },
         fix: "随 Node 安装",
     },
-    Spec {
+    SpecDef {
         id: "cargo",
         scope: Scope::Core,
         optional: false,
@@ -239,7 +311,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         },
         fix: "bash scripts/install-rust.sh（或 rustup）",
     },
-    Spec {
+    SpecDef {
         id: "rustc",
         scope: Scope::Core,
         optional: false,
@@ -251,7 +323,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         },
         fix: "rustup（或 bash scripts/install-rust.sh）",
     },
-    Spec {
+    SpecDef {
         id: "rustfmt",
         scope: Scope::Core,
         optional: false,
@@ -263,7 +335,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         },
         fix: "rustup component add rustfmt",
     },
-    Spec {
+    SpecDef {
         id: "clippy",
         scope: Scope::Core,
         optional: false,
@@ -272,7 +344,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         check: Check::CargoClippy,
         fix: "rustup component add clippy",
     },
-    Spec {
+    SpecDef {
         id: "webview2",
         scope: Scope::Core,
         optional: true,
@@ -281,7 +353,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         check: Check::WebView2,
         fix: "winget install --id Microsoft.EdgeWebView2Runtime -e",
     },
-    Spec {
+    SpecDef {
         id: "git-remote",
         scope: Scope::Core,
         optional: true,
@@ -290,7 +362,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         check: Check::GitRemote,
         fix: "git remote add origin <url>",
     },
-    Spec {
+    SpecDef {
         id: "powershell",
         scope: Scope::Build,
         optional: false,
@@ -299,7 +371,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         check: Check::PowerShell,
         fix: "装 Windows PowerShell 5.1 或 pwsh 7（winget install --id Microsoft.PowerShell -e）",
     },
-    Spec {
+    SpecDef {
         id: "msvc",
         scope: Scope::Build,
         optional: false,
@@ -308,7 +380,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         check: Check::Msvc,
         fix: "winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override \"--add Microsoft.VisualStudio.Workload.VCTools\"",
     },
-    Spec {
+    SpecDef {
         id: "7z",
         scope: Scope::Build,
         optional: false,
@@ -317,7 +389,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         check: Check::SevenZip,
         fix: "winget install --id 7zip.7zip -e（完整安装包含 SFX 模块）",
     },
-    Spec {
+    SpecDef {
         id: "nsis",
         scope: Scope::Build,
         optional: true,
@@ -326,7 +398,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         check: Check::NsisCache,
         fix: "联网跑一次 tauri build（缓存到 %LOCALAPPDATA%\\tauri\\NSIS）",
     },
-    Spec {
+    SpecDef {
         id: "ui-deps",
         scope: Scope::Build,
         optional: true,
@@ -337,7 +409,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         },
         fix: "npm --prefix apps/desktop ci",
     },
-    Spec {
+    SpecDef {
         id: "oras",
         scope: Scope::Release,
         optional: false,
@@ -346,7 +418,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         check: Check::Oras,
         fix: "首次 make publish 自动下载，或 scoop install oras",
     },
-    Spec {
+    SpecDef {
         id: "CNB_TOKEN",
         scope: Scope::Release,
         optional: true,
@@ -355,7 +427,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         check: Check::Env,
         fix: "CNB 个人设置里建 registry-package 读写令牌，再设为环境变量",
     },
-    Spec {
+    SpecDef {
         id: "tar",
         scope: Scope::Build,
         optional: false,
@@ -367,7 +439,7 @@ const SPEEDA_SPECS: &[Spec] = &[
         },
         fix: "apt-get install -y tar",
     },
-    Spec {
+    SpecDef {
         id: "cc",
         scope: Scope::Build,
         optional: false,
@@ -381,8 +453,8 @@ const SPEEDA_SPECS: &[Spec] = &[
     },
 ];
 
-const FCMD_SPECS: &[Spec] = &[
-    Spec {
+const FCMD_SPECS: &[SpecDef] = &[
+    SpecDef {
         id: "bash",
         scope: Scope::Core,
         optional: false,
@@ -391,7 +463,7 @@ const FCMD_SPECS: &[Spec] = &[
         check: Check::Bash,
         fix: "winget install --id Git.Git -e（提供 Git Bash） / apt-get install -y bash",
     },
-    Spec {
+    SpecDef {
         id: "make",
         scope: Scope::Core,
         optional: false,
@@ -403,7 +475,7 @@ const FCMD_SPECS: &[Spec] = &[
         },
         fix: "scoop install make / choco install make / apt-get install -y make",
     },
-    Spec {
+    SpecDef {
         id: "git",
         scope: Scope::Core,
         optional: false,
@@ -415,7 +487,7 @@ const FCMD_SPECS: &[Spec] = &[
         },
         fix: "winget install --id Git.Git -e / apt-get install -y git",
     },
-    Spec {
+    SpecDef {
         id: "cargo",
         scope: Scope::Core,
         optional: false,
@@ -427,7 +499,7 @@ const FCMD_SPECS: &[Spec] = &[
         },
         fix: "rustup（MSRV 1.90）",
     },
-    Spec {
+    SpecDef {
         id: "rustc",
         scope: Scope::Core,
         optional: false,
@@ -439,7 +511,7 @@ const FCMD_SPECS: &[Spec] = &[
         },
         fix: "rustup（MSRV 1.90）",
     },
-    Spec {
+    SpecDef {
         id: "rustfmt",
         scope: Scope::Core,
         optional: false,
@@ -451,7 +523,7 @@ const FCMD_SPECS: &[Spec] = &[
         },
         fix: "rustup component add rustfmt",
     },
-    Spec {
+    SpecDef {
         id: "clippy",
         scope: Scope::Core,
         optional: false,
@@ -460,7 +532,7 @@ const FCMD_SPECS: &[Spec] = &[
         check: Check::CargoClippy,
         fix: "rustup component add clippy",
     },
-    Spec {
+    SpecDef {
         id: "git-remote",
         scope: Scope::Core,
         optional: true,
@@ -469,7 +541,7 @@ const FCMD_SPECS: &[Spec] = &[
         check: Check::GitRemote,
         fix: "git remote add origin <url>",
     },
-    Spec {
+    SpecDef {
         id: "python",
         scope: Scope::Build,
         optional: true,
@@ -478,7 +550,7 @@ const FCMD_SPECS: &[Spec] = &[
         check: Check::Python,
         fix: "装 Python 3.9+（或让 uv 提供：make wheel 走 uv）",
     },
-    Spec {
+    SpecDef {
         id: "uv",
         scope: Scope::Build,
         optional: true,
@@ -490,7 +562,7 @@ const FCMD_SPECS: &[Spec] = &[
         },
         fix: "winget install --id astral-sh.uv -e / curl -LsSf https://astral.sh/uv/install.sh | sh",
     },
-    Spec {
+    SpecDef {
         id: "cargo-audit",
         scope: Scope::Release,
         optional: true,
@@ -507,7 +579,7 @@ const FCMD_SPECS: &[Spec] = &[
 struct ProfileDef {
     id: &'static str,
     title: &'static str,
-    specs: &'static [Spec],
+    specs: &'static [SpecDef],
 }
 
 const FCMD_PROFILE: ProfileDef = ProfileDef {
@@ -548,12 +620,12 @@ impl std::fmt::Display for Status {
 
 #[derive(Debug, Serialize)]
 struct CheckResult {
-    id: &'static str,
+    id: String,
     status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     version: Option<String>,
     detail: String,
-    why: &'static str,
+    why: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     fix: Option<String>,
 }
@@ -573,6 +645,9 @@ struct Report {
     root: String,
     scope: &'static str,
     os: &'static str,
+    /// 自定义清单的路径；内置画像不出现。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manifest: Option<String>,
     checks: Vec<CheckResult>,
     summary: Summary,
 }
@@ -625,13 +700,28 @@ impl Outcome {
 pub fn run(ctx: &Ctx, args: &ToolchainArgs, _verbosity: u8) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let root = resolve_root(&args.root)?;
-    let profile = resolve_profile(&root, args.profile)?;
+    let resolved = resolve(&root, args)?;
     let os = Os::current();
+
+    let (profile_id, title, specs, manifest) = match &resolved {
+        Resolved::Builtin(profile) => (
+            profile.id,
+            profile.title,
+            profile.specs.iter().map(Spec::from).collect::<Vec<_>>(),
+            None,
+        ),
+        Resolved::Manifest { path, specs } => (
+            "manifest",
+            "自定义清单（toolchain.toml）",
+            specs.clone(),
+            Some(path.display().to_string()),
+        ),
+    };
 
     let mut summary = Summary::default();
     let mut checks = Vec::new();
 
-    for spec in profile.specs {
+    for spec in &specs {
         if !args.scope.covers(spec.scope) || spec.os.is_some_and(|required| required != os) {
             summary.skipped += 1;
             continue;
@@ -644,21 +734,22 @@ pub fn run(ctx: &Ctx, args: &ToolchainArgs, _verbosity: u8) -> ToolResult {
             Status::Fail => summary.fail += 1,
         }
         checks.push(CheckResult {
-            id: spec.id,
+            id: spec.id.clone(),
             status: outcome.status,
             version: outcome.version,
             detail: outcome.detail,
-            why: spec.why,
+            why: spec.why.clone(),
             fix: outcome.fix,
         });
     }
 
     let report = Report {
-        profile: profile.id,
-        title: profile.title,
+        profile: profile_id,
+        title,
         root: root.display().to_string(),
         scope: args.scope.id(),
         os: os.id(),
+        manifest,
         checks,
         summary,
     };
@@ -760,20 +851,54 @@ fn resolve_root(given: &Path) -> Result<PathBuf, FcmdError> {
     }
 }
 
-fn resolve_profile(root: &Path, requested: Profile) -> Result<&'static ProfileDef, FcmdError> {
-    match requested {
-        Profile::Fcmd => Ok(&FCMD_PROFILE),
-        Profile::Speeda => Ok(&SPEEDA_PROFILE),
-        Profile::Auto => match detect(root) {
-            Some(Profile::Speeda) => Ok(&SPEEDA_PROFILE),
-            Some(_) => Ok(&FCMD_PROFILE),
-            None => Err(FcmdError::precondition(format!(
-                "{} 既不是 fcmd 也不是 speeda 仓库：找不到 crates/fcmd-core 或 apps/desktop/src-tauri/tauri.conf.json；\
-                 别的项目用 `--profile` 指定画像",
-                root.display()
-            ))),
-        },
+enum Resolved {
+    Builtin(&'static ProfileDef),
+    Manifest { path: PathBuf, specs: Vec<Spec> },
+}
+
+/// 解析口径：`--manifest` > `--profile` > 已知仓库布局 > `<root>/toolchain.toml`。
+fn resolve(root: &Path, args: &ToolchainArgs) -> Result<Resolved, FcmdError> {
+    if let Some(path) = &args.manifest {
+        let path = if path.is_absolute() {
+            path.clone()
+        } else {
+            std::env::current_dir()
+                .map_err(|err| FcmdError::failure(format!("取不到当前目录：{err}")))?
+                .join(path)
+        };
+        return Ok(Resolved::Manifest {
+            specs: load_manifest(&path)?,
+            path,
+        });
     }
+
+    match args.profile {
+        Profile::Fcmd => return Ok(Resolved::Builtin(&FCMD_PROFILE)),
+        Profile::Speeda => return Ok(Resolved::Builtin(&SPEEDA_PROFILE)),
+        Profile::Auto => {}
+    }
+
+    if let Some(profile) = detect(root) {
+        return Ok(Resolved::Builtin(match profile {
+            Profile::Speeda => &SPEEDA_PROFILE,
+            _ => &FCMD_PROFILE,
+        }));
+    }
+
+    let manifest = root.join("toolchain.toml");
+    if manifest.is_file() {
+        let specs = load_manifest(&manifest)?;
+        return Ok(Resolved::Manifest {
+            path: manifest,
+            specs,
+        });
+    }
+
+    Err(FcmdError::precondition(format!(
+        "{} 既不是 fcmd 也不是 speeda 仓库，也没有 toolchain.toml；\
+         用 `--profile` 指定内置画像，或用 `--manifest` 指定清单",
+        root.display()
+    )))
 }
 
 fn detect(root: &Path) -> Option<Profile> {
@@ -792,21 +917,142 @@ fn detect(root: &Path) -> Option<Profile> {
     None
 }
 
+/// `toolchain.toml`：项目自己声明要检查什么，不必往 fcmd 里加画像。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestDoc {
+    #[serde(default)]
+    tool: Vec<ManifestTool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestTool {
+    id: String,
+    #[serde(default)]
+    min: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    optional: bool,
+    #[serde(default)]
+    why: Option<String>,
+    #[serde(default)]
+    fix: Option<String>,
+    #[serde(default)]
+    os: Option<String>,
+    #[serde(default)]
+    env: bool,
+    #[serde(default)]
+    dir: Option<String>,
+}
+
+fn load_manifest(path: &Path) -> Result<Vec<Spec>, FcmdError> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|err| FcmdError::failure(format!("读不了 {}：{err}", path.display())))?;
+    let doc: ManifestDoc = toml::from_str(&text).map_err(|err| {
+        FcmdError::data(format!(
+            "{} 不是合法的 toolchain.toml：{err}",
+            path.display()
+        ))
+    })?;
+    if doc.tool.is_empty() {
+        return Err(FcmdError::data(format!(
+            "{} 里没有 [[tool]] 条目",
+            path.display()
+        )));
+    }
+
+    let mut specs = Vec::with_capacity(doc.tool.len());
+    for (index, item) in doc.tool.into_iter().enumerate() {
+        let spec = build_spec(item, index)?;
+        if specs.iter().any(|existing: &Spec| existing.id == spec.id) {
+            return Err(FcmdError::data(format!("[[tool]] 的 id 重复：{}", spec.id)));
+        }
+        specs.push(spec);
+    }
+    Ok(specs)
+}
+
+fn build_spec(item: ManifestTool, index: usize) -> Result<Spec, FcmdError> {
+    let id = item.id.trim().to_string();
+    if id.is_empty() {
+        return Err(FcmdError::data(format!(
+            "第 {} 个 [[tool]] 缺少 id",
+            index + 1
+        )));
+    }
+
+    let scope = match item.scope.as_deref().unwrap_or("core") {
+        "core" => Scope::Core,
+        "build" => Scope::Build,
+        "release" => Scope::Release,
+        other => {
+            return Err(FcmdError::data(format!(
+                "{id}：scope 只能是 core / build / release，收到 {other}"
+            )));
+        }
+    };
+
+    let os = match item.os.as_deref().unwrap_or("any") {
+        "any" => None,
+        "windows" => Some(Os::Windows),
+        "unix" => Some(Os::Unix),
+        other => {
+            return Err(FcmdError::data(format!(
+                "{id}：os 只能是 any / windows / unix，收到 {other}"
+            )));
+        }
+    };
+
+    if item.env && item.dir.is_some() {
+        return Err(FcmdError::data(format!("{id}：env 与 dir 不能同时设置")));
+    }
+    if item.min.is_some() && (item.env || item.dir.is_some()) {
+        return Err(FcmdError::data(format!("{id}：min 只用于命令检查")));
+    }
+
+    let check = if item.env {
+        CheckRt::Env
+    } else if let Some(dir) = item.dir {
+        CheckRt::Dir { rel: dir }
+    } else {
+        CheckRt::Cmd {
+            min: item.min,
+            pin: None,
+        }
+    };
+
+    Ok(Spec {
+        why: item
+            .why
+            .unwrap_or_else(|| format!("{id} 是项目声明的外部依赖")),
+        fix: item
+            .fix
+            .unwrap_or_else(|| format!("装好 {id} 后重试（按项目文档）")),
+        id,
+        scope,
+        optional: item.optional,
+        os,
+        check,
+    })
+}
+
 fn evaluate(spec: &Spec, root: &Path) -> Outcome {
-    match spec.check {
-        Check::Cmd { min, pin } => check_command(spec, min, pin),
-        Check::Bash => check_bash(spec),
-        Check::CargoClippy => check_cargo_clippy(spec),
-        Check::PowerShell => check_powershell(spec),
-        Check::Python => check_python(spec),
-        Check::Env => check_env(spec),
-        Check::GitRemote => check_git_remote(spec, root),
-        Check::Msvc => check_msvc(spec),
-        Check::WebView2 => check_webview2(spec),
-        Check::SevenZip => check_seven_zip(spec, root),
-        Check::NsisCache => check_nsis(spec),
-        Check::Dir { rel } => check_dir(spec, root, rel),
-        Check::Oras => check_oras(spec, root),
+    match &spec.check {
+        CheckRt::Cmd { min, pin } => check_command(spec, min.as_deref(), pin.as_deref()),
+        CheckRt::Bash => check_bash(spec),
+        CheckRt::CargoClippy => check_cargo_clippy(spec),
+        CheckRt::PowerShell => check_powershell(spec),
+        CheckRt::Python => check_python(spec),
+        CheckRt::Env => check_env(spec),
+        CheckRt::GitRemote => check_git_remote(spec, root),
+        CheckRt::Msvc => check_msvc(spec),
+        CheckRt::WebView2 => check_webview2(spec),
+        CheckRt::SevenZip => check_seven_zip(spec, root),
+        CheckRt::NsisCache => check_nsis(spec),
+        CheckRt::Dir { rel } => check_dir(spec, root, rel),
+        CheckRt::Oras => check_oras(spec, root),
     }
 }
 
@@ -819,7 +1065,7 @@ fn missing(spec: &Spec, detail: impl Into<String>) -> Outcome {
 }
 
 fn check_command(spec: &Spec, min: Option<&str>, pin: Option<&str>) -> Outcome {
-    let Some(path) = which(spec.id) else {
+    let Some(path) = which(&spec.id) else {
         return missing(spec, format!("未安装（{}）", spec.why));
     };
     let line = capture(&path, &["--version"]);
@@ -950,7 +1196,7 @@ fn check_python(spec: &Spec) -> Outcome {
 }
 
 fn check_env(spec: &Spec) -> Outcome {
-    match std::env::var_os(spec.id) {
+    match std::env::var_os(&spec.id) {
         Some(value) if !value.is_empty() => Outcome::ok(format!("已设置（{} 字符）", value.len())),
         _ => missing(spec, format!("未设置（{}）", spec.why)),
     }
@@ -1359,13 +1605,13 @@ mod tests {
         // 复用一定存在的 PATH：只断言「不回显值」，不去改进程环境（H7 与 §5.2 的无人值守原则）。
         let value = std::env::var("PATH").expect("PATH 一定存在");
         let spec = Spec {
-            id: "PATH",
+            id: "PATH".to_string(),
             scope: Scope::Core,
             optional: false,
             os: None,
-            why: "测试",
-            check: Check::Env,
-            fix: "export PATH=…",
+            why: "测试".to_string(),
+            check: CheckRt::Env,
+            fix: "export PATH=…".to_string(),
         };
         let outcome = evaluate(&spec, Path::new("."));
         assert_eq!(outcome.status, Status::Ok);
@@ -1376,16 +1622,16 @@ mod tests {
     #[test]
     fn missing_optional_check_warns_instead_of_failing() {
         let spec = Spec {
-            id: "definitely-not-a-real-command-fcmd",
+            id: "definitely-not-a-real-command-fcmd".to_string(),
             scope: Scope::Core,
             optional: true,
             os: None,
-            why: "测试",
-            check: Check::Cmd {
+            why: "测试".to_string(),
+            check: CheckRt::Cmd {
                 min: None,
                 pin: None,
             },
-            fix: "noop",
+            fix: "noop".to_string(),
         };
         let outcome = evaluate(&spec, Path::new("."));
         assert_eq!(outcome.status, Status::Warn);
@@ -1396,16 +1642,64 @@ mod tests {
         let root = temp("dir-check");
         std::fs::create_dir_all(root.join("apps/desktop/node_modules")).unwrap();
         let spec = Spec {
-            id: "ui-deps",
+            id: "ui-deps".to_string(),
             scope: Scope::Build,
             optional: true,
             os: None,
-            why: "测试",
-            check: Check::Dir {
-                rel: "apps/desktop/node_modules",
+            why: "测试".to_string(),
+            check: CheckRt::Dir {
+                rel: "apps/desktop/node_modules".to_string(),
             },
-            fix: "noop",
+            fix: "noop".to_string(),
         };
         assert_eq!(evaluate(&spec, &root).status, Status::Ok);
+    }
+
+    #[test]
+    fn manifest_builds_specs_from_toml() {
+        let root = temp("manifest-ok");
+        let path = root.join("toolchain.toml");
+        std::fs::write(
+            &path,
+            "[[tool]]\nid = \"git\"\nmin = \"2.0\"\n\n[[tool]]\nid = \"SOME_ENV\"\nenv = true\noptional = true\n",
+        )
+        .unwrap();
+
+        let specs = load_manifest(&path).expect("清单应能解析");
+        assert_eq!(specs.len(), 2);
+        assert_eq!(specs[0].id, "git");
+        assert_eq!(specs[0].fix, "装好 git 后重试（按项目文档）");
+        assert!(matches!(
+            &specs[0].check,
+            CheckRt::Cmd { min: Some(min), .. } if min == "2.0"
+        ));
+        assert!(matches!(&specs[1].check, CheckRt::Env));
+        assert!(specs[1].optional);
+    }
+
+    #[test]
+    fn manifest_rejects_bad_input() {
+        let root = temp("manifest-bad");
+        let path = root.join("toolchain.toml");
+
+        for bad in [
+            "[[tool]]\nid = \"x\"\nscope = \"weird\"\n",
+            "[[tool]]\nid = \"x\"\nos = \"beos\"\n",
+            "[[tool]]\nid = \"x\"\nenv = true\ndir = \"src\"\n",
+            "[[tool]]\nid = \"x\"\nmin = \"1\"\nenv = true\n",
+            "[[tool]]\nid = \"git\"\nbogus = 1\n",
+            "[[tool]]\nid = \"\"\n",
+            "",
+        ] {
+            std::fs::write(&path, bad).unwrap();
+            assert_eq!(
+                load_manifest(&path).unwrap_err().kind(),
+                "data",
+                "该清单应被拒绝：{bad}"
+            );
+        }
+
+        std::fs::write(&path, "[[tool]]\nid = \"git\"\n[[tool]]\nid = \"git\"\n").unwrap();
+        assert_eq!(load_manifest(&path).unwrap_err().kind(), "data");
     }
 }

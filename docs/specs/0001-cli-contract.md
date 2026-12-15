@@ -1,7 +1,7 @@
 # S0001 CLI 契约
 
 规格编号：S0001
-来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
+来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-15
 相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)
 相关约束：H1、H5、H6、H7
@@ -22,7 +22,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `json` | 开发 | 校验、格式化、压缩 JSON | P0 |
 | `adr` | 开发 | ADR 一览与落地校验（`docs/adr`） | P1 |
 | `release` | 开发 | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 | P1 |
-| `toolchain` | 开发 | 外部工具链体检：按仓库画像逐项校验命令与版本 | P1 |
+| `toolchain` | 开发 | 外部工具链体检：内置画像或 `toolchain.toml` 清单，逐项校验命令与版本 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
@@ -181,23 +181,53 @@ fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--remote NAME] [--no-gate
 
 ### `toolchain`
 
-`toolchain` 体检「这台机器能不能跑这个仓库的 make 目标」：默认只读、不装任何东西、不执行项目脚本。当前识别 fcmd 与 speeda 两种仓库布局，清单是代码里的常量，随仓库约定走。
+`toolchain` 体检「这台机器能不能跑这个仓库的 make 目标」：默认只读、不装任何东西、不执行项目脚本。内置 fcmd 与 speeda 两种画像，其它项目用仓库根目录的 `toolchain.toml` 自己声明。
 
 ```text
-fcmd toolchain [--root DIR] [--profile auto|fcmd|speeda] [--scope core|build|release|all] [--advisory]
+fcmd toolchain [--root DIR] [--profile auto|fcmd|speeda] [--manifest FILE] [--scope core|build|release|all] [--advisory]
 ```
 
 ```json
 {"ok":true,"tool":"toolchain","version":"0.4.2","data":{"profile":"speeda","title":"Tauri 桌面 + OCI Windows 制品","root":"F:\\Dev\\speeda","scope":"all","os":"windows","checks":[{"id":"bash","status":"ok","version":"5.2.37","detail":"C:\\Program Files\\Git\\bin\\bash.exe","why":"Makefile 的入口（Git Bash）"}],"summary":{"ok":18,"warn":0,"fail":0,"skipped":2}}}
 ```
 
-- `--root` 默认 `.`；`--profile` 默认 `auto`，按目录识别：有 `apps/desktop/src-tauri/tauri.conf.json` + `crates/core` 是 speeda，有 `crates/fcmd-core` + `pyproject.toml` 是 fcmd（与 `release` 同一口径）；识别不了退出 3，可用 `--profile` 强制指定；
+- `--root` 默认 `.`；`--profile` 默认 `auto`，按目录识别：有 `apps/desktop/src-tauri/tauri.conf.json` + `crates/core` 是 speeda，有 `crates/fcmd-core` + `pyproject.toml` 是 fcmd（与 `release` 同一口径）；
+- 清单来源的优先级：`--manifest FILE` > `--profile` > 已知仓库布局 > `<root>/toolchain.toml`；四者都没有则退出 3，提示用 `--profile` 或 `--manifest`；
+- 走清单时 `profile` 为 `"manifest"`，并多一个 `manifest` 字段给清单绝对路径；内置画像不带这个字段；
 - `--scope` 默认 `all`，`core` ⊂ `build` ⊂ `release`：`core` 是内环门禁（fmt / clippy / test），`build` 加打包工具，`release` 加发版工具；
 - `checks[].id` 稳定（`bash` / `make` / `git` / `cargo` / `msvc` / `oras` …），`status` 取 `ok` / `warn` / `fail`；`version` 可能缺省；`detail` 是路径或说明；`fix` 只在非 ok 时出现，给一条装法；
 - `summary` 与 `checks` 逐项对得上；`skipped` 是因范围或平台没检查的项（如 Windows 上跳过 `tar` / `cc`）；
 - 有 `fail` 时退出 3、`error.kind="precondition"`，`error.details[]` 每项 `{"id","detail","fix","why"}`；`--advisory` 只报告、退出 0，用于 CI 体检；
 - 可选项（WebView2、NSIS 缓存、前端依赖、令牌、git 远端）缺失只 warn，不影响退出码；版本低于下限、或与仓库钉住的版本不一致（如 `rust-toolchain.toml`）会点名；
 - `--json` 失败时只出错误信封，不先打一份 `data`：一次调用一个 JSON。
+
+#### `toolchain.toml`
+
+```toml
+[[tool]]
+id = "bash"            # 必填：命令名，也是 which / 环境变量名
+min = "5.0"            # 可选：版本下限，只用于命令检查
+scope = "core"         # 可选：core / build / release，默认 core
+optional = false       # 可选：缺了只 warn
+os = "unix"            # 可选：any / windows / unix，默认 any
+why = "Makefile 的入口" # 可选：缺这项时的影响
+fix = "装 Git Bash"     # 可选：装法提示
+
+[[tool]]
+id = "CNB_TOKEN"       # 只报「已设置 / 未设置」，不回显值
+env = true
+optional = true
+
+[[tool]]
+id = "ui-deps"         # 目录存在性检查
+dir = "apps/desktop/node_modules"
+scope = "build"
+```
+
+- 顶层只认 `[[tool]]`；每个条目允许 `id` / `min` / `scope` / `optional` / `why` / `fix` / `os` / `env` / `dir`，多写字段按数据错误拒绝（防拼错静默失效）；
+- 检查形态三选一：默认查命令，`env = true` 查环境变量，`dir = "…"` 查目录（相对 `--root`）；
+- 校验：`id` 非空且不重复、`scope` / `os` 取值合法、`env` 与 `dir` 互斥、`min` 只能配命令检查、清单不能为空；不合规退出 4、`error.kind="data"`，并在 `message` 里点到具体条目；
+- `why` / `fix` 可以省略，省略时分别补「`{id}` 是项目声明的外部依赖」和「装好 `{id}` 后重试（按项目文档）」，保证每条检查都有解释。
 
 ### `wc`
 
