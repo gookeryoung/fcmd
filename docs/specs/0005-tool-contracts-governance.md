@@ -21,7 +21,7 @@
 
 ### `adr`
 
-`adr` 管理 `docs/adr`：默认是只读视图，`check` 子命令做落地校验。只读文件系统，不调 git、不联网。
+`adr` 管理 `docs/adr`：默认是只读视图，`check` 做落地校验，`init` / `new` 负责建目录骨架与起草。只读 `docs/adr/*.md` 与文件系统，不调 git、不联网；写入只发生在 `init` / `new`。
 
 ```json
 {"ok":true,"tool":"adr","version":"0.5.0","data":{"adr_dir":"docs/adr","summary":{"adrs":15,"phases":24,"landed":18,"dropped":0,"in_progress":0,"not_started":6},"adrs":[{"file":"0011-release-only-on-cnb.md","number":"0011","title":"发版只走 CNB…","status":"Accepted","counts":{"landed":3,"dropped":0,"in_progress":1,"not_started":0},"phases":[{"id":"P1","state":"in_progress","code":"crates/fcmd-py","test":"—","commit":"—"}]}],"skipped":[]}}
@@ -34,6 +34,22 @@
 - `rule` 取值：`file-name` / `number-duplicate` / `title-number-mismatch` / `status-missing` / `status-invalid` / `status-retired` / `landing-missing` / `landing-header` / `landing-empty` / `state-invalid` / `code-path-absent` / `code-path-missing` / `commit-empty` / `implemented-in-progress` / `handover-missing` / `handover-field` / `accepted-all-landed` / `proposed-has-landed`；
 - 目录不存在退出 3；只有警告退出 0；单份格式异常在视图里只跳过，并提示跑 `check`；
 - 文本模式下校验明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细。
+
+`fcmd adr init [--root DIR] [--dir DIR] [--force]` 建目录并写入 `TEMPLATE.md` 与 `README.md`；已存在则保留（`--force` 才覆盖），重复跑幂等、退出 0。
+
+```json
+{"ok":true,"tool":"adr","version":"0.5.0","data":{"adr_dir":"docs/adr","created":["docs/adr/TEMPLATE.md","docs/adr/README.md"],"kept":[]}}
+```
+
+`fcmd adr new <slug> [--root DIR] [--dir DIR] [--title TEXT] [--date YYYY-MM-DD]` 取现有最大编号 +1 落一份草稿：正文取目录里的 `TEMPLATE.md`（没有或为空时用内置模板），标题缺省把 slug 的短横线换成空格，`Date` 行只在给了 `--date` 时写。
+
+```json
+{"ok":true,"tool":"adr","version":"0.5.0","data":{"adr_dir":"docs/adr","file":"docs/adr/0018-release-command.md","number":"0018","title":"release command","date":"2026-12-15"}}
+```
+
+- `slug` 只允许小写字母、数字与单个短横线（`release-command`），非法退出 4；`--date` 只校验 `YYYY-MM-DD` 的形状与月日范围；
+- `--dir` 不存在退出 3（提示先跑 `init`），目标文件已存在也退出 3；
+- 无 `date` 时 `data` 里不出现该字段；`created` / `kept` 都相对 `--root` 展示。
 
 ### `bump`
 

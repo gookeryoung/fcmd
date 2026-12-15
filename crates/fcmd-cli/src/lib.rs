@@ -117,7 +117,7 @@ pub enum Commands {
     #[cfg(feature = "tool-rename")]
     #[command(visible_aliases = ["filerename"])]
     Rename(tools::rename::RenameArgs),
-    /// ADR 一览与落地校验（docs/adr）
+    /// ADR 一览、落地校验与起草（docs/adr）
     Adr(tools::adr::AdrArgs),
     /// 同步版本号：workspace 版本与 Cargo.lock（默认 patch+1）
     Bump(tools::bump::BumpArgs),

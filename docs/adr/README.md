@@ -44,6 +44,16 @@ git 已经能做归档，仓库不需要第二套。
 标题里的 `ADR NNNN` 必须与文件名一致。这三条由校验器负责（`file-name` / `number-duplicate` /
 `title-number-mismatch`）。
 
+## 新建
+
+```bash
+fcmd adr init            # 只补 TEMPLATE.md 与 README.md（已存在则保留，--force 覆盖）
+fcmd adr new <slug>      # 取现有最大编号 +1，按 TEMPLATE.md 落一份草稿
+```
+
+`adr new` 优先用本目录的 `TEMPLATE.md`，标题缺省把 slug 的短横线换成空格；
+`Date` 不给 `--date YYYY-MM-DD` 就不写（标准库拿不到本地时区，不猜）。
+
 ## 校验
 
 ADR 规则只有一份实现：`fcmd adr`（Rust）。`make adr` / `make adr-check` 只是转发别名，

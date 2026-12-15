@@ -1,8 +1,8 @@
-//! `fcmd adr`：ADR 一览与落地校验。
+//! `fcmd adr`：ADR 一览、落地校验与起草。
 //!
 //! 视图只读、宽容（格式坏的文件跳过），校验严格（一条不满足即失败）。
 //! 结论通过 `--json` 的 `error.details` 给出可定位的明细；口径见 ADR 0015。
-//! 只读 `docs/adr/*.md` 与文件系统：不调 git、不联网、不写文件。
+//! 只读 `docs/adr/*.md` 与文件系统：不调 git、不联网；写入只发生在 `init` / `new`。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,6 +16,11 @@ pub const NAME: &str = "adr";
 
 /// 不是 ADR 的两份说明文件。
 const SKIP: [&str; 2] = ["README.md", "TEMPLATE.md"];
+/// `adr init` 生成的两份文件；`adr new` 优先用目录里的模板。
+const TEMPLATE_FILE: &str = "TEMPLATE.md";
+const README_FILE: &str = "README.md";
+/// slug 的最大长度：文件名要留在 `NNNN-` 之后还好读。
+const SLUG_LIMIT: usize = 60;
 /// 代码落点里认得的扩展名：与旧版 `check_adr.py` 保持一致。
 const CODE_EXTS: [&str; 10] = [
     "rs", "toml", "py", "md", "yml", "yaml", "sh", "ps1", "json", "lock",
@@ -51,6 +56,10 @@ pub struct AdrArgs {
 pub enum AdrCommand {
     /// 校验落地表：Status、代码落点、提交号、交接
     Check(CheckArgs),
+    /// 建目录骨架：写入 TEMPLATE.md 与 README.md（已存在则保留）
+    Init(InitArgs),
+    /// 按下一号新建一份 ADR 草稿
+    New(NewArgs),
 }
 
 #[derive(Debug, Args)]
@@ -64,9 +73,49 @@ pub struct CheckArgs {
     pub dir: Option<PathBuf>,
 }
 
+#[derive(Debug, Args)]
+pub struct InitArgs {
+    /// 仓库根目录：ADR 目录相对它解析
+    #[arg(long, value_name = "DIR", default_value = ".")]
+    pub root: PathBuf,
+
+    /// ADR 目录；默认 <root>/docs/adr
+    #[arg(long, value_name = "DIR")]
+    pub dir: Option<PathBuf>,
+
+    /// 覆盖已存在的 TEMPLATE.md 与 README.md
+    #[arg(long)]
+    pub force: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct NewArgs {
+    /// 主题：小写 kebab-case，落在 NNNN-<slug>.md
+    #[arg(value_name = "SLUG")]
+    pub slug: String,
+
+    /// 仓库根目录：ADR 目录相对它解析
+    #[arg(long, value_name = "DIR", default_value = ".")]
+    pub root: PathBuf,
+
+    /// ADR 目录；默认 <root>/docs/adr
+    #[arg(long, value_name = "DIR")]
+    pub dir: Option<PathBuf>,
+
+    /// 标题；默认把 slug 的短横线换成空格
+    #[arg(long, value_name = "TEXT")]
+    pub title: Option<String>,
+
+    /// 写入 Date 行的日期；不给就不写这一行
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub date: Option<String>,
+}
+
 pub fn run(ctx: &Ctx, args: &AdrArgs) -> ToolResult {
     match &args.command {
         Some(AdrCommand::Check(check)) => run_check(ctx, &check.root, check.dir.as_deref()),
+        Some(AdrCommand::Init(init)) => run_init(ctx, init),
+        Some(AdrCommand::New(new)) => run_new(ctx, new),
         None => run_view(ctx, &args.root, args.dir.as_deref(), args.all),
     }
 }
@@ -213,6 +262,23 @@ struct CheckReport {
     checked: Checked,
     problems: Vec<Finding>,
     warnings: Vec<Finding>,
+}
+
+#[derive(Debug, Serialize)]
+struct InitReport {
+    adr_dir: String,
+    created: Vec<String>,
+    kept: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct NewReport {
+    adr_dir: String,
+    file: String,
+    number: String,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1109,6 +1175,363 @@ fn has_code_ext(path: &str) -> bool {
         .is_some_and(|ext| CODE_EXTS.contains(&ext))
 }
 
+// ---------------------------------------------------------------- 起草
+
+/// `adr init` 写出的模板；与仓库里的 `docs/adr/TEMPLATE.md` 逐字一致，由单测对齐。
+const TEMPLATE_BODY: &str = r#"# ADR NNNN: <决策标题>
+
+Status: Proposed
+Date: YYYY-MM-DD
+Related: <涉及的代码文件 / 相关 ADR>
+
+## 背景
+
+<为什么现在要做这个决策。现状是什么，问题在哪，用 `文件:行号` 标注证据。>
+
+## 决策记录
+
+**这张表是 ADR 存在的理由。** 「被否决项」一列必须写完——它是唯一能阻止同一话题
+被反复重启的东西，也是只有当时在场的人才知道的信息。
+
+| # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
+|---|---|---|---|---|---|
+| D1 | <议题；整体方案选型也占一行> | <结论> | <依据> | <否决了什么，为什么> | <文件 / 端点> |
+
+门禁：`Proposed` → `Accepted` 前本表不得有「待定」。结论只在本表出现一次，别处只引用编号。
+
+## 不变量
+
+跨需求长期生效、且**未来改动必须遵守**的性质。违反了就是 bug，不是「实现细节不同」。
+
+- **I1 <不变量名>**：<判定口径，要能被测试断言>
+- **I2 <不变量名>**：<判定口径>
+
+若某条不变量需要长期硬性约束，在 `Accepted` 前登记进 `docs/CONSTRAINTS.md`，来源写 `ADR NNNN I#`。
+
+## 方案
+
+<目录 / 数据模型 / 接口 / 算法 / 兼容与迁移。不适用的小节保留标题写「无」，便于横向对照。>
+
+### 兼容与迁移
+
+<破坏性变更的影响范围、迁移步骤、回滚方式。无则写「无破坏性变更」。>
+
+### 边界与例外
+
+<边界条件与处理口径。>
+
+## 测试清单
+
+<按层列出：单元 / CLI E2E / wheel E2E / 手动验证。>
+
+## 分期
+
+| 期 | 内容 | 风险 |
+|---|---|---|
+| **P0** | <最小可用切面> | 低 |
+| **P1** | <扩展> | 中 |
+
+## 后果
+
+- **正向**：<收益>
+- **负向**：<成本 / 复杂度上升点>
+- **风险与缓解**：<可选>
+
+被否决的替代方案见「决策记录」对应行，此处不重复。
+
+## 落地状态（随实现更新）
+
+| 期 | 状态 | 代码落点 | 测试 | 提交 |
+|---|---|---|---|---|
+| P0 | 未开始 | `<path>` | `<test path>` | — |
+| P1 | 未开始 | `<path>` | `<test path>` | — |
+
+> 状态只取「未开始 / 进行中 / 已落地 / 未采用」。标「已落地」的期必须有真实存在的代码与测试路径。
+
+## 交接（会话结束更新）
+
+- 当前阶段：<P?>
+- 已完成：<具体>
+- 下一步：<具体动作>
+- 已知坑：<环境 / 测试 / 数据约束>
+"#;
+
+/// `adr init` 写出的口径文档：只说跨仓库通用的规则，不写某个仓库的落地细节。
+const README_BODY: &str = r#"# ADR 索引与口径
+
+> 决策记录（Architecture Decision Record）按编号存于本目录，文件名 `NNNN-<topic>.md`。
+> 它记录「当时选了什么、否决了什么、为什么」——这部分才是半年后重新讨论同一话题时最贵的信息。
+
+## 什么时候写
+
+- 改 CLI 契约、配置 schema、持久化格式、分发方式或数据迁移；
+- 架构或协作流程有实质分叉，且选错的代价高；
+- 引入需要权衡的硬约束（体积 / 启动开销 / 跨平台）。
+
+按仓库的变更分级决定：最高一级写 ADR，小改与常规功能写进任务描述即可。
+
+## 状态口径
+
+| `Status` | 含义 |
+| --- | --- |
+| `Proposed` | 已起草，待人工评审 |
+| `Accepted` | 已评审通过，但仍有未开始的分期 |
+| `Implemented` | 分期全部落地 |
+
+不使用 `Superseded` / `Deprecated`：被替代或作废的 ADR 连同索引与引用一起删除，
+追溯走 `git log`；编号不再复用。
+
+## 新建
+
+```bash
+fcmd adr new <slug>    # 取现有最大编号 +1，按 TEMPLATE.md 落一份草稿
+fcmd adr init          # 只补 TEMPLATE.md 与 README.md（已存在则保留）
+```
+
+`adr new` 优先用本目录的 `TEMPLATE.md`，没有才用内置模板；标题缺省由 slug 推出，
+`Date` 只在给了 `--date YYYY-MM-DD` 时才写。
+
+## 校验
+
+```bash
+fcmd adr check         # 接入 CI 与提交前门禁
+fcmd adr               # 未落地项一览（只读，不参与门禁）
+```
+
+规则：文件名编号与标题编号一致、编号唯一、`Status` 只取三值、落地表五列、期状态只取
+未开始 / 进行中 / 已落地 / 未采用；标「已落地」的期，代码落点必须真实存在且填了提交号；
+交接小节必须有「当前阶段」与「下一步」。
+"#;
+
+fn run_init(ctx: &Ctx, args: &InitArgs) -> ToolResult {
+    let printer = Printer::new(ctx, NAME);
+    let report = prepare(&args.root, args.dir.as_deref(), args.force)?;
+
+    if printer.is_json() {
+        printer.data(&report);
+        return Ok(());
+    }
+
+    if report.created.is_empty() {
+        printer.ok(format!(
+            "{} 已有 TEMPLATE.md 与 README.md，未改动",
+            report.adr_dir
+        ));
+        return Ok(());
+    }
+    for path in &report.created {
+        printer.ok(format!("写入 {path}"));
+    }
+    for path in &report.kept {
+        printer.line(printer.paint(Style::MUTED, &format!("保留 {path}（已存在）")));
+    }
+    printer.line(printer.paint(Style::MUTED, "下一步：fcmd adr new <slug>"));
+    Ok(())
+}
+
+/// 建目录并写入模板与口径；已存在的文件默认保留，`force` 才覆盖。
+fn prepare(root: &Path, dir: Option<&Path>, force: bool) -> Result<InitReport, FcmdError> {
+    let dir = resolve_dir(root, dir);
+    if dir.exists() && !dir.is_dir() {
+        return Err(FcmdError::precondition(format!(
+            "{} 不是目录",
+            dir.display()
+        )));
+    }
+    std::fs::create_dir_all(&dir)
+        .map_err(|err| FcmdError::precondition(format!("无法创建 {}：{err}", dir.display())))?;
+
+    let mut report = InitReport {
+        adr_dir: display_path(root, &dir),
+        created: Vec::new(),
+        kept: Vec::new(),
+    };
+    for (name, body) in [(TEMPLATE_FILE, TEMPLATE_BODY), (README_FILE, README_BODY)] {
+        let path = dir.join(name);
+        if path.exists() && !force {
+            report.kept.push(display_path(root, &path));
+            continue;
+        }
+        std::fs::write(&path, body)
+            .map_err(|err| FcmdError::failure(format!("无法写入 {}：{err}", path.display())))?;
+        report.created.push(display_path(root, &path));
+    }
+    Ok(report)
+}
+
+fn run_new(ctx: &Ctx, args: &NewArgs) -> ToolResult {
+    let printer = Printer::new(ctx, NAME);
+    let report = create_draft(
+        &args.root,
+        args.dir.as_deref(),
+        &args.slug,
+        args.title.as_deref(),
+        args.date.as_deref(),
+    )?;
+
+    if printer.is_json() {
+        printer.data(&report);
+        return Ok(());
+    }
+    printer.ok(format!(
+        "新建 {}（ADR {} · {}）",
+        report.file, report.number, report.title
+    ));
+    if report.date.is_none() {
+        printer.line(printer.paint(
+            Style::MUTED,
+            "未写 Date 行：需要时补一行 Date: YYYY-MM-DD（不给 --date 就不猜本地时区）",
+        ));
+    }
+    printer.line(printer.paint(
+        Style::MUTED,
+        "下一步：写背景与决策记录，再跑 fcmd adr check",
+    ));
+    Ok(())
+}
+
+/// 取下一号落一份草稿：模板优先用目录里的，标题缺省由 slug 推。
+fn create_draft(
+    root: &Path,
+    dir: Option<&Path>,
+    slug: &str,
+    title: Option<&str>,
+    date: Option<&str>,
+) -> Result<NewReport, FcmdError> {
+    let slug = slug.trim();
+    if !valid_slug(slug) {
+        return Err(FcmdError::data(format!(
+            "slug「{slug}」不合法：只允许小写字母、数字与单个短横线（如 release-command）"
+        )));
+    }
+
+    let date = match date {
+        Some(text) if valid_date(text.trim()) => Some(text.trim().to_string()),
+        Some(text) => {
+            return Err(FcmdError::data(format!(
+                "--date 应为 YYYY-MM-DD，实际 {}",
+                text.trim()
+            )));
+        }
+        None => None,
+    };
+
+    let dir = resolve_dir(root, dir);
+    if !dir.is_dir() {
+        return Err(FcmdError::precondition(format!(
+            "找不到 ADR 目录 {}（先跑 fcmd adr init）",
+            dir.display()
+        )));
+    }
+
+    let number = format!("{:04}", next_number(&dir)?);
+    let title = title
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| slug.replace('-', " "));
+    let path = dir.join(format!("{number}-{slug}.md"));
+    if path.exists() {
+        return Err(FcmdError::precondition(format!(
+            "{} 已存在，换个 slug",
+            display_path(root, &path)
+        )));
+    }
+
+    let template = std::fs::read_to_string(dir.join(TEMPLATE_FILE))
+        .ok()
+        .filter(|text| !text.trim().is_empty())
+        .unwrap_or_else(|| TEMPLATE_BODY.to_string());
+    let body = render_template(&template, &number, &title, date.as_deref());
+    std::fs::write(&path, body)
+        .map_err(|err| FcmdError::failure(format!("无法写入 {}：{err}", path.display())))?;
+
+    Ok(NewReport {
+        adr_dir: display_path(root, &dir),
+        file: display_path(root, &path),
+        number,
+        title,
+        date,
+    })
+}
+
+/// 下一号：现有 `NNNN-*.md` 的最大编号 + 1，从 0001 起。
+fn next_number(dir: &Path) -> Result<u32, FcmdError> {
+    let mut max = 0u32;
+    let entries = std::fs::read_dir(dir)
+        .map_err(|err| FcmdError::failure(format!("无法读取 {}：{err}", dir.display())))?;
+    for entry in entries {
+        let entry = entry
+            .map_err(|err| FcmdError::failure(format!("无法读取 {}：{err}", dir.display())))?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if let Some(number) = number_of(&name).and_then(|text| text.parse::<u32>().ok()) {
+            max = max.max(number);
+        }
+    }
+    if max >= 9999 {
+        return Err(FcmdError::data("ADR 编号已用到 9999，无法再分配"));
+    }
+    Ok(max + 1)
+}
+
+fn valid_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.len() <= SLUG_LIMIT
+        && !slug.starts_with('-')
+        && !slug.ends_with('-')
+        && !slug.contains("--")
+        && slug
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+}
+
+/// 只校验形状与范围：日期算术归 `fcmd date`，这里不重复实现日历。
+fn valid_date(text: &str) -> bool {
+    if !text.is_ascii() || text.len() != 10 {
+        return false;
+    }
+    let parts: Vec<&str> = text.split('-').collect();
+    if parts.len() != 3
+        || parts[0].len() != 4
+        || parts[1].len() != 2
+        || parts[2].len() != 2
+        || parts[0].parse::<u32>().is_err()
+    {
+        return false;
+    }
+    let (Ok(month), Ok(day)) = (parts[1].parse::<u32>(), parts[2].parse::<u32>()) else {
+        return false;
+    };
+    (1..=12).contains(&month) && (1..=31).contains(&day)
+}
+
+/// 用模板生成正文：替换编号与标题，按需补 / 去 `Date` 行。
+fn render_template(template: &str, number: &str, title: &str, date: Option<&str>) -> String {
+    let mut out = String::new();
+    let mut titled = false;
+    for line in template.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("Date:") {
+            if let Some(date) = date {
+                out.push_str(&format!("Date: {date}\n"));
+            }
+            continue;
+        }
+        if !titled && trimmed.starts_with("# ADR ") {
+            out.push_str(&line.replace("NNNN", number).replace("<决策标题>", title));
+            out.push('\n');
+            titled = true;
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !titled {
+        out.insert_str(0, &format!("# ADR {number}: {title}\n\n"));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1319,5 +1742,138 @@ mod tests {
             "期行未按预期对齐：\n{text}"
         );
         assert!(!text.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn slug_rules_match_file_names() {
+        for good in ["release-command", "adr", "p2", "x1-y2"] {
+            assert!(valid_slug(good), "{good} 应合法");
+        }
+        for bad in ["", "-x", "x-", "a--b", "Release", "a_b", "中文", "a b"] {
+            assert!(!valid_slug(bad), "{bad} 应不合法");
+        }
+    }
+
+    #[test]
+    fn date_requires_strict_shape() {
+        assert!(valid_date("2026-12-15"));
+        for bad in [
+            "2026-13-01",
+            "2026-00-10",
+            "2026-1-5",
+            "2026/12/15",
+            "２０２６-１２-１５",
+            "",
+        ] {
+            assert!(!valid_date(bad), "{bad} 应不合法");
+        }
+    }
+
+    #[test]
+    fn next_number_starts_at_one_and_ignores_other_docs() {
+        let root = temp_root("number");
+        let dir = root.join("docs/adr");
+        std::fs::create_dir_all(&dir).expect("建 ADR 目录");
+        assert_eq!(next_number(&dir).expect("空目录应从 1 起"), 1);
+
+        std::fs::write(dir.join("0007-seven.md"), "").expect("写 ADR");
+        std::fs::write(dir.join("README.md"), "").expect("写说明");
+        std::fs::write(dir.join("notes.md"), "").expect("写笔记");
+        assert_eq!(next_number(&dir).expect("应取最大编号 +1"), 8);
+    }
+
+    #[test]
+    fn init_writes_skeleton_and_keeps_existing_files() {
+        let root = temp_root("skeleton");
+
+        let first = prepare(&root, None, false).expect("应能建骨架");
+        assert_eq!(
+            first.created,
+            vec!["docs/adr/TEMPLATE.md", "docs/adr/README.md"]
+        );
+        assert!(first.kept.is_empty());
+
+        let second = prepare(&root, None, false).expect("重复 init 应成功");
+        assert!(second.created.is_empty(), "第二次不应重写：{second:?}");
+        assert_eq!(second.kept.len(), 2);
+
+        let forced = prepare(&root, None, true).expect("--force 应成功");
+        assert_eq!(forced.created.len(), 2);
+    }
+
+    #[test]
+    fn new_draft_is_check_clean_and_numbers_increment() {
+        let root = temp_root("draft");
+        prepare(&root, None, false).expect("建骨架");
+
+        let first = create_draft(&root, None, "release-command", None, None).expect("应能落草稿");
+        assert_eq!(first.number, "0001");
+        assert_eq!(first.file, "docs/adr/0001-release-command.md");
+        assert_eq!(first.title, "release command");
+        assert_eq!(first.date, None);
+
+        let path = root.join("docs/adr/0001-release-command.md");
+        let text = std::fs::read_to_string(&path).expect("读草稿");
+        assert!(text.starts_with("# ADR 0001: release command\n"), "{text}");
+        assert!(!text.contains("Date:"), "没给 --date 不应写 Date：\n{text}");
+        assert!(text.contains("Status: Proposed"));
+
+        let dir = root.join("docs/adr");
+        let sources = load(&dir).expect("读 ADR 目录");
+        let (problems, warnings, checked) = check_sources(&root, &dir, &sources);
+        assert!(problems.is_empty(), "新草稿应通过结构校验：{problems:?}");
+        assert!(warnings.is_empty(), "警告：{warnings:?}");
+        assert_eq!(checked.adrs, 1);
+
+        let second = create_draft(
+            &root,
+            None,
+            "next-one",
+            Some("下一件事"),
+            Some("2026-12-15"),
+        )
+        .expect("第二份");
+        assert_eq!(second.number, "0002");
+        assert_eq!(second.title, "下一件事");
+        let text = std::fs::read_to_string(root.join("docs/adr/0002-next-one.md")).expect("读草稿");
+        assert!(text.contains("# ADR 0002: 下一件事\n"));
+        assert!(text.contains("Date: 2026-12-15\n"));
+    }
+
+    #[test]
+    fn new_rejects_bad_slug_and_date() {
+        let root = temp_root("reject");
+        prepare(&root, None, false).expect("建骨架");
+
+        let slug = create_draft(&root, None, "Bad_Slug", None, None).expect_err("slug 应被拒");
+        assert_eq!(slug.exit_code(), fcmd_core::ExitCode::Data);
+
+        let date =
+            create_draft(&root, None, "ok", None, Some("2026-13-01")).expect_err("日期应被拒");
+        assert_eq!(date.exit_code(), fcmd_core::ExitCode::Data);
+    }
+
+    #[test]
+    fn new_requires_existing_directory() {
+        let root = temp_root("no-dir");
+        let err = create_draft(&root, None, "demo", None, None).expect_err("缺目录应失败");
+        assert_eq!(err.exit_code(), fcmd_core::ExitCode::Precondition);
+    }
+
+    #[test]
+    fn render_template_adds_title_when_missing() {
+        let text = render_template("Status: Proposed\n", "0009", "foo", None);
+        assert!(
+            text.starts_with("# ADR 0009: foo\n\nStatus: Proposed\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn embedded_template_matches_repo_doc() {
+        // 模板有两份（源码常量 + docs/adr/TEMPLATE.md）；这条测试防止它们漂移。
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/adr/TEMPLATE.md");
+        let text = std::fs::read_to_string(&path).expect("读取 docs/adr/TEMPLATE.md");
+        assert_eq!(text.replace("\r\n", "\n"), TEMPLATE_BODY);
     }
 }

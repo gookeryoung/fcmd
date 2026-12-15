@@ -29,7 +29,7 @@ fcmd 已经是「一个入口、一套退出码、每个工具都有 `--json`」
 
 - **I1 单一真源**：ADR 规则的唯一实现是 `fcmd adr check`；仓库内不得再出现第二份 ADR 校验脚本或第二套规则副本。
 - **I2 判据不变**：`ok` 仍是唯一成败判据；失败必须是 `ok:false` 且 `error.kind` 与退出码一一对应（H5 / H6）。
-- **I3 视图只读**：`fcmd adr` 不写任何文件，不因格式问题失败（目录不存在退 3）；格式判定只属于 `adr check`。
+- **I3 视图只读**：不带子命令的 `fcmd adr` 不写任何文件，不因格式问题失败（目录不存在退 3）；格式判定只属于 `adr check`；写入只发生在 `adr init` / `adr new`。
 - **I4 无外部依赖**：命令只读目标仓库的 `docs/adr/*.md` 与文件系统，不调 git、不联网、不跑构建脚本。
 - **I5 稳定标识**：`--json` 的 `rule` 与 `state` 是稳定 id（`landed` / `dropped` / `in_progress` / `not_started`），中文只出现在文本输出。
 
@@ -86,6 +86,19 @@ fcmd adr check  [--root DIR] [--dir DIR]
 
 `details` 是 `error` 的可选扩展字段：顶层信封仍是 `ok` / `tool` / `version` / `error`（H5），`kind` 与退出码不变（H6）；S0001 同轮补字段表并升 minor。
 
+### 起草：`adr init` 与 `adr new`
+
+```text
+fcmd adr init [--root DIR] [--dir DIR] [--force]
+fcmd adr new <slug> [--root DIR] [--dir DIR] [--title TEXT] [--date YYYY-MM-DD]
+```
+
+- `init`：建目录，写入 `TEMPLATE.md`（模板）与 `README.md`（口径）；已存在则保留，`--force` 才覆盖，重复跑幂等；`data` 为 `{"adr_dir":…,"created":[…],"kept":[…]}`。
+- `new`：取现有最大编号 +1（从 `0001` 起，跳过 `README.md` / `TEMPLATE.md` 与不合规文件名），按模板落 `NNNN-<slug>.md`；标题缺省把 slug 的短横线换成空格；`Date` 只在给了合法 `--date` 时写，不给就不写这一行（标准库拿不到本地时区，不猜）。
+- 模板优先取 `<dir>/TEMPLATE.md`（为空则回退内置模板），其他仓库可以只改模板不改规则。
+- `slug` 只允许小写字母、数字与单个短横线且不超过 60 字符，非法退 4；目录不存在、目标文件已存在退 3。`data` 为 `{"adr_dir":…,"file":…,"number":…,"title":…,"date":…}`，无 `date` 时省略。
+- 生成的草稿要能直接过 `adr check`：模板的落地表用 `| P0 | 未开始 | … |` 这类合法状态行，避免「新建即报错」。
+
 ### 仓库自举
 
 | 位置 | 改法 |
@@ -115,11 +128,11 @@ fcmd adr check  [--root DIR] [--dir DIR]
 
 ## 测试清单
 
-- 单元（`crates/fcmd-cli/src/tools/adr.rs`）：章节切分、表格解析、编号 / 标题一致性、状态机、路径提取与归一、BOM / CRLF、空表、缺表头。
-- CLI E2E（`crates/fcmd-cli/tests/cli_e2e.rs`）：`fcmd adr --json` 的 `summary` 与稳定 id；`adr check` 通过 0 / 失败 4 且 `details[].rule` 正确；`--dir` 不存在退 3；`--json` 输出不含 ANSI。
+- 单元（`crates/fcmd-cli/src/tools/adr.rs`）：章节切分、表格解析、编号 / 标题一致性、状态机、路径提取与归一、BOM / CRLF、空表、缺表头；起草侧的 slug / 日期形状、编号分配、模板渲染（含无 `Date` 行）、模板与 `docs/adr/TEMPLATE.md` 逐字对齐。
+- CLI E2E（`crates/fcmd-cli/tests/cli_e2e.rs`）：`fcmd adr --json` 的 `summary` 与稳定 id；`adr check` 通过 0 / 失败 4 且 `details[].rule` 正确；`--dir` 不存在退 3；`--json` 输出不含 ANSI；`adr init` 幂等、`adr new` 编号递增、新草稿能过 `check`、非法 slug 退 4。
 - 仓库自检（`crates/fcmd-cli/tests/adr_repo.rs`）：本仓库 `docs/adr` 校验通过。
 - L3（发版前手动）：`make wheel-smoke` 后 `uvx fcmd adr check`。
-- 手动：Windows PowerShell（无 bash）跑通视图与校验。
+- 手动：Windows PowerShell（无 bash）跑通视图、校验与起草。
 
 ## 分期
 
@@ -127,7 +140,7 @@ fcmd adr check  [--root DIR] [--dir DIR]
 | --- | --- | --- |
 | **P0** | Rust 实现视图 + 校验 + 全部规则；单测 / E2E / 自检；删除脚本；make 与文档规格同轮更新 | 低 |
 | **P1** | CI：新增 `ci-adr` 流水线（流水线改动须单独确认） | 中 |
-| **P2** | `fcmd adr init`（生成 TEMPLATE 与口径）、`fcmd adr new <slug>`（落下一号），本轮不做 | 低 |
+| **P2** | `fcmd adr init`（生成 TEMPLATE 与口径）、`fcmd adr new <slug>`（落下一号） | 低 |
 
 ## 后果
 
@@ -141,11 +154,11 @@ fcmd adr check  [--root DIR] [--dir DIR]
 | --- | --- | --- | --- | --- |
 | P0 | 已落地 | `crates/fcmd-cli/src/tools/adr.rs` | `crates/fcmd-cli/tests/cli_e2e.rs`、`crates/fcmd-cli/tests/adr_repo.rs` | `b69eed5` |
 | P1 | 已落地 | `.cnb.yml` | `ci-adr 首跑全绿（cnb-d0u-1k9qiuohp）` | `a008d71` |
-| P2 | 未开始 | `crates/fcmd-cli/src/tools/adr.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P2 | 进行中 | `crates/fcmd-cli/src/tools/adr.rs`、`docs/adr/TEMPLATE.md` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0、P1 均已落地；`ci-adr` 首跑（`cnb-d0u-1k9qiuohp`）全绿，耗时 21.6s。
-- 已完成：Rust 视图 + 校验（12 条规则）、单测 / CLI E2E / 仓库自检、删除两份 Python 脚本、make 与 S0001 / README / development / adr README 同轮更新；P1 新增 `ci-adr` 流水线（rust 镜像 + target 缓存 + 2 核，PR / push 均跑），随文档提交实跑通过；另修正 `code_paths` 把根目录落点（`.cnb.yml`）误判为「无可校验路径」的问题（`542ce53`）。
-- 下一步：P2（`adr init` / `adr new`）按原计划缓做；需要时另开一轮，不阻塞本 ADR。
-- 已知坑：pre-commit 不能在钩子里调 CLI（会触发编译，逼人 `--no-verify`）；`ci-docs` 必须保持纯 Python 秒级，ADR 改由代码流水线的自检测试兜底；`ci-adr` 的 `ifModify` 只覆盖 `docs/adr/**` 与 `crates/**`，只改 `scripts/**` 不会触发 ADR 校验；删除脚本前先确认无其他引用（`make.sh` 的 `check-fast` 也调它）。
+- 当前阶段：P0、P1 已落地；P2（`adr init` / `adr new`）实现完成，待回填提交号。
+- 已完成：Rust 视图 + 校验（12 条规则）、单测 / CLI E2E / 仓库自检、删除两份 Python 脚本、make 与 S0001 / README / development / adr README 同轮更新；P1 新增 `ci-adr` 流水线（rust 镜像 + target 缓存 + 2 核，PR / push 均跑），随文档提交实跑通过；另修正 `code_paths` 把根目录落点（`.cnb.yml`）误判为「无可校验路径」的问题（`542ce53`）；P2 补 `init` / `new`、slug / 日期校验、模板渲染与幂等写入，S0005 / S0001 / README / adr README / TEMPLATE 同轮更新。
+- 下一步：回填 P2 落地状态与提交号；此后按需扩展（例如 `adr new --status`），不阻塞本 ADR。
+- 已知坑：pre-commit 不能在钩子里调 CLI（会触发编译，逼人 `--no-verify`）；`ci-docs` 必须保持纯 Python 秒级，ADR 改由代码流水线的自检测试兜底；`ci-adr` 的 `ifModify` 只覆盖 `docs/adr/**` 与 `crates/**`，只改 `scripts/**` 不会触发 ADR 校验；删除脚本前先确认无其他引用（`make.sh` 的 `check-fast` 也调它）；模板有两份（`TEMPLATE_BODY` 常量与 `docs/adr/TEMPLATE.md`），改动要同步，单测 `embedded_template_matches_repo_doc` 会拦住漂移；`adr new` 不猜本地时区，没给 `--date` 就不写 `Date` 行。
