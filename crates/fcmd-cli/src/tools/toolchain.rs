@@ -1177,10 +1177,12 @@ fn check_python(spec: &Spec) -> Outcome {
         let Some(path) = which(name) else {
             continue;
         };
+        // 用 output() 而不是 status()：Windows 的假 python 会把商店提示打到 stderr，
+        // 体检不该把这种噪声漏到用户的终端里。
         let usable = Command::new(&path)
             .args(["-c", "import sys; sys.exit(0)"])
-            .status()
-            .map(|status| status.success())
+            .output()
+            .map(|output| output.status.success())
             .unwrap_or(false);
         if usable {
             let version = capture(&path, &["--version"]).and_then(|line| first_version(&line));
