@@ -106,6 +106,16 @@ maturin 通过 `PYO3_PYTHON` 找解释器；`fcmd release --ci wheel` 会优先�
 | `uv run` 在仓库里创建 `.venv` | 项目被当成 Python 项目同步 | 正常现象；`.venv/` 已在 `.gitignore` |
 | CI 绿、本机红 | 工具链或解释器版本不同 | 先跑 `make doctor` 对齐版本 |
 | `uv tool upgrade fcmd` 报 `Distribution not found at: file:///…/dist/fcmd-*.whl` | 工具是用本地 wheel 装的，receipt 记的是那条 wheel 的绝对路径，`dist` 重建后旧文件已被删；本地 wheel 源本身也没有「新版本」可升级 | 重装而不是 upgrade，见本节末「本地 wheel 装出来的工具」 |
+| `fcmd git clean` 报 `failed to remove …\_fcmd.pyd: Invalid argument` | 它想删的正是当前进程已经加载的扩展：Windows 删不掉映射中的 PE，ReFS 上还会返回 `ERROR_INVALID_PARAMETER` | `clean` 默认已保留 `_fcmd*.pyd` / `_fcmd*.so` / `_fcmd*.dylib`，`--all` 才会清；旧版本直接 `git clean -xfd -e '_fcmd*.pyd'` |
+
+清工作区别用「裸」的 `git clean -xfd` / `fcmd git clean` 一把梭：`-x` 会连 ignored 的构建产物
+一起删，`target/`、`.dev/`（隔离的开发工具环境）和 editable 安装的 `python/fcmd/_fcmd.pyd`
+都在射程内——前两个删了要重建，最后一个还常常删不掉让命令变红。只清构建产物用 `make clean`
+（只删 `dist/`、`.dev/`），要连未跟踪文件一起清就显式加排除：
+
+```bash
+git clean -xfd -e '_fcmd*.pyd'   # 仓库里手动清；fcmd git clean 默认已经这么做了
+```
 
 本地 wheel 装出来的工具：`uv tool install --from dist/fcmd-<ver>-cp310-abi3-<platform>.whl fcmd`
 会把 wheel 路径写进 receipt，`uv tool upgrade` 只照着同一个文件重装，不会去 `dist/` 找新版，

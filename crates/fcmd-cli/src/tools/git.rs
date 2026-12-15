@@ -46,6 +46,13 @@ const CLEAN_EXCLUDES: [&str; 9] = [
     "node_modules",
 ];
 
+/// `fcmd` 自己的扩展模块：editable 安装把它放在源码树里（`python/fcmd/_fcmd.*`），
+/// 而它正是执行清理的进程已经加载的镜像。删不掉——Windows 删不了映射中的 PE，
+/// ReFS 上还会返回 `ERROR_INVALID_PARAMETER`，git 打印
+/// `failed to remove ...: Invalid argument` 后非 0 退出，整条 `clean` 因此变红。
+/// 默认一律保留，确实要清时用 `--all`。
+const SELF_ARTIFACTS: [&str; 3] = ["_fcmd*.pyd", "_fcmd*.so", "_fcmd*.dylib"];
+
 #[derive(Debug, Args)]
 pub struct GitArgs {
     /// 仓库目录（默认当前目录）
@@ -286,7 +293,11 @@ fn clean_args(all: bool, dry_run: bool) -> Vec<String> {
     if all {
         args.push(".".to_string());
     } else {
-        for name in CLEAN_EXCLUDES {
+        for name in CLEAN_EXCLUDES
+            .iter()
+            .copied()
+            .chain(SELF_ARTIFACTS.iter().copied())
+        {
             args.push("-e".to_string());
             args.push(name.to_string());
         }
@@ -765,6 +776,42 @@ mod tests {
     }
 
     #[test]
+    fn clean_keeps_self_extension_unless_all() {
+        let dir = temp("clean-self");
+        init_repo(&dir);
+        std::fs::create_dir_all(dir.join("python/fcmd")).expect("建扩展目录");
+        write(&dir, "python/fcmd/_fcmd.pyd", "x");
+        write(&dir, "debris.txt", "x");
+
+        execute(
+            &dir,
+            &GitCommand::Clean(CleanArgs {
+                all: false,
+                dry_run: false,
+            }),
+        )
+        .unwrap();
+        assert!(
+            dir.join("python/fcmd/_fcmd.pyd").exists(),
+            "默认不删正在运行的 fcmd 扩展"
+        );
+        assert!(!dir.join("debris.txt").exists(), "其余未跟踪文件照删");
+
+        execute(
+            &dir,
+            &GitCommand::Clean(CleanArgs {
+                all: true,
+                dry_run: false,
+            }),
+        )
+        .unwrap();
+        assert!(
+            !dir.join("python/fcmd/_fcmd.pyd").exists(),
+            "--all 才清自身扩展"
+        );
+    }
+
+    #[test]
     fn clean_args_preview_mirrors_execute() {
         let execute_args = clean_args(false, false);
         assert_eq!(execute_args[0], "clean");
@@ -777,6 +824,12 @@ mod tests {
             "预览与执行的排除列表必须逐项一致"
         );
         assert!(preview_args.windows(2).any(|pair| pair == ["-e", ".venv"]));
+        for artifact in SELF_ARTIFACTS {
+            assert!(
+                preview_args.windows(2).any(|pair| pair == ["-e", artifact]),
+                "排除列表要含 fcmd 自己的扩展 {artifact}：{preview_args:?}"
+            );
+        }
 
         let all_args = clean_args(true, true);
         assert_eq!(all_args, ["clean", "-ndx", "."], "--all 时不带排除列表");
