@@ -1,6 +1,6 @@
 # ADR 0015: ADR 机制下沉到 CLI：`fcmd adr` 与 `fcmd adr check`
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-14
 Related: `crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-core/src/output.rs`、`scripts/make.sh`、`scripts/ci/governance.sh`、`.cnb.yml`、[S0001](../specs/0001-cli-contract.md)、[ADR 0012](0012-cli-output-contract.md)、[docs/adr/README.md](README.md)
 
@@ -154,11 +154,11 @@ fcmd adr new <slug> [--root DIR] [--dir DIR] [--title TEXT] [--date YYYY-MM-DD]
 | --- | --- | --- | --- | --- |
 | P0 | 已落地 | `crates/fcmd-cli/src/tools/adr.rs` | `crates/fcmd-cli/tests/cli_e2e.rs`、`crates/fcmd-cli/tests/adr_repo.rs` | `b69eed5` |
 | P1 | 已落地 | `.cnb.yml` | `ci-adr 首跑全绿（cnb-d0u-1k9qiuohp）` | `a008d71` |
-| P2 | 进行中 | `crates/fcmd-cli/src/tools/adr.rs`、`docs/adr/TEMPLATE.md` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P2 | 已落地 | `crates/fcmd-cli/src/tools/adr.rs`、`docs/adr/TEMPLATE.md` | `crates/fcmd-cli/tests/cli_e2e.rs` | `8d50f3d` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0、P1 已落地；P2（`adr init` / `adr new`）实现完成，待回填提交号。
-- 已完成：Rust 视图 + 校验（12 条规则）、单测 / CLI E2E / 仓库自检、删除两份 Python 脚本、make 与 S0001 / README / development / adr README 同轮更新；P1 新增 `ci-adr` 流水线（rust 镜像 + target 缓存 + 2 核，PR / push 均跑），随文档提交实跑通过；另修正 `code_paths` 把根目录落点（`.cnb.yml`）误判为「无可校验路径」的问题（`542ce53`）；P2 补 `init` / `new`、slug / 日期校验、模板渲染与幂等写入，S0005 / S0001 / README / adr README / TEMPLATE 同轮更新。
-- 下一步：回填 P2 落地状态与提交号；此后按需扩展（例如 `adr new --status`），不阻塞本 ADR。
+- 当前阶段：P0、P1、P2 全部落地，本 ADR 收口。
+- 已完成：Rust 视图 + 校验（12 条规则）、单测 / CLI E2E / 仓库自检、删除两份 Python 脚本、make 与 S0001 / README / development / adr README 同轮更新；P1 新增 `ci-adr` 流水线（rust 镜像 + target 缓存 + 2 核，PR / push 均跑），随文档提交实跑通过；另修正 `code_paths` 把根目录落点（`.cnb.yml`）误判为「无可校验路径」的问题（`542ce53`）；P2 补 `init` / `new`、slug / 日期校验、模板渲染与幂等写入，S0005 / S0001 / README / adr README / TEMPLATE 同轮更新（`8d50f3d`）。
+- 下一步：无待办；后续按需扩展（例如 `adr new --status`），不阻塞本 ADR。
 - 已知坑：pre-commit 不能在钩子里调 CLI（会触发编译，逼人 `--no-verify`）；`ci-docs` 必须保持纯 Python 秒级，ADR 改由代码流水线的自检测试兜底；`ci-adr` 的 `ifModify` 只覆盖 `docs/adr/**` 与 `crates/**`，只改 `scripts/**` 不会触发 ADR 校验；删除脚本前先确认无其他引用（`make.sh` 的 `check-fast` 也调它）；模板有两份（`TEMPLATE_BODY` 常量与 `docs/adr/TEMPLATE.md`），改动要同步，单测 `embedded_template_matches_repo_doc` 会拦住漂移；`adr new` 不猜本地时区，没给 `--date` 就不写 `Date` 行。
