@@ -2191,6 +2191,77 @@ mod tests {
         assert!(text.contains(SKELETON_MARKER));
     }
 
+    #[test]
+    fn dist_packages_keeps_only_the_current_version() {
+        let root = temp("dist-version");
+        fs::write(
+            root.join("Cargo.toml"),
+            "[workspace.package]\nversion = \"0.5.0\"\n",
+        )
+        .expect("写 Cargo.toml");
+        let dist = root.join("dist");
+        fs::create_dir_all(&dist).expect("建 dist");
+        for name in [
+            "fcmd-0.5.0-cp310-abi3-win_amd64.whl",
+            "fcmd-0.5.0-x86_64-pc-windows-msvc.zip",
+            "fcmd-0.5.0.tar.gz",
+            "fcmd-0.4.4-x86_64-pc-windows-msvc.zip",
+            "SHA256SUMS.txt",
+        ] {
+            fs::write(dist.join(name), "x").expect("写产物");
+        }
+
+        let names: Vec<String> = dist_packages(&root)
+            .expect("列产物")
+            .iter()
+            .map(|path| file_label(path))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "fcmd-0.5.0-cp310-abi3-win_amd64.whl".to_string(),
+                "fcmd-0.5.0-x86_64-pc-windows-msvc.zip".to_string(),
+                "fcmd-0.5.0.tar.gz".to_string(),
+            ]
+        );
+
+        // 只剩旧版本时必须报错：算出空清单会让签名步骤签一份没有内容的校验和。
+        for name in [
+            "fcmd-0.5.0-cp310-abi3-win_amd64.whl",
+            "fcmd-0.5.0-x86_64-pc-windows-msvc.zip",
+            "fcmd-0.5.0.tar.gz",
+        ] {
+            fs::remove_file(dist.join(name)).expect("删产物");
+        }
+        assert!(dist_packages(&root).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stale_archives_of_the_same_triple_are_removed() {
+        let dir = temp("dist-stale");
+        for name in [
+            "fcmd-0.5.0-x86_64-pc-windows-msvc.zip",
+            "fcmd-0.4.4-x86_64-pc-windows-msvc.zip",
+            "fcmd-0.4.4.tar.gz",
+        ] {
+            fs::write(dir.join(name), "x").expect("写产物");
+        }
+
+        remove_files_ending_with(&dir, "-x86_64-pc-windows-msvc.zip").expect("清旧归档");
+
+        let left: Vec<String> = fs::read_dir(&dir)
+            .expect("读目录")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        // 同后缀的旧 zip 被清掉；sdist 与它格式不同，不能跟着删。
+        assert_eq!(left, vec!["fcmd-0.4.4.tar.gz".to_string()]);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     fn commit(
         sha: &str,
         kind: &str,
@@ -2732,6 +2803,9 @@ fn build_binary(root: &Path, version: &Version) -> Result<PathBuf, FcmdError> {
     copy_file(&root.join("LICENSE"), &stage.join("LICENSE"))?;
 
     let out = root.join(format!("dist/fcmd-{version}-{triple}.{archive_ext}"));
+    // 先清掉同一目标三元组的旧归档：Release 的附件是 `./dist/*.zip` 这种通配，
+    // 旧版本残留会被一并上传，校验和也会把它们算进去（v0.5.0 发版时踩到过）。
+    remove_files_ending_with(&root.join("dist"), &format!("-{triple}.{archive_ext}"))?;
     let _ = fs::remove_file(&out);
     if archive_ext == "zip" {
         let script = format!(
@@ -3523,6 +3597,11 @@ fn dist_packages(root: &Path) -> Result<Vec<PathBuf>, FcmdError> {
     if !dist.is_dir() {
         return Err(FcmdError::precondition("缺少 dist/"));
     }
+    // 只算当前版本的产物：dist/ 是跨版本复用的目录，旧版本残留既不该进校验和，
+    // 也不该跟着 Release 的 `dist/*.whl` 通配一起上传。
+    let version = read_current_version(root)?;
+    let dashed = format!("fcmd-{version}-");
+    let dotted = format!("fcmd-{version}.");
     let mut files = Vec::new();
     for entry in
         fs::read_dir(&dist).map_err(|err| FcmdError::failure(format!("读不了 dist：{err}")))?
@@ -3533,9 +3612,17 @@ fn dist_packages(root: &Path) -> Result<Vec<PathBuf>, FcmdError> {
             continue;
         }
         let name = file_label(&path);
+        if !name.starts_with(&dashed) && !name.starts_with(&dotted) {
+            continue;
+        }
         if name.ends_with(".whl") || name.ends_with(".tar.gz") || name.ends_with(".zip") {
             files.push(path);
         }
+    }
+    if files.is_empty() {
+        return Err(FcmdError::precondition(format!(
+            "dist/ 里没有 {version} 的产物：先跑 release --ci wheel / sdist / binary"
+        )));
     }
     files.sort();
     Ok(files)
@@ -3617,6 +3704,25 @@ fn remove_by_ext(dir: &Path, ext: &str) -> Result<(), FcmdError> {
         let entry = entry.map_err(|err| FcmdError::failure(format!("读不了目录：{err}")))?;
         let path = entry.path();
         if path.is_file() && file_label(&path).ends_with(&format!(".{ext}")) {
+            fs::remove_file(&path)
+                .map_err(|err| FcmdError::failure(format!("删不掉 {}：{err}", path.display())))?;
+        }
+    }
+    Ok(())
+}
+
+/// 按文件名尾部删文件：用于清掉同一目标三元组的旧版本归档，
+/// 与压缩格式绑定的 `remove_by_ext` 互补（`.tar.gz` 同时是 sdist 的后缀）。
+fn remove_files_ending_with(dir: &Path, suffix: &str) -> Result<(), FcmdError> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)
+        .map_err(|err| FcmdError::failure(format!("读不了 {}：{err}", dir.display())))?
+    {
+        let entry = entry.map_err(|err| FcmdError::failure(format!("读不了目录：{err}")))?;
+        let path = entry.path();
+        if path.is_file() && file_label(&path).ends_with(suffix) {
             fs::remove_file(&path)
                 .map_err(|err| FcmdError::failure(format!("删不掉 {}：{err}", path.display())))?;
         }
