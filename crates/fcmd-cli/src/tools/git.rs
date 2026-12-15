@@ -94,7 +94,7 @@ pub struct MessageArgs {
 
 #[derive(Debug, Args)]
 pub struct CleanArgs {
-    /// 连 .venv / node_modules 这类排除目录一起清理
+    /// 连 .venv / node_modules 与 fcmd 自身的扩展、可执行文件一起清理
     #[arg(long)]
     pub all: bool,
     /// 只打印将删除的路径，不实际删除
@@ -237,12 +237,16 @@ fn run_subrepos(root: &Path, args: &MessageArgs) -> Result<Report, FcmdError> {
 }
 
 fn run_clean(root: &Path, args: &CleanArgs) -> Result<Report, FcmdError> {
-    require_repo(root)?;
+    let repo = require_repo(root)?;
     let mut report = Report::new("clean", root);
     report.branch = branch(root)?;
     report.dry_run = args.dry_run.then_some(true);
 
-    let output = run_git(root, clean_args(args.all, args.dry_run))?;
+    let self_exe = self_exe_pattern(&repo);
+    let output = run_git(
+        root,
+        clean_args(args.all, args.dry_run, self_exe.as_deref()),
+    )?;
     if !output.status.success() {
         return Err(git_failure("git clean", &output));
     }
@@ -285,7 +289,7 @@ fn run_clean(root: &Path, args: &CleanArgs) -> Result<Report, FcmdError> {
 
 /// `git clean` 的参数：预览用 git 自带的 `-n`，排除列表与执行路径同源，
 /// 否则「预览保留 .venv、执行却删掉」这种偏差没人挡得住。
-fn clean_args(all: bool, dry_run: bool) -> Vec<String> {
+fn clean_args(all: bool, dry_run: bool, self_exe: Option<&str>) -> Vec<String> {
     let mut args = vec![
         "clean".to_string(),
         if dry_run { "-ndx" } else { "-xfd" }.to_string(),
@@ -297,12 +301,35 @@ fn clean_args(all: bool, dry_run: bool) -> Vec<String> {
             .iter()
             .copied()
             .chain(SELF_ARTIFACTS.iter().copied())
+            .chain(self_exe)
         {
             args.push("-e".to_string());
             args.push(name.to_string());
         }
     }
     args
+}
+
+/// 正在执行的二进制相对仓库根的路径，用作 `-e` 的排除项：`-x` 会把 ignored 的
+/// `target/` 一起清，而运行中的 exe 自己删不掉（Windows 上 `DeleteFileW` 直接失败），
+/// 整条 `clean` 就会以 1 退出。exe 不在仓库内（全局安装、`CARGO_TARGET_DIR` 指向仓库外）
+/// 或拿不到路径时返回 `None`，不产生排除项。
+fn self_exe_pattern(repo: &Path) -> Option<String> {
+    relative_pattern(repo, &std::env::current_exe().ok()?)
+}
+
+/// 把 `path` 写成仓库根下的 gitignore 风格路径。`-e` 的匹配以仓库根为锚点
+/// （`sub/` 下执行 `clean` 时 `target/x` 也指仓库根的同名路径），所以必须相对仓库根；
+/// 反斜杠在 gitignore 里是转义符，分隔符统一成 `/`。
+fn relative_pattern(repo: &Path, path: &Path) -> Option<String> {
+    let repo = repo.canonicalize().ok()?;
+    let path = path.canonicalize().ok()?;
+    let rel = path.strip_prefix(&repo).ok()?;
+    let parts: Vec<String> = rel
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 fn run_remote(root: &Path, action: &'static str) -> Result<Report, FcmdError> {
@@ -813,10 +840,11 @@ mod tests {
 
     #[test]
     fn clean_args_preview_mirrors_execute() {
-        let execute_args = clean_args(false, false);
+        let exe = Some("target/debug/fcmd.exe");
+        let execute_args = clean_args(false, false, exe);
         assert_eq!(execute_args[0], "clean");
         assert_eq!(execute_args[1], "-xfd");
-        let preview_args = clean_args(false, true);
+        let preview_args = clean_args(false, true, exe);
         assert_eq!(preview_args[1], "-ndx");
         assert_eq!(
             preview_args[2..],
@@ -830,9 +858,56 @@ mod tests {
                 "排除列表要含 fcmd 自己的扩展 {artifact}：{preview_args:?}"
             );
         }
+        assert!(
+            preview_args
+                .windows(2)
+                .any(|pair| pair == ["-e", "target/debug/fcmd.exe"]),
+            "排除列表要含正在执行的二进制：{preview_args:?}"
+        );
 
-        let all_args = clean_args(true, true);
+        let all_args = clean_args(true, true, exe);
         assert_eq!(all_args, ["clean", "-ndx", "."], "--all 时不带排除列表");
+    }
+
+    #[test]
+    fn clean_keeps_running_exe_pattern() {
+        let dir = temp("clean-exe");
+        init_repo(&dir);
+        std::fs::create_dir_all(dir.join("target/debug")).expect("建 target 目录");
+        write(&dir, "target/debug/fcmd.exe", "x");
+        write(&dir, "debris.txt", "x");
+
+        let output = run_git(
+            &dir,
+            clean_args(false, false, Some("target/debug/fcmd.exe")),
+        )
+        .unwrap();
+        assert!(output.status.success());
+        assert!(
+            dir.join("target/debug/fcmd.exe").exists(),
+            "排除项命中的二进制不删"
+        );
+        assert!(!dir.join("debris.txt").exists(), "其余未跟踪文件照删");
+    }
+
+    #[test]
+    fn relative_pattern_is_repo_rooted() {
+        let dir = temp("clean-pattern");
+        init_repo(&dir);
+        std::fs::create_dir_all(dir.join("target/debug")).expect("建 target 目录");
+        write(&dir, "target/debug/fcmd.exe", "x");
+
+        assert_eq!(
+            relative_pattern(&dir, &dir.join("target/debug/fcmd.exe")),
+            Some("target/debug/fcmd.exe".to_string()),
+            "相对仓库根、分隔符统一成 /"
+        );
+        let outside = std::env::temp_dir();
+        assert_eq!(
+            relative_pattern(&dir, &outside),
+            None,
+            "仓库外的路径不产生排除项"
+        );
     }
 
     #[test]

@@ -109,9 +109,11 @@ maturin 通过 `PYO3_PYTHON` 找解释器；`fcmd release --ci wheel` 会优先�
 | `fcmd git clean` 报 `failed to remove …\_fcmd.pyd: Invalid argument` | 它想删的正是当前进程已经加载的扩展：Windows 删不掉映射中的 PE，ReFS 上还会返回 `ERROR_INVALID_PARAMETER` | `clean` 默认已保留 `_fcmd*.pyd` / `_fcmd*.so` / `_fcmd*.dylib`，`--all` 才会清；旧版本直接 `git clean -xfd -e '_fcmd*.pyd'` |
 
 清工作区别用「裸」的 `git clean -xfd` / `fcmd git clean` 一把梭：`-x` 会连 ignored 的构建产物
-一起删，`target/`、`.dev/`（隔离的开发工具环境）和 editable 安装的 `python/fcmd/_fcmd.pyd`
-都在射程内——前两个删了要重建，最后一个还常常删不掉让命令变红。只清构建产物用 `make clean`
-（只删 `dist/`、`.dev/`），要连未跟踪文件一起清就显式加排除：
+一起删，`target/`（含正在跑的 `target/debug/fcmd.exe`）、`.dev/`（隔离的开发工具环境）和
+editable 安装的 `python/fcmd/_fcmd.pyd` 都在射程内——前两个删了要重建，后两个本身就是
+运行中的镜像，常常删不掉还把命令拖红。`fcmd git clean` 默认已经护住自己的扩展与正在执行的
+二进制，`--all` 才会清；只清构建产物用 `make clean`（只删 `dist/`、`.dev/`），要连未跟踪
+文件一起清就显式加排除：
 
 ```bash
 git clean -xfd -e '_fcmd*.pyd'   # 仓库里手动清；fcmd git clean 默认已经这么做了
