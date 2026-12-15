@@ -7,6 +7,17 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static FIXTURE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn fixture_suffix() -> String {
+    format!(
+        "{}-{}",
+        std::process::id(),
+        FIXTURE_SEQ.fetch_add(1, Ordering::Relaxed)
+    )
+}
 
 fn base_home() -> &'static PathBuf {
     static HOME: OnceLock<PathBuf> = OnceLock::new();
@@ -571,7 +582,7 @@ fn tools_index_lists_release_under_dev() {
 
 /// 发版工具的 fixture：fcmd 布局（workspace 版本 + lock + pyproject），并 `git init` 到 main。
 fn release_fixture(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("fcmd-e2e-release-{}-{name}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("fcmd-e2e-release-{}-{name}", fixture_suffix()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("crates/fcmd-core")).expect("建 fixture 目录");
     std::fs::write(
@@ -642,7 +653,7 @@ fn commit_all(root: &Path, message: &str) {
 /// 建一个本地裸仓库当 origin，返回它的路径。
 fn add_bare_remote(root: &Path, name: &str) -> PathBuf {
     let bare =
-        std::env::temp_dir().join(format!("fcmd-e2e-remote-{}-{name}.git", std::process::id()));
+        std::env::temp_dir().join(format!("fcmd-e2e-remote-{}-{name}.git", fixture_suffix()));
     let _ = std::fs::remove_dir_all(&bare);
     let status = Command::new("git")
         .args(["init", "--bare", "-q"])
