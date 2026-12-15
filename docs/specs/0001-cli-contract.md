@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-15
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -89,11 +89,14 @@ fcmd [全局开关] <工具> [工具参数]
 | 2 | 用法错误 | 未知子命令、缺参数（clap 产出） |
 | 3 | 前置条件不满足 | `doctor` 发现目录不可写 |
 | 4 | 输入数据不合法 | 没有输入、格式不符 |
+| 5 | 检查不通过 | `adr check` 跑完了，但 ADR 不合规 |
 | 70 | 内部缺陷 | panic 兜底（`catch_unwind`） |
 
 **这张表是 ABI。** 新增码必须写新 ADR 并升 minor。
 
-`adr check` 发现 ADR 不合规按「输入数据不合法」返回 4：它不是运行失败（1），也不是用法错误（2）。
+`adr check` 发现 ADR 不合规返回 5、`error.kind="check_failed"`：检查确实执行了，只是结论不通过；
+它既不是运行失败（1），也不是输入格式错误（4）。`toolchain` / `doctor` 的失败回答的是「能不能开工」，
+仍返回 3（ADR 0018 D2）。
 
 ## JSON 信封
 
@@ -115,7 +118,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `tool` | string | 子命令名，稳定 |
 | `version` | string | `fcmd` 版本，与 `--version` 一致 |
 | `data` | object | 成功时的载荷，各工具自定义但字段名稳定 |
-| `error.kind` | string | `failure` / `precondition` / `data` / `internal`，与退出码一一对应 |
+| `error.kind` | string | `failure` / `precondition` / `data` / `check_failed` / `internal`，与退出码一一对应 |
 | `error.message` | string | 允许改文案，不保证稳定 |
 | `error.details` | array | 可选；结构化明细，目前 `adr check`、`release` 与 `git subrepos` 使用，元素字段见各工具小节 |
 

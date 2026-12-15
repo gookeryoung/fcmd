@@ -18,6 +18,8 @@ pub enum ExitCode {
     Precondition = 3,
     /// 输入数据不合法：格式、编码、范围。
     Data = 4,
+    /// 检查已执行、结论不通过：不是运行错误，也不是输入不合法（ADR 0018）。
+    CheckFailed = 5,
     /// 内部缺陷：panic 兜底或不可达分支。
     Internal = 70,
 }
@@ -52,6 +54,15 @@ pub enum FcmdError {
     /// 数据错误 + 结构化明细：`--json` 下放进 `error.details`（ADR 0015）。
     #[error("{message}")]
     DataDetailed {
+        message: String,
+        details: serde_json::Value,
+    },
+    /// 检查结论不通过：检查确实跑了，只是没通过（ADR 0018）。
+    #[error("{0}")]
+    CheckFailed(String),
+    /// 检查不通过 + 结构化明细：`--json` 下放进 `error.details`（ADR 0018）。
+    #[error("{message}")]
+    CheckFailedDetailed {
         message: String,
         details: serde_json::Value,
     },
@@ -103,11 +114,28 @@ impl FcmdError {
         Self::Internal(message.into())
     }
 
+    /// 检查跑完了但结论不通过；不是 I/O 失败，也不是输入格式错误。
+    pub fn check_failed(message: impl Into<String>) -> Self {
+        Self::CheckFailed(message.into())
+    }
+
+    /// 与 [`check_failed`](Self::check_failed) 同样的分类，但带一份可被程序消费的明细。
+    pub fn check_failed_with_details(
+        message: impl Into<String>,
+        details: serde_json::Value,
+    ) -> Self {
+        Self::CheckFailedDetailed {
+            message: message.into(),
+            details,
+        }
+    }
+
     pub fn exit_code(&self) -> ExitCode {
         match self {
             Self::Failure(_) | Self::FailureDetailed { .. } => ExitCode::Failure,
             Self::Precondition(_) | Self::PreconditionDetailed { .. } => ExitCode::Precondition,
             Self::Data(_) | Self::DataDetailed { .. } => ExitCode::Data,
+            Self::CheckFailed(_) | Self::CheckFailedDetailed { .. } => ExitCode::CheckFailed,
             Self::Internal(_) => ExitCode::Internal,
         }
     }
@@ -118,6 +146,7 @@ impl FcmdError {
             Self::Failure(_) | Self::FailureDetailed { .. } => "failure",
             Self::Precondition(_) | Self::PreconditionDetailed { .. } => "precondition",
             Self::Data(_) | Self::DataDetailed { .. } => "data",
+            Self::CheckFailed(_) | Self::CheckFailedDetailed { .. } => "check_failed",
             Self::Internal(_) => "internal",
         }
     }
@@ -127,7 +156,8 @@ impl FcmdError {
         match self {
             Self::DataDetailed { details, .. }
             | Self::PreconditionDetailed { details, .. }
-            | Self::FailureDetailed { details, .. } => Some(details),
+            | Self::FailureDetailed { details, .. }
+            | Self::CheckFailedDetailed { details, .. } => Some(details),
             _ => None,
         }
     }
@@ -147,7 +177,31 @@ mod tests {
         assert_eq!(ExitCode::Usage.as_i32(), 2);
         assert_eq!(ExitCode::Precondition.as_i32(), 3);
         assert_eq!(ExitCode::Data.as_i32(), 4);
+        assert_eq!(ExitCode::CheckFailed.as_i32(), 5);
         assert_eq!(ExitCode::Internal.as_i32(), 70);
+    }
+
+    #[test]
+    fn check_failed_keeps_kind_and_exit_code() {
+        let err = FcmdError::check_failed("ADR 校验未通过");
+        assert_eq!(err.kind(), "check_failed");
+        assert_eq!(err.exit_code(), ExitCode::CheckFailed);
+        assert!(err.details().is_none());
+        assert_eq!(err.to_string(), "ADR 校验未通过");
+    }
+
+    #[test]
+    fn detailed_check_failed_keeps_details() {
+        let err = FcmdError::check_failed_with_details(
+            "ADR 校验未通过",
+            serde_json::json!([{"rule": "commit-empty"}]),
+        );
+        assert_eq!(err.kind(), "check_failed");
+        assert_eq!(err.exit_code(), ExitCode::CheckFailed);
+        assert_eq!(
+            err.details().map(|value| value[0]["rule"].clone()),
+            Some(serde_json::json!("commit-empty"))
+        );
     }
 
     #[test]

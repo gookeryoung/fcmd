@@ -3,7 +3,7 @@
 规格编号：S0005
 来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/tools/info.rs`
 最后核对：2026-12-15
-相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)
+相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
@@ -30,7 +30,7 @@
 - `--root` 默认 `.`，`--dir` 默认 `<root>/docs/adr`；代码落点相对 `--root` 解析，`\` 归一成 `/`；
 - 视图的 `--json` 始终全量（`--all` 只影响文本）；`state` 是稳定 id：`landed` / `dropped` / `in_progress` / `not_started`；
 - 校验通过时 `data` 为 `{"adr_dir":…,"checked":{"adrs":15,"phases":24,"landed":18},"problems":[],"warnings":[…]}`；
-- 校验不通过时退出 4、`error.kind="data"`，`error.details[]` 每项为 `{"level":"error|warn","rule":"…","file":"docs/adr/…","phase":"P1","message":"…"}`；`phase` 只在该条明确对应某期时出现，`rule` 稳定、文案可变；
+- 校验不通过时退出 5、`error.kind="check_failed"`，`error.details[]` 每项为 `{"level":"error|warn","rule":"…","file":"docs/adr/…","phase":"P1","message":"…"}`；`phase` 只在该条明确对应某期时出现，`rule` 稳定、文案可变；
 - `rule` 取值：`file-name` / `number-duplicate` / `title-number-mismatch` / `status-missing` / `status-invalid` / `status-retired` / `landing-missing` / `landing-header` / `landing-empty` / `state-invalid` / `code-path-absent` / `code-path-missing` / `commit-empty` / `implemented-in-progress` / `handover-missing` / `handover-field` / `accepted-all-landed` / `proposed-has-landed`；
 - 目录不存在退出 3；只有警告退出 0；单份格式异常在视图里只跳过，并提示跑 `check`；
 - 文本模式下校验明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细。

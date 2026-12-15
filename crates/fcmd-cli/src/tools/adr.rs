@@ -791,6 +791,15 @@ fn short_code(code: &str) -> String {
 
 // ---------------------------------------------------------------- 校验
 
+/// 校验不通过的摘要文案：JSON 与文本两个出口共用，避免两处漂移。
+fn check_message(problems: &[Finding], warnings: &[Finding]) -> String {
+    format!(
+        "ADR 校验未通过：{} 处问题 · {} 条警告",
+        problems.len(),
+        warnings.len()
+    )
+}
+
 fn run_check(ctx: &Ctx, root: &Path, dir: Option<&Path>) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let dir = resolve_dir(root, dir);
@@ -812,12 +821,8 @@ fn run_check(ctx: &Ctx, root: &Path, dir: Option<&Path>) -> ToolResult {
         details.extend(warnings.iter().cloned());
         let payload = serde_json::to_value(&details)
             .map_err(|err| FcmdError::internal(format!("序列化明细失败：{err}")))?;
-        return Err(FcmdError::data_with_details(
-            format!(
-                "ADR 校验未通过：{} 处问题 · {} 条警告",
-                problems.len(),
-                warnings.len()
-            ),
+        return Err(FcmdError::check_failed_with_details(
+            check_message(&problems, &warnings),
             payload,
         ));
     }
@@ -846,11 +851,7 @@ fn run_check(ctx: &Ctx, root: &Path, dir: Option<&Path>) -> ToolResult {
         return Ok(());
     }
 
-    Err(FcmdError::data(format!(
-        "ADR 校验未通过：{} 处问题 · {} 条警告",
-        problems.len(),
-        warnings.len()
-    )))
+    Err(FcmdError::check_failed(check_message(&problems, &warnings)))
 }
 
 fn check_sources(
@@ -1595,6 +1596,56 @@ mod tests {
         assert!(warnings.is_empty());
         assert_eq!(checked.phases, 2);
         assert_eq!(checked.landed, 1);
+    }
+
+    fn check_ctx(root: &Path) -> Ctx {
+        Ctx::without_config_in(
+            root.join("home"),
+            true,
+            false,
+            0,
+            Some(fcmd_core::ColorMode::Never),
+        )
+    }
+
+    #[test]
+    fn check_reports_check_failed_when_problems_found() {
+        let root = temp_root("check-failed");
+        let dir = root.join("docs/adr");
+        std::fs::create_dir_all(&dir).expect("建 ADR 目录");
+        // 两条错误：代码落点不存在、已落地但提交为空。
+        std::fs::write(
+            dir.join("0001-demo.md"),
+            "# ADR 0001: 示例\n\nStatus: Accepted\n\n## 落地状态\n\n\
+             | 期 | 状态 | 代码落点 | 测试 | 提交 |\n| --- | --- | --- | --- | --- |\n\
+             | P0 | 已落地 | `src/missing.rs` | — | — |\n\n## 交接\n\n- 当前阶段：P0\n- 下一步：修\n",
+        )
+        .expect("写 ADR");
+
+        let err = run_check(&check_ctx(&root), &root, None).expect_err("有 error 级问题应失败");
+        assert_eq!(err.exit_code(), fcmd_core::ExitCode::CheckFailed);
+        assert_eq!(err.kind(), "check_failed");
+        assert!(
+            err.details().is_some_and(|details| details.is_array()),
+            "明细应是数组"
+        );
+    }
+
+    #[test]
+    fn check_passes_when_only_warnings() {
+        let root = temp_root("check-warn");
+        let dir = root.join("docs/adr");
+        std::fs::create_dir_all(&dir).expect("建 ADR 目录");
+        // 全部期未开始但 Status 已是 Accepted：只有一条 warning，不改变退出码。
+        std::fs::write(
+            dir.join("0002-warn.md"),
+            "# ADR 0002: 只有警告\n\nStatus: Accepted\n\n## 落地状态\n\n\
+             | 期 | 状态 | 代码落点 | 测试 | 提交 |\n| --- | --- | --- | --- | --- |\n\
+             | P0 | 未开始 | — | — | — |\n\n## 交接\n\n- 当前阶段：P0\n- 下一步：实现\n",
+        )
+        .expect("写 ADR");
+
+        run_check(&check_ctx(&root), &root, None).expect("只有警告应通过");
     }
 
     #[test]

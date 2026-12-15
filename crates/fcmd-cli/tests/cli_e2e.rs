@@ -613,12 +613,12 @@ fn adr_check_reports_details_on_broken_document() {
     let root_text = root.to_str().expect("路径不是 UTF-8");
 
     let (code, stdout, stderr) = run(&["adr", "check", "--root", root_text, "--json"]);
-    assert_eq!(code, 4, "校验不通过是数据错误；stderr：{stderr}");
+    assert_eq!(code, 5, "校验不通过是检查失败（5）；stderr：{stderr}");
 
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
     assert_eq!(value["ok"], false);
     assert_eq!(value["tool"], "adr");
-    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["kind"], "check_failed");
 
     let details = value["error"]["details"]
         .as_array()
@@ -631,6 +631,16 @@ fn adr_check_reports_details_on_broken_document() {
     assert!(rules.contains(&"commit-empty"), "实际：{rules:?}");
     assert_eq!(details[0]["file"], "docs/adr/0001-demo.md");
     assert_eq!(details[0]["phase"], "P0");
+}
+
+#[test]
+fn check_failed_does_not_leak_into_other_codes() {
+    // ADR 0018 D2：只有 `adr check` 用 5；`doctor` 失败仍是前置条件（3）。
+    let home = temp_home("codes");
+    std::fs::write(home.join("config.toml"), "colour = \"red\"\n").expect("写坏配置");
+
+    let (code, _, stderr) = run_in(&home, &["doctor"]);
+    assert_eq!(code, 3, "doctor 失败仍是 3；stderr：{stderr}");
 }
 
 #[test]

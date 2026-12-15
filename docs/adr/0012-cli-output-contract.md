@@ -90,6 +90,9 @@ FcmdError → ExitCode（fcmd-core）→ fcmd_cli::run 返回 i32
 （`repo` / `file` / `data` / `calc` / `text` / `image` / `builtin`，`other` 仅兜底），
 字段名、位置与信封不变；`dev` 已退场。
 
+补充（2026-12-15）：退出码新增 5 = 检查不通过（`error.kind="check_failed"`），只由 `adr check` 产生；
+原 0 / 1 / 2 / 3 / 4 / 70 语义与信封不变，口径见 [ADR 0018](0018-check-failed-exit-code.md)。
+
 ## 交接（会话结束更新）
 
 - 当前阶段：P0 / P1 已完成
