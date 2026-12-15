@@ -32,8 +32,16 @@ PYO3_PYTHON="$PY"
 export PYO3_PYTHON
 
 cargo clippy -p fcmd-py --all-targets -- -D warnings
-sh scripts/ci/build-wheel.sh
-if [ -n "$expected" ]; then
-  sh scripts/ci/check-wheel-tag.sh "$expected"
+compat=""
+case "$expected" in
+  musllinux_1_2_*) compat=musllinux_1_2 ;;
+esac
+if [ -n "$expected" ] && [ -n "$compat" ]; then
+  cargo run --quiet --release -p fcmd-cli -- release --ci wheel \
+    --compatibility "$compat" --expected "$expected"
+elif [ -n "$expected" ]; then
+  cargo run --quiet --release -p fcmd-cli -- release --ci wheel --expected "$expected"
+else
+  cargo run --quiet --release -p fcmd-cli -- release --ci wheel
 fi
 sh scripts/ci/wheel-smoke.sh

@@ -279,6 +279,7 @@ x-py_paths: &py_paths
         set -eu
         start=$(date +%s)
         sh scripts/ci/check.sh
+        cargo build --release -p fcmd-cli
         echo "gate 耗时 $(( $(date +%s) - start ))s"
     # wheel 与 sdist 都放在这一步：maturin sdist 需要 cargo（读 Cargo.toml），
     # 只有 Rust 镜像里才有；ci-python.sh 同时把 uv 装好，sdist 复用同一个 uvx。
@@ -288,7 +289,7 @@ x-py_paths: &py_paths
         set -eu
         start=$(date +%s)
         sh scripts/ci/ci-python.sh manylinux_2_34_x86_64
-        PATH="$HOME/.local/bin:$PATH" sh scripts/ci/build-sdist.sh
+        PATH="$HOME/.local/bin:$PATH" target/release/fcmd release --ci sdist
         echo "wheel+sdist 耗时 $(( $(date +%s) - start ))s"
     # 独立二进制归档（ADR 0014 P0）：Linux x86_64，供 install.sh 使用。
     - name: binary
@@ -296,15 +297,14 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/build-binary-archive.sh
+        target/release/fcmd release --ci binary
         echo "binary 耗时 $(( $(date +%s) - start ))s"
     - name: checksum
-      <<: *alpine
       timeout: 10m
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/checksum.sh
+        target/release/fcmd release --ci checksum
         echo "checksum 耗时 $(( $(date +%s) - start ))s"
     # 用临时密钥跑真实安装/卸载与三种拒绝路径；不需要生产私钥。
     # 必须是 glibc 镜像（沿用 rust:*-bookworm）：发布归档是 x86_64-unknown-linux-gnu，
@@ -322,21 +322,21 @@ x-py_paths: &py_paths
         echo "installer-smoke 耗时 $(( $(date +%s) - start ))s"
     # 私钥从密钥仓库 pypi.yml 的 MINISIGN_SECRET_KEY 注入；缺失时发版失败（I1 先验签后安装）。
     - name: sign
-      <<: *alpine
       timeout: 10m
       script: |
         set -eu
         start=$(date +%s)
-        apk add --no-cache minisign
-        sh scripts/ci/sign.sh SHA256SUMS.txt
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -q
+        apt-get install -y -q --no-install-recommends minisign
+        target/release/fcmd release --ci sign --sums SHA256SUMS.txt
         echo "sign 耗时 $(( $(date +%s) - start ))s"
     - name: release-notes
-      <<: *alpine
       timeout: 10m
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/release-notes.sh
+        target/release/fcmd release --ci notes
         echo "release-notes 耗时 $(( $(date +%s) - start ))s"
     - name: create-release
       type: git:release
@@ -361,12 +361,11 @@ x-py_paths: &py_paths
         FILES: FILES
     # 上传后再回查附件清单：上传步骤不失败不代表附件齐了。
     - name: verify-release-assets
-      <<: *alpine
       timeout: 10m
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/verify-release-assets.sh
+        target/release/fcmd release --ci verify-release
         echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
     - name: print-release-assets
       script: echo "$FILES"
@@ -380,7 +379,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/publish-pypi.sh
+        target/release/fcmd release --ci publish-pypi
         echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
 
 # tag 发版（aarch64）：CNB 原生 arm64 节点，产出 manylinux_2_34_aarch64。
@@ -394,6 +393,9 @@ x-py_paths: &py_paths
     tags: "cnb:arch:arm64:v8"
     cpus: 4
   docker: *rust_image
+  volumes:
+    - /usr/local/cargo/registry:copy-on-write
+    - target:copy-on-write
   env:
     <<: *cargo_mirror
   stages:
@@ -407,20 +409,18 @@ x-py_paths: &py_paths
         sh scripts/ci/ci-python.sh manylinux_2_34_aarch64
         echo "wheel 耗时 $(( $(date +%s) - start ))s"
     - name: checksum
-      <<: *alpine
       timeout: 10m
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/checksum.sh SHA256SUMS-aarch64.txt
+        target/release/fcmd release --ci checksum --sums SHA256SUMS-aarch64.txt
         echo "checksum 耗时 $(( $(date +%s) - start ))s"
     - name: wait-release
-      <<: *alpine
       timeout: 40m
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/wait-release.sh
+        target/release/fcmd release --ci wait
         echo "wait-release 耗时 $(( $(date +%s) - start ))s"
     - name: upload-release-assets
       image: cnbcool/attachments:latest
@@ -430,12 +430,11 @@ x-py_paths: &py_paths
           - "./dist/*.whl"
           - "./SHA256SUMS-aarch64.txt"
     - name: verify-release-assets
-      <<: *alpine
       timeout: 10m
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/verify-release-assets.sh manylinux_2_34_aarch64 SHA256SUMS-aarch64.txt
+        target/release/fcmd release --ci verify-release --expected manylinux_2_34_aarch64 --sums SHA256SUMS-aarch64.txt
         echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
     - name: publish-pypi
       <<: *python_image
@@ -443,7 +442,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/publish-pypi.sh
+        target/release/fcmd release --ci publish-pypi
         echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
 
 # tag 发版（musllinux）：必须 Alpine 原生构建，理由见 scripts/ci/build-wheel-musl.sh。
@@ -454,6 +453,8 @@ x-py_paths: &py_paths
   runner:
     cpus: 4
   docker: *alpine
+  volumes:
+    - target:copy-on-write
   env:
     <<: *cargo_mirror
   stages:
@@ -470,7 +471,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/checksum.sh SHA256SUMS-musllinux.txt
+        target/release/fcmd release --ci checksum --sums SHA256SUMS-musllinux.txt
         echo "checksum 耗时 $(( $(date +%s) - start ))s"
     - name: wait-release
       <<: *alpine
@@ -478,7 +479,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/wait-release.sh
+        target/release/fcmd release --ci wait
         echo "wait-release 耗时 $(( $(date +%s) - start ))s"
     - name: upload-release-assets
       image: cnbcool/attachments:latest
@@ -493,7 +494,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/verify-release-assets.sh musllinux_1_2_x86_64 SHA256SUMS-musllinux.txt
+        target/release/fcmd release --ci verify-release --expected musllinux_1_2_x86_64 --sums SHA256SUMS-musllinux.txt
         echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
     - name: publish-pypi
       <<: *python_image
@@ -501,7 +502,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/publish-pypi.sh
+        target/release/fcmd release --ci publish-pypi
         echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
 
 main:

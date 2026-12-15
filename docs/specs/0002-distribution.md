@@ -114,7 +114,7 @@ PYO3_PYTHON=$(uv python find 3.13) \
 uvx --from 'maturin>=1.9,<2.0' maturin sdist --out dist
 ```
 
-sdist 由 `scripts/ci/build-sdist.sh` 构建并校验必需文件（`LICENSE`、`pyproject.toml`、
+sdist 由 `fcmd release --ci sdist`（`make sdist` 同口径）构建并校验必需文件（`LICENSE`、`pyproject.toml`、
 Python shim、`crates/fcmd-py` 等）；缺文件时直接失败，避免坏包流到 PyPI。
 
 构建需要：Rust 1.100 工具链、uv、一个 3.10+ 解释器（uv 可代管）。

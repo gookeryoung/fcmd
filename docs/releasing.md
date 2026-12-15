@@ -8,7 +8,7 @@
 | 事项 | 位置 | 说明 |
 | --- | --- | --- |
 | 占用 PyPI 名 `fcmd` | pypi.org | 首个版本上传即占名，之后不可改名 |
-| 本机 PyPI 凭据 | `~/.pypirc` | `[pypi]` 段写 `username = __token__`、`password = pypi-...`；Windows 补发走 twine，它直接读这个文件。`uv publish` **不读** `~/.pypirc`，没有 `UV_PUBLISH_TOKEN` 时会卡在交互输入 |
+| 本机 PyPI 凭据 | `~/.pypirc` | `[pypi]` 段写 `username = __token__`、`password = pypi-...`；`fcmd release --publish` 优先用 `PYPI_TOKEN` 调 `uv publish`，没有 uv 时回退 `uvx twine` 并读这个文件 |
 | 密钥仓库 `gkzhou/secrets` | cnb.cool | Web 端建 `pypi.yml` 写 `PYPI_TOKEN: "pypi-..."`，建议加 `allow_slugs: ["gkzhou/fcmd"]`、`allow_events: ["tag_push"]`；平台禁止 clone/push |
 | 发布签名密钥 | 密钥仓库 `gkzhou/secrets` 的 `pypi.yml` | 追加 `MINISIGN_SECRET_KEY` 两行私钥；公钥已写入 `scripts/minisign.pub` 与两个安装脚本。私钥不入库（H9），轮换见 §0.1 |
 | Windows 本机 minisign | 维护者机器 | `winget install --id jedisct1.minisign -e`；本机补发 Windows 二进制与签名时用 |
@@ -57,8 +57,9 @@ fcmd release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 
 ```
 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
-非 `main` 分支、草稿或骨架未审阅的说明只提示不阻断。speeda 的 `tag` / `push` 步骤固定跳过：本命令只到提交，
-之后仍走 `make push` → `make release`（构建 → OCI → 校验 → tag）。下面的手工命令仍然有效，CLI 出问题时可退回：
+非 `main` 分支、草稿或骨架未审阅的说明只提示不阻断。`--apply` 会依次完成版本同步、说明草稿、
+门禁、提交、tag 与推送；补上 `--publish` 后继续构建 Windows 产物、签名、发 PyPI 与 CNB Release，
+并在最后回查两端。下面的手工命令仍然有效，CLI 出问题时可退回：
 
 ```bash
 make bump V=0.2.0     # 只改 [workspace.package].version
@@ -107,7 +108,7 @@ git push origin main --tags
 | `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 `manylinux_2_34` wheel + sdist + Linux 二进制 tar.gz → `SHA256SUMS.txt` → minisign 签名 → 安装器冒烟 → CNB Release → PyPI（Linux 组 + sdist） |
 | `release-aarch64`（CNB） | `tag_push` | arm64 节点构建 `manylinux_2_34_aarch64` wheel → `SHA256SUMS-aarch64.txt` → 等 Release 就绪后补附件 → PyPI |
 | `release-musllinux`（CNB） | `tag_push` | Alpine 原生构建 `musllinux_1_2_x86_64` wheel → `SHA256SUMS-musllinux.txt` → 等 Release 就绪后补附件 → PyPI |
-| 本机 Windows | 手动 | `make wheel` + `make binary` + `SHA256SUMS-windows.txt` + 签名 → 补 PyPI `win_amd64`、Release 的 zip / 清单 / 签名 |
+| 本机 Windows | 手动 | `fcmd release --publish`：Windows wheel + 二进制 → `SHA256SUMS-windows.txt` + 签名 → PyPI `win_amd64` → Release 的 zip / 清单 / 签名 → 双端回查 |
 | `audit` | 本地 `make audit`（或每周手动） | `cargo audit` 结果 |
 
 仓库只有 CNB 一个远程，发版不经过 GitHub（ADR 0011）。PyPI 上的文件按平台拆分、互不重名：
@@ -133,44 +134,38 @@ CNB 侧 `uv publish --check-url`、本机侧 `uvx twine upload --skip-existing`�
 
 ### 4.1 Windows 补发（wheel + 二进制 + 签名）
 
-Windows 没有 CNB 构建节点：wheel 与 zip 都在维护者机器产出，Release 附件在 CNB 页面手动上传。
-先清空 `dist/`（避免把上一次的 Linux 产物算进 Windows 清单），再在 Git Bash 里：
+Windows 没有 CNB 构建节点：wheel 与 zip 都在维护者机器产出。补发已收进 CLI，
+在**发版提交**（tag 指向 HEAD、工作区干净）上执行：
 
 ```bash
-make wheel
-make binary
-sh scripts/ci/checksum.sh SHA256SUMS-windows.txt
-MINISIGN_SECRET_KEY="$HOME/.fcmd-release/minisign.key" sh scripts/ci/sign.sh SHA256SUMS-windows.txt
+fcmd release --publish --dry-run   # 只打印补发步骤，不构建、不联网
+fcmd release --publish             # 构建 → 校验和 → 签名 → PyPI → CNB Release → 回查
 ```
 
-PyPI 只补 wheel：
+`--publish` 依次完成：Windows wheel、`x86_64-pc-windows-msvc.zip`、`SHA256SUMS-windows.txt`、
+`.minisig`、PyPI 的 `win_amd64` wheel、Release 四个附件，最后核对 PyPI 五个文件与 Release 附件。
+预检会拒绝：工作区不干净、tag 不指向 HEAD、版本未同步、缺 minisign、缺 PyPI 凭据、
+缺 `CNB_TOKEN`（需要 `repo-release:rw`）。PyPI 凭据优先 `PYPI_TOKEN`，否则读 `~/.pypirc`。
 
-```powershell
-uvx twine upload --skip-existing dist/fcmd-<ver>-cp310-abi3-win_amd64.whl
-```
-
-传完必须回查一遍（`win_amd64` 最容易漏，CNB 三条流水线全绿也不代表 PyPI 齐了）：
+失败时按阶段单独重试（`--ci` 是隐藏参数，供流水线与排障使用）：
 
 ```bash
-sh scripts/ci/verify-pypi-files.sh <ver>
+fcmd release --ci binary
+fcmd release --ci checksum --sums SHA256SUMS-windows.txt
+fcmd release --ci sign --sums SHA256SUMS-windows.txt
+fcmd release --ci publish-pypi
+fcmd release --ci verify-windows
 ```
 
-脚本只读 PyPI JSON，按版本列出缺的文件；四项都齐才打印“文件齐全”。
-
-Release 页面上传四个文件：`fcmd-<ver>-x86_64-pc-windows-msvc.zip`、`win_amd64` wheel、
-`SHA256SUMS-windows.txt`、`SHA256SUMS-windows.txt.minisig`。
-
-用 twine 而不是 `uv publish`：uv 不读 `~/.pypirc`，在非交互终端会卡在 token 输入并失败；
-twine 直接复用 `~/.pypirc`（没有时可用 `$env:TWINE_USERNAME="__token__"` +
-`$env:TWINE_PASSWORD` 临时注入）。`--skip-existing` 对应 `uv publish --check-url` 的幂等，
-少了它重发同版本会被 PyPI 以 `400 File already exists` 拒绝。
+`--ci checksum` 默认写 `SHA256SUMS.txt`，Windows 清单必须显式给 `--sums SHA256SUMS-windows.txt`。
 
 ## 5. 发布后核对
 
 - [ ] `uvx fcmd --version` 输出新版本（换一台没装过 fcmd 的机器）；
 - [ ] `uvx fcmd doctor` 在 Windows 与 Linux 各跑一次；
-- [ ] `sh scripts/ci/verify-pypi-files.sh <ver>` 退出码 0：PyPI 覆盖 `win_amd64` / `manylinux_2_34_x86_64` /
-      `manylinux_2_34_aarch64` / `musllinux_1_2_x86_64` / `.tar.gz`（缺哪个脚本会直接列出来）；
+- [ ] `fcmd release --ci verify-release` 与 `fcmd release --ci verify-windows` 均通过：PyPI 覆盖 `win_amd64` /
+      `manylinux_2_34_x86_64` / `manylinux_2_34_aarch64` / `musllinux_1_2_x86_64` / `.tar.gz`，
+      Release 附件齐全（缺哪个会直接列出来）；
 - [ ] `cargo audit` 无未处理告警（`make audit`）；
 - [ ] 从 sdist 能装起来：`uvx --from ./dist/fcmd-<ver>.tar.gz fcmd --version`（需要 Rust 工具链）；
 - [ ] CNB Release 附件含 `SHA256SUMS.txt` / `SHA256SUMS.txt.minisig` / `RELEASE_NOTES.md` / 至少一个 `.whl` /

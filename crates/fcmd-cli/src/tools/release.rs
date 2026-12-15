@@ -4,17 +4,21 @@
 //! tag → 推送。构建、签名与上传仍归各仓库的流水线，命令只把下一步写清楚。
 //!
 //! 只有两个入口：默认预演（只读），`--apply` 顺序跑完全部步骤。
+#![allow(clippy::items_after_test_module)]
 
 use std::collections::HashMap;
 use std::fmt;
+use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::time::Instant;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use clap::Args;
 use fcmd_core::style::Style;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 pub const NAME: &str = "release";
 
@@ -55,6 +59,30 @@ pub struct ReleaseArgs {
     /// 重新生成发布说明草稿（只覆盖草稿或骨架，不覆盖已填写的内容）
     #[arg(long)]
     pub notes_refresh: bool,
+
+    /// 发版后继续本机补发：构建 Windows wheel/二进制 → 签名 → PyPI → CNB Release
+    #[arg(long)]
+    pub publish: bool,
+
+    /// 只打印补发步骤，不构建、不联网、不写文件
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// CI 专用：只跑某个发版阶段（wheel/sdist/binary/checksum/sign/notes/wait/verify-release/publish-pypi）
+    #[arg(long, value_name = "STAGE", hide = true)]
+    pub ci: Option<String>,
+
+    /// CI 专用：期望的 wheel 平台标签（配 --ci wheel）
+    #[arg(long, value_name = "TAG", hide = true)]
+    pub expected: Option<String>,
+
+    /// CI 专用：传给 maturin 的兼容性标签（配 --ci wheel，如 musllinux_1_2）
+    #[arg(long, value_name = "TAG", hide = true)]
+    pub compatibility: Option<String>,
+
+    /// CI 专用：校验文件名（配 --ci checksum/verify-release）
+    #[arg(long, value_name = "FILE", hide = true)]
+    pub sums: Option<String>,
 }
 
 pub fn run(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
@@ -65,17 +93,25 @@ pub fn run(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
 #[serde(rename_all = "snake_case")]
 enum Stage {
     Plan,
+    Publish,
     Apply,
 }
 
 impl Stage {
     fn from_args(args: &ReleaseArgs) -> Self {
-        if args.apply { Self::Apply } else { Self::Plan }
+        if args.apply {
+            Self::Apply
+        } else if args.publish {
+            Self::Publish
+        } else {
+            Self::Plan
+        }
     }
 
     fn label(self) -> &'static str {
         match self {
             Self::Plan => "预演（只读：不改文件、不跑门禁）",
+            Self::Publish => "补发（本机打包 → 签名 → PyPI → Release）",
             Self::Apply => "执行（版本 → 说明 → 门禁 → 提交 → tag → 推送）",
         }
     }
@@ -190,6 +226,10 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         )));
     }
 
+    if let Some(stage) = args.ci.as_deref() {
+        return run_ci(ctx, args, stage);
+    }
+
     let profile = detect_profile(root)?;
     ensure_git_repo(root)?;
     let remote = match args.remote.clone().or_else(|| detect_remote(root)) {
@@ -223,7 +263,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     let local_tag = tag_exists(root, &tag)?;
 
     // `--apply` 会推送，先把远端状态拉下来；预演保持离线，不碰网络。
-    let remote_result = if stage >= Stage::Apply && profile.tag_supported {
+    let remote_result = if stage == Stage::Apply && profile.tag_supported {
         Some(remote_snapshot(root, &remote, &branch, &tag))
     } else {
         None
@@ -285,7 +325,27 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     }
 
     let tag_at_head = local_tag && tag_points_head(root, &tag)?;
-    if remote_tag {
+    if stage == Stage::Publish {
+        if !local_tag {
+            push_check(
+                &mut checks,
+                &mut errors,
+                Check::error("tag", format!("补发需要已有 tag {tag}；先跑 --apply")),
+            );
+        } else if !tag_at_head {
+            push_check(
+                &mut checks,
+                &mut errors,
+                Check::error("tag", format!("tag {tag} 不指向当前提交，先切回发版提交")),
+            );
+        } else {
+            push_check(
+                &mut checks,
+                &mut errors,
+                Check::ok("tag", format!("补发 tag {tag}（指向当前提交）")),
+            );
+        }
+    } else if remote_tag {
         push_check(
             &mut checks,
             &mut errors,
@@ -337,7 +397,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
                 format!("{notes_rel} 还是骨架，发布前建议补写（--notes-refresh 可按历史汇总）"),
             ),
         ),
-        NotesState::Missing if stage >= Stage::Apply && draft.items.is_empty() => push_check(
+        NotesState::Missing if stage == Stage::Apply && draft.items.is_empty() => push_check(
             &mut checks,
             &mut errors,
             Check::ok(
@@ -348,7 +408,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
                 ),
             ),
         ),
-        NotesState::Missing if stage >= Stage::Apply => push_check(
+        NotesState::Missing if stage == Stage::Apply => push_check(
             &mut checks,
             &mut errors,
             Check::ok(
@@ -399,7 +459,16 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         }
     }
 
-    if !profile.tag_supported {
+    if stage == Stage::Publish {
+        push_check(
+            &mut checks,
+            &mut errors,
+            Check::ok(
+                "tag-flow",
+                format!("使用已有 tag {tag} 补发本机 Windows 产物"),
+            ),
+        );
+    } else if !profile.tag_supported {
         push_check(
             &mut checks,
             &mut errors,
@@ -443,13 +512,19 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     }
 
     let gate_count = profile.gates.len();
-    if stage >= Stage::Apply && args.no_gates {
+    if stage == Stage::Publish {
+        push_check(
+            &mut checks,
+            &mut errors,
+            Check::ok("gates", "补发不再跑门禁（tag 已由 CI 验过）"),
+        );
+    } else if stage == Stage::Apply && args.no_gates {
         push_check(
             &mut checks,
             &mut errors,
             Check::warn("gates", "门禁已跳过（--no-gates），CI 仍会跑全量"),
         );
-    } else if stage >= Stage::Apply {
+    } else if stage == Stage::Apply {
         push_check(
             &mut checks,
             &mut errors,
@@ -483,7 +558,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             tag: tag.clone(),
         },
         checks,
-        steps: planned_steps(profile, &tag, &notes_detail, &remote, &branch),
+        steps: planned_steps(profile, stage, &tag, &notes_detail, &remote, &branch),
         files: Vec::new(),
         next: next_steps(profile, stage, &notes_rel),
     };
@@ -500,13 +575,26 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         ));
     }
 
-    if stage >= Stage::Apply {
+    if stage == Stage::Apply {
         execute(
             ctx,
             &printer,
             root,
             profile,
             &current,
+            &target,
+            &remote,
+            args,
+            &mut report,
+        )?;
+    }
+
+    if args.publish {
+        publish(
+            ctx,
+            &printer,
+            root,
+            &tag,
             &target,
             &remote,
             args,
@@ -1816,11 +1904,15 @@ fn clear_marker(root: &Path) {
 
 fn planned_steps(
     profile: &ProfileDef,
+    stage: Stage,
     tag: &str,
     notes_detail: &str,
     remote: &str,
     branch: &str,
 ) -> Vec<Step> {
+    if stage == Stage::Publish {
+        return publish_steps_planned(tag);
+    }
     let paths = profile
         .targets
         .iter()
@@ -1855,11 +1947,18 @@ fn planned_steps(
 fn next_steps(profile: &ProfileDef, stage: Stage, notes_rel: &str) -> Vec<String> {
     match (profile.id, stage) {
         ("speeda", Stage::Plan) => vec!["fcmd release --apply".to_string()],
+        ("speeda", Stage::Publish) => {
+            vec!["按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string()]
+        }
         ("speeda", Stage::Apply) => vec![
             "make push（推 main）".to_string(),
             "make release（构建 Windows 包 → OCI → 校验 → tag）".to_string(),
         ],
         (_, Stage::Plan) => vec!["fcmd release --apply".to_string()],
+        (_, Stage::Publish) => vec![
+            format!("若 {notes_rel} 有改动，按发布说明补一次提交"),
+            "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string(),
+        ],
         (_, Stage::Apply) => vec![
             format!("若 {notes_rel} 还是草稿或骨架，补写内容（可 git commit --amend）"),
             "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string(),
@@ -2152,4 +2251,1250 @@ mod tests {
         let lock = fs::read_to_string(root.join("Cargo.lock")).expect("读 Cargo.lock");
         assert!(lock.contains("version = \"0.4.3\""));
     }
+}
+
+// ---------------------------------------------------------------------------
+// 本机补发（Windows）与 CI 阶段
+//
+// 这一段是发版的「后半场」：构建、校验和、签名、上传、回查都在 Rust 里做，
+// 只调用 maturin / cargo / curl / minisign 这些工具本身，不再执行 scripts/ci。
+// ---------------------------------------------------------------------------
+
+fn publish_steps_planned(tag: &str) -> Vec<Step> {
+    vec![
+        Step::planned("windows-wheel", "maturin build → dist/*win_amd64.whl"),
+        Step::planned(
+            "windows-binary",
+            "cargo build --release -p fcmd-cli → dist/*windows-msvc.zip",
+        ),
+        Step::planned("sign", "SHA256SUMS-windows.txt + minisign"),
+        Step::planned("pypi", "上传 win_amd64 wheel 到 PyPI"),
+        Step::planned(
+            "release-assets",
+            format!("上传 zip/wheel/校验/签名到 CNB Release {tag}"),
+        ),
+        Step::planned("verify", "回查 PyPI 5 个文件与 Release 4 个附件"),
+    ]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn publish(
+    _ctx: &Ctx,
+    printer: &Printer,
+    root: &Path,
+    tag: &str,
+    version: &Version,
+    remote: &str,
+    args: &ReleaseArgs,
+    report: &mut Report,
+) -> ToolResult {
+    if report.stage == Stage::Publish {
+        report.steps = publish_steps_planned(tag);
+    } else {
+        report.steps.extend(publish_steps_planned(tag));
+    }
+
+    if args.dry_run {
+        return Ok(());
+    }
+
+    if !cfg!(windows) {
+        return Err(FcmdError::precondition(
+            "本机补发只在 Windows 上运行；Linux 产物由 CNB tag 流水线发布",
+        ));
+    }
+    if git_dirty(root)? != 0 {
+        return Err(FcmdError::precondition(
+            "工作区有未提交改动：补发必须从发版提交开始",
+        ));
+    }
+    if !tag_points_head(root, tag)? {
+        return Err(FcmdError::precondition(format!(
+            "tag {tag} 不指向当前提交，先切回发版提交"
+        )));
+    }
+    if read_current_version(root)? != *version {
+        return Err(FcmdError::precondition(format!(
+            "Cargo.toml 版本不是 {version}，先同步版本"
+        )));
+    }
+    if !command_available("minisign") {
+        return Err(FcmdError::precondition(
+            "缺少 minisign：winget install --id jedisct1.minisign -e",
+        ));
+    }
+    let key = minisign_key()?;
+    let pypi_token = std::env::var("PYPI_TOKEN")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    if pypi_token.is_none() && !pypirc_exists() {
+        return Err(FcmdError::precondition(
+            "缺少 PyPI 凭据：设置 PYPI_TOKEN，或配置 ~/.pypirc",
+        ));
+    }
+    let cnb = cnb_context(root, remote)?;
+    if cnb.token.is_none() {
+        return Err(FcmdError::precondition(
+            "缺少 CNB 令牌：设置 CNB_TOKEN（需要 repo-release:rw），或先登录 git 凭据",
+        ));
+    }
+
+    printer.ok("补发预检通过");
+
+    let wheel = build_wheel(root, None, None)?;
+    set_step(
+        &mut report.steps,
+        "windows-wheel",
+        StepStatus::Done,
+        file_label(&wheel),
+    );
+    report.files.push(file_label(&wheel));
+
+    let zip = build_binary(root, version)?;
+    set_step(
+        &mut report.steps,
+        "windows-binary",
+        StepStatus::Done,
+        file_label(&zip),
+    );
+    report.files.push(file_label(&zip));
+
+    let sums = write_checksums(
+        root,
+        "SHA256SUMS-windows.txt",
+        &[wheel.clone(), zip.clone()],
+    )?;
+    let sig = sign_checksums(root, &sums, &key)?;
+    set_step(
+        &mut report.steps,
+        "sign",
+        StepStatus::Done,
+        format!("{} + {}", file_label(&sums), file_label(&sig)),
+    );
+    report.files.push(file_label(&sums));
+    report.files.push(file_label(&sig));
+
+    upload_pypi(root, &wheel, pypi_token.as_deref())?;
+    set_step(
+        &mut report.steps,
+        "pypi",
+        StepStatus::Done,
+        file_label(&wheel),
+    );
+
+    let release = wait_release(root, &cnb, tag, 1800, printer)?;
+    upload_release_assets(
+        root,
+        &cnb,
+        &release,
+        &[zip.clone(), wheel.clone(), sums.clone(), sig.clone()],
+    )?;
+    set_step(
+        &mut report.steps,
+        "release-assets",
+        StepStatus::Done,
+        "zip / wheel / SHA256SUMS-windows.txt / .minisig".to_string(),
+    );
+
+    verify_release_assets(&release, &expected_windows_assets(version))?;
+    wait_pypi_complete(root, version, 900, printer)?;
+    set_step(
+        &mut report.steps,
+        "verify",
+        StepStatus::Done,
+        "PyPI 5 个文件 + Release 4 个附件".to_string(),
+    );
+    Ok(())
+}
+
+fn expected_windows_assets(version: &Version) -> Vec<String> {
+    vec![
+        format!("fcmd-{version}-x86_64-pc-windows-msvc.zip"),
+        format!("fcmd-{version}-cp310-abi3-win_amd64.whl"),
+        "SHA256SUMS-windows.txt".to_string(),
+        "SHA256SUMS-windows.txt.minisig".to_string(),
+    ]
+}
+
+fn expected_pypi_files(version: &Version) -> Vec<String> {
+    vec![
+        format!("fcmd-{version}-cp310-abi3-manylinux_2_34_x86_64.whl"),
+        format!("fcmd-{version}-cp310-abi3-manylinux_2_34_aarch64.whl"),
+        format!("fcmd-{version}-cp310-abi3-musllinux_1_2_x86_64.whl"),
+        format!("fcmd-{version}-cp310-abi3-win_amd64.whl"),
+        format!("fcmd-{version}.tar.gz"),
+    ]
+}
+
+// ---------------------------------------------------------------------------
+// 构建
+// ---------------------------------------------------------------------------
+
+fn build_wheel(
+    root: &Path,
+    expected: Option<&str>,
+    compatibility: Option<&str>,
+) -> Result<PathBuf, FcmdError> {
+    let dist = root.join("dist");
+    fs::create_dir_all(&dist)
+        .map_err(|err| FcmdError::failure(format!("创建 dist 失败：{err}")))?;
+    remove_by_ext(&dist, "whl")?;
+
+    let use_uv = command_available("uv");
+    let python = if use_uv {
+        Some(ensure_python_313(root)?)
+    } else {
+        None
+    };
+    let mut command = if use_uv {
+        let mut command = Command::new("uvx");
+        command.args([
+            "--from",
+            "maturin>=1.9,<2.0",
+            "maturin",
+            "build",
+            "--release",
+            "--features",
+            "full",
+            "--out",
+            "dist",
+        ]);
+        command
+    } else {
+        let mut command = Command::new("maturin");
+        command.args(["build", "--release", "--features", "full", "--out", "dist"]);
+        command
+    };
+    if let Some(compatibility) = compatibility {
+        command.args(["--compatibility", compatibility]);
+    }
+    if let Some(python) = python {
+        command.env("PYO3_PYTHON", python);
+    }
+    run_checked(root, &mut command, "maturin build")?;
+
+    let wheels = files_with_ext(&dist, "whl")?;
+    if wheels.len() != 1 {
+        return Err(FcmdError::failure(format!(
+            "dist 里应只有一个 wheel，实际 {} 个",
+            wheels.len()
+        )));
+    }
+    let wheel = wheels[0].clone();
+    if let Some(expected) = expected {
+        let name = file_label(&wheel);
+        if !name.contains(expected) {
+            return Err(FcmdError::failure(format!(
+                "wheel 平台标签不符：期望含 {expected}，实际 {name}"
+            )));
+        }
+    }
+    Ok(wheel)
+}
+
+fn build_sdist(root: &Path) -> Result<PathBuf, FcmdError> {
+    let dist = root.join("dist");
+    fs::create_dir_all(&dist)
+        .map_err(|err| FcmdError::failure(format!("创建 dist 失败：{err}")))?;
+    remove_by_ext(&dist, "tar.gz")?;
+
+    let use_uv = command_available("uv");
+    let mut command = if use_uv {
+        let mut command = Command::new("uvx");
+        command.args([
+            "--from",
+            "maturin>=1.9,<2.0",
+            "maturin",
+            "sdist",
+            "--out",
+            "dist",
+        ]);
+        command
+    } else {
+        let mut command = Command::new("maturin");
+        command.args(["sdist", "--out", "dist"]);
+        command
+    };
+    run_checked(root, &mut command, "maturin sdist")?;
+
+    let tarballs = files_with_ext(&dist, "tar.gz")?;
+    if tarballs.len() != 1 {
+        return Err(FcmdError::failure(format!(
+            "dist 里应只有一个 sdist，实际 {} 个",
+            tarballs.len()
+        )));
+    }
+    let tarball = tarballs[0].clone();
+    validate_sdist(root, &tarball)?;
+    Ok(tarball)
+}
+
+fn validate_sdist(root: &Path, tarball: &Path) -> Result<(), FcmdError> {
+    let required = [
+        "LICENSE",
+        "README.md",
+        "pyproject.toml",
+        "Cargo.toml",
+        "Cargo.lock",
+        "python/fcmd/__init__.py",
+        "python/fcmd/__main__.py",
+        "crates/fcmd-py/src/lib.rs",
+    ];
+    let output = Command::new("tar")
+        .arg("-tzf")
+        .arg(tarball)
+        .current_dir(root)
+        .output()
+        .map_err(|err| FcmdError::precondition(format!("无法执行 tar：{err}")))?;
+    if !output.status.success() {
+        return Err(FcmdError::failure("sdist 不是可读的 tar.gz"));
+    }
+    let listing = String::from_utf8_lossy(&output.stdout);
+    for item in required {
+        let suffix = format!("/{item}");
+        if !listing.lines().any(|line| line.ends_with(&suffix)) {
+            return Err(FcmdError::failure(format!(
+                "sdist 缺少 {item}：{}",
+                file_label(tarball)
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn build_binary(root: &Path, version: &Version) -> Result<PathBuf, FcmdError> {
+    let mut command = Command::new("cargo");
+    command.args(["build", "--release", "-p", "fcmd-cli"]);
+    run_checked(root, &mut command, "cargo build")?;
+
+    let triple = host_triple(root)?;
+    let (exe_name, archive_ext) = match triple.as_str() {
+        "x86_64-pc-windows-msvc" => ("fcmd.exe", "zip"),
+        "x86_64-unknown-linux-gnu" => ("fcmd", "tar.gz"),
+        _ => {
+            return Err(FcmdError::failure(format!(
+                "二进制归档只支持 x86_64-pc-windows-msvc / x86_64-unknown-linux-gnu，当前 {triple}"
+            )));
+        }
+    };
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("target"));
+    let exe = target_dir.join("release").join(exe_name);
+    if !exe.is_file() {
+        return Err(FcmdError::failure(format!("找不到 {}", exe.display())));
+    }
+
+    let stage = root.join(format!("dist/.binary/fcmd-{version}-{triple}"));
+    let _ = fs::remove_dir_all(&stage);
+    fs::create_dir_all(&stage)
+        .map_err(|err| FcmdError::failure(format!("创建归档目录失败：{err}")))?;
+    copy_file(&exe, &stage.join(exe_name))?;
+    copy_file(&root.join("README.md"), &stage.join("README.md"))?;
+    copy_file(&root.join("LICENSE"), &stage.join("LICENSE"))?;
+
+    let out = root.join(format!("dist/fcmd-{version}-{triple}.{archive_ext}"));
+    let _ = fs::remove_file(&out);
+    if archive_ext == "zip" {
+        let script = format!(
+            "Compress-Archive -Path '{}' -DestinationPath '{}' -Force",
+            powershell_path(&stage.join("*")),
+            powershell_path(&out)
+        );
+        let mut command = Command::new("powershell");
+        command.args(["-NoProfile", "-Command", &script]);
+        run_checked(root, &mut command, "Compress-Archive")?;
+    } else {
+        let status = Command::new("tar")
+            .arg("-czf")
+            .arg(&out)
+            .arg("-C")
+            .arg(&stage)
+            .arg(".")
+            .current_dir(root)
+            .status()
+            .map_err(|err| FcmdError::precondition(format!("无法执行 tar：{err}")))?;
+        if !status.success() {
+            return Err(FcmdError::failure(format!("打包失败：{}", out.display())));
+        }
+    }
+    let _ = fs::remove_dir_all(&stage);
+    if !out.is_file() {
+        return Err(FcmdError::failure(format!(
+            "二进制归档没有生成：{}",
+            out.display()
+        )));
+    }
+    Ok(out)
+}
+
+fn host_triple(root: &Path) -> Result<String, FcmdError> {
+    let output = Command::new("rustc")
+        .arg("-vV")
+        .current_dir(root)
+        .output()
+        .map_err(|err| FcmdError::precondition(format!("无法执行 rustc：{err}")))?;
+    if !output.status.success() {
+        return Err(FcmdError::failure("rustc -vV 失败"));
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.strip_prefix("host: ").map(str::to_string))
+        .ok_or_else(|| FcmdError::failure("rustc -vV 里没有 host"))
+}
+
+fn ensure_python_313(root: &Path) -> Result<PathBuf, FcmdError> {
+    if let Ok(output) = Command::new("uv")
+        .args(["python", "find", "3.13"])
+        .current_dir(root)
+        .output()
+    {
+        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if output.status.success() && !path.is_empty() {
+            return Ok(PathBuf::from(path));
+        }
+    }
+    let mut command = Command::new("uv");
+    command.args(["python", "install", "3.13"]);
+    run_checked(root, &mut command, "uv python install 3.13")?;
+
+    let output = Command::new("uv")
+        .args(["python", "find", "3.13"])
+        .current_dir(root)
+        .output()
+        .map_err(|err| FcmdError::precondition(format!("无法执行 uv：{err}")))?;
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if output.status.success() && !path.is_empty() {
+        Ok(PathBuf::from(path))
+    } else {
+        Err(FcmdError::failure("uv 找不到 Python 3.13"))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 校验和与签名
+// ---------------------------------------------------------------------------
+
+fn write_checksums(root: &Path, out_name: &str, files: &[PathBuf]) -> Result<PathBuf, FcmdError> {
+    if files.is_empty() {
+        return Err(FcmdError::failure("没有可写入校验和的文件"));
+    }
+    let mut rows = Vec::new();
+    for path in files {
+        let name = file_label(path);
+        let hash = sha256_file(path)?;
+        rows.push((name, hash));
+    }
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    let text = rows
+        .iter()
+        .map(|(name, hash)| format!("{hash}  {name}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let out = root.join(out_name);
+    fs::write(&out, format!("{text}\n"))
+        .map_err(|err| FcmdError::failure(format!("写不了 {out_name}：{err}")))?;
+    Ok(out)
+}
+
+fn sha256_file(path: &Path) -> Result<String, FcmdError> {
+    let mut file = fs::File::open(path)
+        .map_err(|err| FcmdError::failure(format!("读不了 {}：{err}", path.display())))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = std::io::Read::read(&mut file, &mut buffer)
+            .map_err(|err| FcmdError::failure(format!("读不了 {}：{err}", path.display())))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn minisign_key() -> Result<PathBuf, FcmdError> {
+    if let Ok(value) = std::env::var("MINISIGN_SECRET_KEY") {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            let path = PathBuf::from(trimmed);
+            if path.is_file() {
+                return Ok(path);
+            }
+            let dir = std::env::temp_dir().join(format!("fcmd-minisign-{}", std::process::id()));
+            fs::create_dir_all(&dir)
+                .map_err(|err| FcmdError::failure(format!("创建临时目录失败：{err}")))?;
+            let key = dir.join("minisign.key");
+            let normalized = trimmed.replace("\r\n", "\n");
+            fs::write(&key, format!("{normalized}\n"))
+                .map_err(|err| FcmdError::failure(format!("写临时私钥失败：{err}")))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&key, fs::Permissions::from_mode(0o600));
+            }
+            return Ok(key);
+        }
+    }
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .ok_or_else(|| FcmdError::precondition("找不到用户目录，无法定位 minisign 私钥"))?;
+    let key = home.join(".fcmd-release").join("minisign.key");
+    if key.is_file() {
+        Ok(key)
+    } else {
+        Err(FcmdError::precondition(format!(
+            "找不到签名私钥 {}：设置 MINISIGN_SECRET_KEY 指向密钥文件",
+            key.display()
+        )))
+    }
+}
+
+fn sign_checksums(root: &Path, file: &Path, key: &Path) -> Result<PathBuf, FcmdError> {
+    let sig = root.join(format!("{}.minisig", file_label(file)));
+    let _ = fs::remove_file(&sig);
+    let mut command = Command::new("minisign");
+    command
+        .arg("-S")
+        .arg("-s")
+        .arg(key)
+        .arg("-m")
+        .arg(file)
+        .arg("-x")
+        .arg(&sig)
+        .arg("-t")
+        .arg(format!("fcmd release {}", file_label(file)));
+    run_checked(root, &mut command, "minisign")?;
+    if key.starts_with(std::env::temp_dir()) {
+        let _ = fs::remove_file(key);
+        if let Some(dir) = key.parent() {
+            let _ = fs::remove_dir(dir);
+        }
+    }
+    Ok(sig)
+}
+
+// ---------------------------------------------------------------------------
+// PyPI
+// ---------------------------------------------------------------------------
+
+fn pypirc_exists() -> bool {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .map(|home| home.join(".pypirc").is_file())
+        .unwrap_or(false)
+}
+
+fn upload_pypi(root: &Path, wheel: &Path, token: Option<&str>) -> Result<(), FcmdError> {
+    if let Some(token) = token {
+        if command_available("uv") {
+            let mut command = Command::new("uv");
+            command
+                .args(["publish", "--check-url", "https://pypi.org/simple/fcmd/"])
+                .arg(wheel)
+                .env("UV_PUBLISH_TOKEN", token);
+            run_checked(root, &mut command, "uv publish")?;
+        } else {
+            let mut command = Command::new("uvx");
+            command
+                .args(["twine", "upload", "--skip-existing"])
+                .arg(wheel)
+                .env("TWINE_USERNAME", "__token__")
+                .env("TWINE_PASSWORD", token);
+            run_checked(root, &mut command, "twine upload")?;
+        }
+        return Ok(());
+    }
+    if !pypirc_exists() {
+        return Err(FcmdError::precondition(
+            "缺少 PyPI 凭据：设置 PYPI_TOKEN，或配置 ~/.pypirc",
+        ));
+    }
+    let mut command = Command::new("uvx");
+    command
+        .args(["twine", "upload", "--skip-existing"])
+        .arg(wheel);
+    run_checked(root, &mut command, "twine upload")?;
+    Ok(())
+}
+
+fn pypi_filenames(root: &Path, version: &Version) -> Result<Vec<String>, FcmdError> {
+    let url = format!("https://pypi.org/pypi/fcmd/{version}/json");
+    let (status, value) = http_json(root, "GET", &url, None, None)?;
+    if status != 200 {
+        return Err(FcmdError::failure(format!("PyPI 查询失败：HTTP {status}")));
+    }
+    Ok(value["urls"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item["filename"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+fn wait_pypi_complete(
+    root: &Path,
+    version: &Version,
+    timeout_secs: u64,
+    printer: &Printer,
+) -> Result<(), FcmdError> {
+    let expected = expected_pypi_files(version);
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    printer.ok("等待 PyPI 文件齐全");
+    loop {
+        let names = pypi_filenames(root, version)?;
+        let missing = expected
+            .iter()
+            .filter(|item| !names.contains(item))
+            .cloned()
+            .collect::<Vec<_>>();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(FcmdError::failure(format!(
+                "PyPI 文件不齐，超时（{}s）：{}",
+                timeout_secs,
+                missing.join("、")
+            )));
+        }
+        std::thread::sleep(Duration::from_secs(15));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CNB Release
+// ---------------------------------------------------------------------------
+
+struct CnbContext {
+    api: String,
+    slug: String,
+    token: Option<String>,
+}
+
+fn cnb_context(root: &Path, remote: &str) -> Result<CnbContext, FcmdError> {
+    let remote_url = git_remote_url(root, remote)?;
+    let slug = std::env::var("CNB_REPO_SLUG_LOWERCASE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            std::env::var("CNB_REPO_SLUG")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .or_else(|| parse_cnb_slug(&remote_url))
+        .ok_or_else(|| {
+            FcmdError::precondition(format!(
+                "远端 {remote_url} 不是 cnb.cool，无法上传 CNB Release"
+            ))
+        })?;
+    let api = std::env::var("CNB_API_ENDPOINT")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "https://api.cnb.cool".to_string());
+    let token = std::env::var("CNB_TOKEN")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| git_credential_token(root, &remote_url));
+    Ok(CnbContext { api, slug, token })
+}
+
+fn git_remote_url(root: &Path, remote: &str) -> Result<String, FcmdError> {
+    let output = run_git(root, &["remote", "get-url", remote])?;
+    if !output.status.success() {
+        return Err(FcmdError::precondition(format!(
+            "读不到远端 {remote}：{}",
+            stderr_line(&output)
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn parse_cnb_slug(url: &str) -> Option<String> {
+    let url = url.trim().trim_end_matches('/');
+    let rest = url
+        .strip_prefix("https://cnb.cool/")
+        .or_else(|| url.strip_prefix("http://cnb.cool/"))
+        .or_else(|| url.strip_prefix("git@cnb.cool:"))
+        .or_else(|| url.strip_prefix("ssh://git@cnb.cool/"))?;
+    let slug = rest.strip_suffix(".git").unwrap_or(rest);
+    if slug.split('/').count() >= 2 {
+        Some(slug.to_string())
+    } else {
+        None
+    }
+}
+
+fn git_credential_token(root: &Path, url: &str) -> Option<String> {
+    let mut child = Command::new("git")
+        .args(["credential", "fill"])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    if let Some(stdin) = child.stdin.as_mut()
+        && stdin
+            .write_all(format!("url={url}\n\n").as_bytes())
+            .is_err()
+    {
+        return None;
+    }
+    let output = child.wait_with_output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.strip_prefix("password=").map(str::to_string))
+}
+
+fn wait_release(
+    root: &Path,
+    cnb: &CnbContext,
+    tag: &str,
+    timeout_secs: u64,
+    printer: &Printer,
+) -> Result<serde_json::Value, FcmdError> {
+    let token = cnb
+        .token
+        .as_deref()
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+    let url = format!("{}/{}/-/releases/tags/{}", cnb.api, cnb.slug, tag);
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    printer.ok(format!("等待 CNB Release {tag} 就绪"));
+    loop {
+        let (status, value) = http_json(root, "GET", &url, Some(token), None)?;
+        if status == 200 {
+            return Ok(value);
+        }
+        if status != 404 {
+            return Err(FcmdError::failure(format!(
+                "查询 CNB Release 失败：HTTP {status}"
+            )));
+        }
+        if Instant::now() >= deadline {
+            return Err(FcmdError::failure(format!(
+                "等待 Release {tag} 超时（{timeout_secs}s）：先确认 release-linux 流水线是绿的"
+            )));
+        }
+        std::thread::sleep(Duration::from_secs(15));
+    }
+}
+
+fn upload_release_assets(
+    root: &Path,
+    cnb: &CnbContext,
+    release: &serde_json::Value,
+    files: &[PathBuf],
+) -> Result<(), FcmdError> {
+    let token = cnb
+        .token
+        .as_deref()
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+    let id = release["id"]
+        .as_u64()
+        .map(|value| value.to_string())
+        .or_else(|| release["id"].as_str().map(str::to_string))
+        .ok_or_else(|| FcmdError::failure("CNB Release 返回里没有 id"))?;
+    let endpoint = format!(
+        "{}/{}/-/releases/{}/asset-upload-url",
+        cnb.api, cnb.slug, id
+    );
+
+    for path in files {
+        let name = file_label(path);
+        let size = fs::metadata(path)
+            .map_err(|err| FcmdError::failure(format!("读不了 {}：{err}", path.display())))?
+            .len();
+        let body = serde_json::json!({
+            "asset_name": name,
+            "size": size,
+            "overwrite": true,
+        });
+        let (status, value) = http_json(root, "POST", &endpoint, Some(token), Some(&body))?;
+        if status == 403 {
+            return Err(FcmdError::precondition(
+                "CNB 令牌没有 repo-release:rw：换一个有发布权限的访问令牌到 CNB_TOKEN",
+            ));
+        }
+        if !(200..300).contains(&status) {
+            return Err(FcmdError::failure(format!(
+                "申请附件上传地址失败：HTTP {status}（{name}）"
+            )));
+        }
+        let upload_url = value["upload_url"]
+            .as_str()
+            .ok_or_else(|| FcmdError::failure("上传地址为空"))?;
+        let verify_url = value["verify_url"]
+            .as_str()
+            .ok_or_else(|| FcmdError::failure("确认地址为空"))?;
+
+        let (upload_status, _) = http_request(root, "PUT", upload_url, None, None, Some(path))?;
+        if !(200..300).contains(&upload_status) {
+            return Err(FcmdError::failure(format!(
+                "上传 {name} 失败：HTTP {upload_status}"
+            )));
+        }
+        let (verify_status, _) = http_json(root, "POST", verify_url, Some(token), None)?;
+        if !(200..300).contains(&verify_status) {
+            return Err(FcmdError::failure(format!(
+                "确认 {name} 失败：HTTP {verify_status}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn verify_release_assets(
+    release: &serde_json::Value,
+    expected: &[String],
+) -> Result<(), FcmdError> {
+    let names = release["assets"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item["name"].as_str().map(str::to_string))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let missing = expected
+        .iter()
+        .filter(|item| !names.contains(item))
+        .cloned()
+        .collect::<Vec<_>>();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(FcmdError::failure(format!(
+            "Release 缺附件：{}",
+            missing.join("、")
+        )))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// HTTP（curl）
+// ---------------------------------------------------------------------------
+
+fn http_json(
+    root: &Path,
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    body: Option<&serde_json::Value>,
+) -> Result<(u16, serde_json::Value), FcmdError> {
+    let (status, bytes) = http_request(root, method, url, token, body, None)?;
+    let value = if bytes.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null)
+    };
+    Ok((status, value))
+}
+
+fn http_request(
+    root: &Path,
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    body: Option<&serde_json::Value>,
+    upload: Option<&Path>,
+) -> Result<(u16, Vec<u8>), FcmdError> {
+    let sequence = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("fcmd-release-{}-{sequence}", std::process::id()));
+    fs::create_dir_all(&dir)
+        .map_err(|err| FcmdError::failure(format!("创建临时目录失败：{err}")))?;
+    let out = dir.join("body.out");
+    let config = dir.join("curl.conf");
+    let mut text = String::new();
+    text.push_str(&format!("url = \"{}\"\n", curl_escape(url)));
+    text.push_str(&format!("request = \"{}\"\n", method));
+    text.push_str("silent\nshow-error\n");
+    text.push_str(&format!(
+        "output = \"{}\"\n",
+        curl_escape(&out.to_string_lossy())
+    ));
+    text.push_str("write-out = \"%{http_code}\"\n");
+    text.push_str("header = \"Accept: application/json\"\n");
+    if let Some(token) = token {
+        text.push_str(&format!(
+            "header = \"Authorization: Bearer {}\"\n",
+            curl_escape(token)
+        ));
+    }
+    if let Some(body) = body {
+        let body_path = dir.join("body.json");
+        let bytes = serde_json::to_vec(body)
+            .map_err(|err| FcmdError::internal(format!("序列化请求失败：{err}")))?;
+        fs::write(&body_path, bytes)
+            .map_err(|err| FcmdError::failure(format!("写请求体失败：{err}")))?;
+        text.push_str("header = \"Content-Type: application/json\"\n");
+        text.push_str(&format!(
+            "data-binary = \"@{}\"\n",
+            curl_escape(&body_path.to_string_lossy())
+        ));
+    }
+    if let Some(upload) = upload {
+        text.push_str("header = \"Expect:\"\n");
+        text.push_str(&format!(
+            "upload-file = \"{}\"\n",
+            curl_escape(&upload.to_string_lossy())
+        ));
+    }
+    fs::write(&config, text)
+        .map_err(|err| FcmdError::failure(format!("写 curl 配置失败：{err}")))?;
+
+    let output = Command::new(curl_program())
+        .arg("--config")
+        .arg(&config)
+        .current_dir(root)
+        .output()
+        .map_err(|err| FcmdError::precondition(format!("无法执行 curl：{err}")))?;
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    if !output.status.success() {
+        let _ = fs::remove_dir_all(&dir);
+        return Err(FcmdError::failure(format!(
+            "curl 失败（{}）：{stderr}",
+            output.status.code().unwrap_or(-1)
+        )));
+    }
+    let status_text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let status = status_text
+        .parse::<u16>()
+        .map_err(|_| FcmdError::failure(format!("curl 没有返回状态码：{status_text}")))?;
+    let bytes = fs::read(&out).unwrap_or_default();
+    let _ = fs::remove_dir_all(&dir);
+    Ok((status, bytes))
+}
+
+fn curl_program() -> &'static str {
+    if cfg!(windows) && Path::new(r"C:\Windows\System32\curl.exe").is_file() {
+        r"C:\Windows\System32\curl.exe"
+    } else {
+        "curl"
+    }
+}
+
+fn curl_escape(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace(&['\r', '\n'][..], "")
+}
+
+// ---------------------------------------------------------------------------
+// CI 阶段
+// ---------------------------------------------------------------------------
+
+fn run_ci(ctx: &Ctx, args: &ReleaseArgs, stage: &str) -> ToolResult {
+    let printer = Printer::new(ctx, NAME);
+    let root = args.root.as_path();
+    match stage {
+        "wheel" => {
+            let wheel = build_wheel(
+                root,
+                args.expected.as_deref(),
+                args.compatibility.as_deref(),
+            )?;
+            printer.ok(format!("wheel：{}", file_label(&wheel)));
+        }
+        "sdist" => {
+            let tarball = build_sdist(root)?;
+            printer.ok(format!("sdist：{}", file_label(&tarball)));
+        }
+        "binary" => {
+            let version = read_current_version(root)?;
+            let archive = build_binary(root, &version)?;
+            printer.ok(format!("binary：{}", file_label(&archive)));
+        }
+        "checksum" => {
+            let out = args.sums.as_deref().unwrap_or("SHA256SUMS.txt");
+            let files = dist_packages(root)?;
+            write_checksums(root, out, &files)?;
+            printer.ok(format!("校验和：{out}"));
+        }
+        "sign" => {
+            let name = args.sums.as_deref().unwrap_or("SHA256SUMS.txt");
+            let file = root.join(name);
+            let key = minisign_key()?;
+            let sig = sign_checksums(root, &file, &key)?;
+            printer.ok(format!("签名：{}", file_label(&sig)));
+        }
+        "notes" => {
+            let tag = cnb_tag()?;
+            let notes = root.join(format!("docs/releases/{tag}.md"));
+            if !notes.is_file() {
+                return Err(FcmdError::precondition(format!(
+                    "缺少发布说明 {}",
+                    notes.display()
+                )));
+            }
+            copy_file(&notes, &root.join("RELEASE_NOTES.md"))?;
+            printer.ok(format!("发布说明：docs/releases/{tag}.md"));
+        }
+        "wait" => {
+            let tag = cnb_tag()?;
+            let remote = detect_remote(root).unwrap_or_else(|| "origin".to_string());
+            let cnb = cnb_context(root, &remote)?;
+            wait_release(root, &cnb, &tag, 1800, &printer)?;
+            printer.ok(format!("Release {tag} 已就绪"));
+        }
+        "verify-release" => {
+            let tag = cnb_tag()?;
+            let remote = detect_remote(root).unwrap_or_else(|| "origin".to_string());
+            let cnb = cnb_context(root, &remote)?;
+            let token = cnb
+                .token
+                .as_deref()
+                .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+            let url = format!("{}/{}/-/releases/tags/{}", cnb.api, cnb.slug, tag);
+            let (status, release) = http_json(root, "GET", &url, Some(token), None)?;
+            if status != 200 {
+                return Err(FcmdError::failure(format!(
+                    "读 CNB Release 失败：HTTP {status}"
+                )));
+            }
+            let mut expected = Vec::new();
+            let names = release["assets"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item["name"].as_str())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            if args.expected.is_none() && args.sums.is_none() {
+                // release-linux：Release 由这条流水线创建，要求 Linux 全套附件。
+                expected.extend([
+                    "SHA256SUMS.txt".to_string(),
+                    "SHA256SUMS.txt.minisig".to_string(),
+                    "RELEASE_NOTES.md".to_string(),
+                ]);
+                if !names.iter().any(|name| name.ends_with(".whl")) {
+                    return Err(FcmdError::failure(format!("Release {tag} 缺 wheel")));
+                }
+                if !names
+                    .iter()
+                    .any(|name| name.contains("x86_64-unknown-linux-gnu.tar.gz"))
+                {
+                    return Err(FcmdError::failure(format!("Release {tag} 缺 Linux 二进制")));
+                }
+            }
+            if let Some(sums) = args.sums.as_deref() {
+                expected.push(sums.to_string());
+            }
+            if let Some(platform) = args.expected.as_deref()
+                && !names.iter().any(|name| name.contains(platform))
+            {
+                return Err(FcmdError::failure(format!(
+                    "Release {tag} 缺 *{platform}*.whl"
+                )));
+            }
+            verify_release_assets(&release, &expected)?;
+            printer.ok(format!("Release {tag} 附件核对通过"));
+        }
+        "verify-windows" => {
+            let tag = cnb_tag()?;
+            let version = read_current_version(root)?;
+            let remote = detect_remote(root).unwrap_or_else(|| "origin".to_string());
+            let cnb = cnb_context(root, &remote)?;
+            let token = cnb
+                .token
+                .as_deref()
+                .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+            let url = format!("{}/{}/-/releases/tags/{}", cnb.api, cnb.slug, tag);
+            let (status, release) = http_json(root, "GET", &url, Some(token), None)?;
+            if status != 200 {
+                return Err(FcmdError::failure(format!(
+                    "读 CNB Release 失败：HTTP {status}"
+                )));
+            }
+            verify_release_assets(&release, &expected_windows_assets(&version))?;
+            printer.ok(format!("Release {tag} 的 Windows 附件核对通过"));
+        }
+        "publish-pypi" => {
+            let token = std::env::var("PYPI_TOKEN")
+                .ok()
+                .filter(|value| !value.trim().is_empty());
+            let Some(token) = token else {
+                printer.ok("未注入 PYPI_TOKEN，跳过 PyPI 发布");
+                return Ok(());
+            };
+            let files: Vec<PathBuf> = dist_packages(root)?
+                .into_iter()
+                .filter(|path| {
+                    let name = file_label(path);
+                    name.ends_with(".whl") || name.ends_with(".tar.gz")
+                })
+                .collect();
+            if files.is_empty() {
+                return Err(FcmdError::precondition("dist 里没有可发布的文件"));
+            }
+            ensure_uv(root)?;
+            let mut command = Command::new("uv");
+            command
+                .args(["publish", "--check-url", "https://pypi.org/simple/fcmd/"])
+                .args(&files)
+                .env("UV_PUBLISH_TOKEN", token);
+            run_checked(root, &mut command, "uv publish")?;
+            printer.ok("PyPI 发布完成");
+        }
+        other => {
+            return Err(FcmdError::data(format!(
+                "未知的 CI 阶段：{other}（wheel/sdist/binary/checksum/sign/notes/wait/verify-release/verify-windows/publish-pypi）"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn cnb_tag() -> Result<String, FcmdError> {
+    std::env::var("CNB_BRANCH")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB_BRANCH（tag 名）"))
+}
+
+fn ensure_uv(root: &Path) -> Result<(), FcmdError> {
+    if command_available("uv") {
+        return Ok(());
+    }
+    let mut command = Command::new("python");
+    command.args(["-m", "pip", "install", "--quiet", "uv"]);
+    run_checked(root, &mut command, "pip install uv")?;
+    Ok(())
+}
+
+fn dist_packages(root: &Path) -> Result<Vec<PathBuf>, FcmdError> {
+    let dist = root.join("dist");
+    if !dist.is_dir() {
+        return Err(FcmdError::precondition("缺少 dist/"));
+    }
+    let mut files = Vec::new();
+    for entry in
+        fs::read_dir(&dist).map_err(|err| FcmdError::failure(format!("读不了 dist：{err}")))?
+    {
+        let entry = entry.map_err(|err| FcmdError::failure(format!("读不了 dist：{err}")))?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = file_label(&path);
+        if name.ends_with(".whl") || name.ends_with(".tar.gz") || name.ends_with(".zip") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+// ---------------------------------------------------------------------------
+// 小工具
+// ---------------------------------------------------------------------------
+
+fn command_available(name: &str) -> bool {
+    Command::new(name)
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+        || Command::new(name)
+            .arg("-v")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+}
+
+fn run_checked(root: &Path, command: &mut Command, label: &str) -> Result<Output, FcmdError> {
+    let output = command
+        .current_dir(root)
+        .output()
+        .map_err(|err| FcmdError::precondition(format!("无法执行 {label}：{err}")))?;
+    if output.status.success() {
+        return Ok(output);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let text = if stderr.trim().is_empty() {
+        stdout.trim().to_string()
+    } else {
+        stderr.trim().to_string()
+    };
+    let tail = text
+        .lines()
+        .rev()
+        .take(8)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("\n");
+    Err(FcmdError::failure(format!(
+        "{label} 失败（退出码 {}）\n{tail}",
+        output.status.code().unwrap_or(-1)
+    )))
+}
+
+fn files_with_ext(dir: &Path, ext: &str) -> Result<Vec<PathBuf>, FcmdError> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir)
+        .map_err(|err| FcmdError::failure(format!("读不了 {}：{err}", dir.display())))?
+    {
+        let entry = entry.map_err(|err| FcmdError::failure(format!("读不了目录：{err}")))?;
+        let path = entry.path();
+        if path.is_file() && file_label(&path).ends_with(&format!(".{ext}")) {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn remove_by_ext(dir: &Path, ext: &str) -> Result<(), FcmdError> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)
+        .map_err(|err| FcmdError::failure(format!("读不了 {}：{err}", dir.display())))?
+    {
+        let entry = entry.map_err(|err| FcmdError::failure(format!("读不了目录：{err}")))?;
+        let path = entry.path();
+        if path.is_file() && file_label(&path).ends_with(&format!(".{ext}")) {
+            fs::remove_file(&path)
+                .map_err(|err| FcmdError::failure(format!("删不掉 {}：{err}", path.display())))?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_file(from: &Path, to: &Path) -> Result<(), FcmdError> {
+    fs::copy(from, to)
+        .map(|_| ())
+        .map_err(|err| FcmdError::failure(format!("复制 {} 失败：{err}", from.display())))
+}
+
+fn file_label(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+fn powershell_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\'', "''")
 }

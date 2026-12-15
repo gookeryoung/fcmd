@@ -35,7 +35,7 @@ version=$(sed -n '/^\[workspace\.package\]/,/^\[/p' Cargo.toml |
 
 archive=$(ls -t dist/fcmd-"$version"-*x86_64-unknown-linux-gnu.tar.gz 2>/dev/null | head -n 1 || true)
 if [ -z "$archive" ]; then
-  sh scripts/ci/build-binary-archive.sh
+  cargo run --quiet --release -p fcmd-cli -- release --ci binary
   archive=$(ls -t dist/fcmd-"$version"-*x86_64-unknown-linux-gnu.tar.gz | head -n 1)
 fi
 [ -f "$archive" ] || { echo "找不到 Linux 二进制归档" >&2; exit 1; }

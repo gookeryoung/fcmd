@@ -54,9 +54,10 @@ rm -f dist/*.whl
 # 头文件与解释器都来自 apk 的 musl Python：ABI 必须与目标环境一致。
 PYO3_PYTHON=/usr/bin/python3
 export PYO3_PYTHON
-maturin build --release --features full --compatibility musllinux_1_2 --out dist
-
-sh scripts/ci/check-wheel-tag.sh musllinux_1_2_x86_64
+cargo build --release -p fcmd-cli
+target/release/fcmd release --ci wheel \
+  --compatibility musllinux_1_2 \
+  --expected musllinux_1_2_x86_64
 
 # 装一遍再跑：构建成功不等于装得上，标签 / libc 依赖 / RPATH 在这一步才暴露。
 python3 -m pip install --quiet --disable-pip-version-check --break-system-packages \

@@ -243,7 +243,7 @@ cmd_adr_check() { require cargo; cargo run --quiet -p fcmd-cli -- adr check; }
 
 cmd_feature_matrix() { sh scripts/ci/check-features.sh; }
 
-cmd_binary() { sh scripts/ci/build-binary-archive.sh; }
+cmd_binary() { require cargo; cargo run --quiet --release -p fcmd-cli -- release --ci binary; }
 
 cmd_installer_smoke() { sh scripts/ci/installer-smoke.sh; }
 
@@ -314,13 +314,12 @@ PY
 
 cmd_wheel() {
   require uv
-  # 构建逻辑只有一份：scripts/ci/build-wheel.sh（CI 与本地走同一入口）。
-  sh scripts/ci/build-wheel.sh
+  cargo run --quiet --release -p fcmd-cli -- release --ci wheel
 }
 
 cmd_sdist() {
   require uv
-  sh scripts/ci/build-sdist.sh
+  cargo run --quiet --release -p fcmd-cli -- release --ci sdist
 }
 
 cmd_wheel_smoke() {

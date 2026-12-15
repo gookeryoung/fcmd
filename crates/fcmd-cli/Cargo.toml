@@ -57,7 +57,7 @@ tool-date = []
 tool-diff = []
 tool-doctor = []
 tool-git = []
-tool-hash = ["dep:sha2"]
+tool-hash = []
 tool-id = ["dep:getrandom"]
 tool-json = []
 tool-math = []
@@ -82,5 +82,5 @@ getrandom = { workspace = true, optional = true }
 regex-lite = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = { workspace = true, optional = true }
+sha2.workspace = true
 toml.workspace = true

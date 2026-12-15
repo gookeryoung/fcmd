@@ -9,7 +9,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 WHL=$(ls -t dist/*.whl 2>/dev/null | head -n 1 || true)
-[ -n "$WHL" ] || { echo "dist/ 里没有 wheel，先跑 scripts/ci/build-wheel.sh" >&2; exit 1; }
+[ -n "$WHL" ] || { echo "dist/ 里没有 wheel，先跑 make wheel" >&2; exit 1; }
 WHL="./$WHL"
 
 command -v uv >/dev/null 2>&1 || { echo "缺少 uv，无法验证 uvx 路径" >&2; exit 1; }

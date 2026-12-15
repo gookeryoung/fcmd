@@ -93,7 +93,7 @@ Cargo.toml [workspace.package].version
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `Cargo.toml`、`pyproject.toml`、`crates/fcmd-py/src/lib.rs`、`scripts/ci/build-wheel.sh` | `scripts/ci/wheel-smoke.sh` | `36b6811` |
+| P0 | 已落地 | `Cargo.toml`、`pyproject.toml`、`crates/fcmd-py/src/lib.rs`、`crates/fcmd-cli/src/tools/release.rs` | `scripts/ci/wheel-smoke.sh` | `36b6811` |
 | P1 | 已落地 | `scripts/ci/wheel-smoke.sh` | `scripts/ci/wheel-smoke.sh` | `548694a` |
 
 ## 交接（会话结束更新）

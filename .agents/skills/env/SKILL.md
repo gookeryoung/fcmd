@@ -16,8 +16,9 @@ description: 'Use when maintaining fcmd build/CI/dev environment: .cnb.yml, .git
 2. **脚本要能两边跑**：Windows（Git Bash）与 Linux 都可执行；不写死平台路径。
 3. **幂等**：构建与初始化脚本重跑应跳过已完成步骤；失败要给出可执行的下一步。
 4. **不削弱校验**：不为了让流水线变绿而跳过检查、放宽阈值或注释断言。
-5. **wheel 只走一条路**：构建入口是 `scripts/ci/build-wheel.sh`（本地 `make wheel` 调同一逻辑），
-   解释器由 uv 提供，禁止在 CI 里直接 `pip install maturin` 绕开版本约束。
+5. **wheel 只走一条路**：构建入口是 `fcmd release --ci wheel`（本地 `make wheel` 调同一逻辑），
+   解释器由 uv 提供；musl 流水线例外（Alpine 无 uv，由 `build-wheel-musl.sh` 装 maturin 后调同一个 CLI 阶段），
+   不要另写一份 maturin 参数。
 6. **`.cnb.yml` 的 stage 脚本只写一条命令**：CNB Runner 会把同一 stage 的多个 script 项拼成
    一段 shell，跨项 `&&` 会报语法错误；多行步骤写进 `scripts/ci/*.sh`。
 

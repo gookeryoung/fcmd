@@ -115,7 +115,7 @@ ADR 0001 的 P2 原本包含三件事：独立二进制安装器（签名）、�
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `scripts/install.sh`、`scripts/install.ps1`、`scripts/ci/verify-signature.sh`、`scripts/ci/sign.sh`、`scripts/ci/installer-smoke.sh`、`docs/install.md` | `scripts/ci/installer-smoke.sh`（安装 / 卸载 / 三类拒绝路径） | 7bf222c |
+| P0 | 已落地 | `scripts/install.sh`、`scripts/install.ps1`、`scripts/ci/verify-signature.sh`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/installer-smoke.sh`、`docs/install.md` | `scripts/ci/installer-smoke.sh`（安装 / 卸载 / 三类拒绝路径） | 7bf222c |
 | P1 | 已落地 | `crates/fcmd-cli/Cargo.toml`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/mod.rs`、`crates/fcmd-py/Cargo.toml`、`scripts/ci/check-features.sh` | `scripts/ci/check-features.sh`（四档构建，CI 每轮跑） | 1a484b5 |
 | P2 | 已落地 | `python/fcmd/api.py`、`python/tests/test_api.py`、`scripts/ci/wheel-smoke.sh` | `python/tests/test_api.py`（8 例，stdlib unittest） | 8a90537 |
 

@@ -90,7 +90,7 @@ make binary         # dist/fcmd-<ver>-<triple>.zip / .tar.gz（ADR 0014）
 make installer-smoke # 用临时密钥跑安装器；Linux 专用
 ```
 
-maturin 通过 `PYO3_PYTHON` 找解释器；`scripts/ci/build-wheel.sh` 会优先用 uv 管理的版本，
+maturin 通过 `PYO3_PYTHON` 找解释器；`fcmd release --ci wheel` 会优先用 uv 管理的版本，
 避免「本机能打、CI 打不出」。wheel 文件名里的 `cp310-abi3` 表示兼容 3.10+，不要手工改名。
 
 ## 7. 常见问题
