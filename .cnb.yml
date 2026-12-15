@@ -267,16 +267,16 @@ x-py_paths: &py_paths
         cargo fmt --all -- --check
         echo "fmt 耗时 $(( $(date +%s) - start ))s"
 
-# tag 发版：重跑门禁 → 构建 Linux wheel 与 sdist → 校验 → CNB Release → 发布 PyPI。
-# 这里的 PyPI 发布只覆盖「Linux runner 能产出的部分」：manylinux x86_64 wheel + sdist；
-# win_amd64 由维护者的 Windows 机器补发，文件集合不重叠（ADR 0011）。
-# 令牌走密钥仓库 imports（见 docs/releasing.md §0），未注入时发布步骤跳过而不是失败。
+# tag 发版：重跑门禁 → 构建 Linux wheel 与 sdist → 校验 → 签名 → CNB Release。
+# 三条 tag 流水线只往 CNB Release 挂产物，**不写 PyPI**：PyPI 由本机 `release --publish`
+# 等所有平台的附件齐了再一次性上传（ADR 0021）。这样任何一条流水线没跑完，
+# PyPI 上都不会有「半个版本」——0.5.0 / 0.5.1 就是那样补出来的。
 .pipeline_release: &pipeline_release
   name: release-linux
-  # PyPI 令牌来自密钥仓库 gkzhou/secrets 的 pypi.yml（内容 `PYPI_TOKEN: pypi-...`）。
+  # 签名私钥 MINISIGN_SECRET_KEY 来自密钥仓库 gkzhou/secrets 的 pypi.yml。
   # 文件读不到会让流水线在解析配置时失败（tag 推上去也不会出 Release），改这里要留意。
   imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
-  # 未注入令牌时 publish-pypi 只打印说明并跳过（exit 0），发版其余步骤照常。
+  runner:
   runner:
     cpus: 4
   docker: *rust_image
@@ -382,18 +382,6 @@ x-py_paths: &py_paths
         echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
     - name: print-release-assets
       script: echo "$FILES"
-    # PyPI 放在最后：CNB Release 已经建好、附件已回查，这里失败不会丢发版记录，
-    # 但会让流水线变红，提醒去修令牌或产物。
-    #
-    # 令牌从流水线顶部的 imports 注入（见本段开头的注释）；未配置时脚本打印说明并跳过。
-    - name: publish-pypi
-      <<: *python_image
-      timeout: 20m
-      script: |
-        set -eu
-        start=$(date +%s)
-        target/release/fcmd release --ci publish-pypi
-        echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
 
 # tag 发版（aarch64）：CNB 原生 arm64 节点，产出 manylinux_2_34_aarch64。
 # 与 release-linux 并行：runner 架构不同，不能共用一条流水线的 workspace。
@@ -401,7 +389,6 @@ x-py_paths: &py_paths
 # 不复用 amd64 的 cargo/target 卷：架构不同，混用只会让 cargo 全量重编。
 .pipeline_release_aarch64: &pipeline_release_aarch64
   name: release-aarch64
-  imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
   runner:
     tags: "cnb:arch:arm64:v8"
     cpus: 4
@@ -449,20 +436,11 @@ x-py_paths: &py_paths
         start=$(date +%s)
         target/release/fcmd release --ci verify-release --expected manylinux_2_34_aarch64 --sums SHA256SUMS-aarch64.txt
         echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
-    - name: publish-pypi
-      <<: *python_image
-      timeout: 20m
-      script: |
-        set -eu
-        start=$(date +%s)
-        target/release/fcmd release --ci publish-pypi
-        echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
 
 # tag 发版（musllinux）：必须 Alpine 原生构建，理由见 scripts/ci/build-wheel-musl.sh。
 # 与 release-linux 并行，附件同样等 Release 就绪后补。
 .pipeline_release_musllinux: &pipeline_release_musllinux
   name: release-musllinux
-  imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
   runner:
     cpus: 4
   docker: *rust_alpine
@@ -518,14 +496,6 @@ x-py_paths: &py_paths
         sh scripts/ci/ensure-curl.sh
         target/release/fcmd release --ci verify-release --expected musllinux_1_2_x86_64 --sums SHA256SUMS-musllinux.txt
         echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
-    - name: publish-pypi
-      <<: *python_image
-      timeout: 20m
-      script: |
-        set -eu
-        start=$(date +%s)
-        target/release/fcmd release --ci publish-pypi
-        echo "publish-pypi 耗时 $(( $(date +%s) - start ))s"
 
 main:
   # PR：静态 + 单测 + 分发门禁（只在 wheel 相关改动时跑）+ 文档 + ADR。

@@ -162,10 +162,10 @@ else:
 
 | 平台 | 负责 | 产物 |
 | --- | --- | --- |
-| CNB `release-linux` | 门禁（fmt / clippy / test / 治理 / feature 矩阵）+ Linux x86_64 glibc wheel + sdist + Linux 二进制归档 + 安装器冒烟 + minisign 签名 + Release | CNB Release 附件 / PyPI（`manylinux_2_34_x86_64` + `.tar.gz` + `SHA256SUMS.txt` + `SHA256SUMS.txt.minisig` + Linux 二进制 tar.gz） |
-| CNB `release-aarch64` | `cnb:arch:arm64:v8` 节点上的 aarch64 wheel | CNB Release 附件 / PyPI（`manylinux_2_34_aarch64` + `SHA256SUMS-aarch64.txt`） |
-| CNB `release-musllinux` | `rust:1.100.0-alpine` 原生构建的 musl wheel | CNB Release 附件 / PyPI（`musllinux_1_2_x86_64` + `SHA256SUMS-musllinux.txt`） |
-| 维护者的 Windows 机器 | Windows wheel + Windows 二进制 zip + 本平台校验/签名 | PyPI（`win_amd64`）；CNB Release 手动补 `win_amd64` wheel、`fcmd-*.zip`、`SHA256SUMS-windows.txt` 与 `.minisig` |
+| CNB `release-linux` | 门禁（fmt / clippy / test / 治理 / feature 矩阵）+ Linux x86_64 glibc wheel + sdist + Linux 二进制归档 + 安装器冒烟 + minisign 签名 + Release | CNB Release 附件（`manylinux_2_34_x86_64` + `.tar.gz` + `SHA256SUMS.txt` + `SHA256SUMS.txt.minisig` + Linux 二进制 tar.gz） |
+| CNB `release-aarch64` | `cnb:arch:arm64:v8` 节点上的 aarch64 wheel | CNB Release 附件（`manylinux_2_34_aarch64` + `SHA256SUMS-aarch64.txt`） |
+| CNB `release-musllinux` | `rust:1.100.0-alpine` 原生构建的 musl wheel | CNB Release 附件（`musllinux_1_2_x86_64` + `SHA256SUMS-musllinux.txt`） |
+| 维护者的 Windows 机器 | Windows wheel + Windows 二进制 zip + 本平台校验/签名；等附件齐后**一次性发布 PyPI 的 5 个文件** | PyPI（`win_amd64` / `manylinux_2_34_x86_64` / `manylinux_2_34_aarch64` / `musllinux_1_2_x86_64` / `.tar.gz`）；CNB Release 手动补 `win_amd64` wheel、`fcmd-*.zip`、`SHA256SUMS-windows.txt` 与 `.minisig` |
 
 仓库只有 CNB 一个远程，`.github/` 里只留 `audit.yml` 作参考，不参与发版。
 CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Windows 节点，
@@ -173,5 +173,6 @@ CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Wind
 三条 CNB 发版流水线并行：Release 由 `release-linux` 创建，另外两条等它就绪后再补附件；
 校验文件按平台各写一份，避免同名附件在 Release 里互相覆盖。
 
-PyPI 上文件名不重叠，两端各自幂等：CNB 侧 `uv publish --check-url`，本机侧
-`uvx twine upload --skip-existing`，先后补发不冲突（ADR 0009）。
+**PyPI 单点写入**（[ADR 0021](../adr/0021-pypi-single-writer.md)）：三条流水线只出 Release 附件，
+本机 `release --publish` 等 15 个附件齐、按四份 `SHA256SUMS*.txt` 逐条校验后，用一次
+`uv publish --check-url` 上传 5 个文件。这样任何一条流水线没跑完，PyPI 上都不会出现「半个版本」。

@@ -116,17 +116,20 @@ git push origin main --tags
 
 | 流水线 | 触发 | 产物 |
 | --- | --- | --- |
-| `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 `manylinux_2_34` wheel + sdist + Linux 二进制 tar.gz → `SHA256SUMS.txt` → minisign 签名 → 安装器冒烟 → CNB Release → PyPI（Linux 组 + sdist） |
-| `release-aarch64`（CNB） | `tag_push` | arm64 节点构建 `manylinux_2_34_aarch64` wheel → `SHA256SUMS-aarch64.txt` → 等 Release 就绪后补附件 → PyPI |
-| `release-musllinux`（CNB） | `tag_push` | Alpine 原生构建（`rust:1.100.0-alpine`）`musllinux_1_2_x86_64` wheel → `SHA256SUMS-musllinux.txt` → 等 Release 就绪后补附件 → PyPI |
-| 本机 Windows | 手动 | `fcmd release --publish`：Windows wheel + 二进制 → `SHA256SUMS-windows.txt` + 签名 → PyPI `win_amd64` → Release 的 zip / 清单 / 签名 → 双端回查 |
+| `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 `manylinux_2_34` wheel + sdist + Linux 二进制 tar.gz → `SHA256SUMS.txt` → minisign 签名 → 安装器冒烟 → CNB Release |
+| `release-aarch64`（CNB） | `tag_push` | arm64 节点构建 `manylinux_2_34_aarch64` wheel → `SHA256SUMS-aarch64.txt` → 等 Release 就绪后补附件 |
+| `release-musllinux`（CNB） | `tag_push` | Alpine 原生构建（`rust:1.100.0-alpine`）`musllinux_1_2_x86_64` wheel → `SHA256SUMS-musllinux.txt` → 等 Release 就绪后补附件 |
+| 本机 Windows | 手动 | `fcmd release --publish`：Windows wheel + 二进制 → `SHA256SUMS-windows.txt` + 签名 → 传 Release → **等 15 个附件齐 → 取回其余平台产物并校验 → 一次性发 PyPI 5 个文件** → 双端回查 |
 | `audit` | 本地 `make audit`（或每周手动） | `cargo audit` 结果 |
 
 仓库只有 CNB 一个远程，发版不经过 GitHub（ADR 0011）。PyPI 上的文件按平台拆分、互不重名：
-CNB 发 `manylinux_2_34_x86_64`、`manylinux_2_34_aarch64`、`musllinux_1_2_x86_64` 三个 wheel 与 `.tar.gz`，
-Windows 机器补 `win_amd64` wheel。三条 CNB 流水线读同一个 tag、同一份版本号，
-CNB 侧 `uv publish --check-url`、本机侧 `uvx twine upload --skip-existing`，两边都会跳过已存在的文件，
-所以谁先谁后都行，重跑也不会报错。
+`manylinux_2_34_x86_64`、`manylinux_2_34_aarch64`、`musllinux_1_2_x86_64`、`win_amd64` 四个 wheel 加 `.tar.gz`。
+
+**PyPI 只由本机写一次**（[ADR 0021](adr/0021-pypi-single-writer.md)）：三条 tag 流水线只把产物挂到 CNB Release，
+本机 `--publish` 等 Release 上 15 个附件齐了，取回其余平台的 13 个文件、按四份 `SHA256SUMS*.txt` 逐条校验，
+再 `uv publish --check-url` 一次上传 5 个文件。任何一条流水线没跑完，PyPI 上就一个文件都不会有——
+不会再出现「发了一半、只能补个 patch」的版本（0.5.0 / 0.5.1 就是这么来的）。`--check-url` 让重跑幂等：
+已存在的文件跳过，缺的补上。
 
 三条 tag 流水线并行：Release 由 `release-linux` 创建，另外两条在上传附件前轮询等待
 （最多 30 分钟），所以某个平台先跑完不会 404。校验文件按平台各一份
@@ -148,27 +151,28 @@ CNB 侧 `uv publish --check-url`、本机侧 `uvx twine upload --skip-existing`�
 > 自检只会拿到空版本号（`期望 'fcmd x.y.z'，实际 ''`）。冒烟脚本自己也会在 musl 上直接退出，
 > 别再把这个 stage 上的 `image` 改回 alpine（v0.4.3 踩过）。
 
-> 没注入 `PYPI_TOKEN` 时，`publish-pypi` 只打印一段说明就跳过，不会让发版失败。
-> 这时 Linux wheel 与 sdist 由 CNB 出 Release，PyPI 侧用本机令牌补发。
-
-> 没注入 `MINISIGN_SECRET_KEY` 时，`sign` 阶段会失败，整个 tag 流水线变红。这是有意的：
+> `MINISIGN_SECRET_KEY` 缺失时，`sign` 阶段会失败，整个 tag 流水线变红。这是有意的：
 > 安装器要求先验签后安装（ADR 0014 I1），不允许悄悄发布未签名产物。键的配置见 §0.1。
+>
+> `PYPI_TOKEN` 现在只有本机 `--publish` 用得上：三条流水线都不再发布 PyPI（[ADR 0021](adr/0021-pypi-single-writer.md)）。
 
-### 4.1 Windows 补发（wheel + 二进制 + 签名）
+### 4.1 Windows 补发（wheel + 二进制 + 签名 + 一次发全部）
 
-Windows 没有 CNB 构建节点：wheel 与 zip 都在维护者机器产出。补发已收进 CLI，
+Windows 没有 CNB 构建节点：wheel 与 zip 都在维护者机器产出，PyPI 也只在这一步写。
 在**发版提交**（tag 指向 HEAD、工作区干净）上执行：
 
 ```bash
 fcmd release --publish --dry-run   # 只打印补发步骤，不构建、不联网
-fcmd release --publish             # 构建 → 校验和 → 签名 → PyPI → CNB Release → 回查
+fcmd release --publish             # 构建 → 校验和 → 签名 → Release → 取回 → 校验 → PyPI → 回查
 ```
 
-`--publish` 依次完成：Windows wheel、`x86_64-pc-windows-msvc.zip`、`SHA256SUMS-windows.txt`、
-`.minisig`、PyPI 的 `win_amd64` wheel、Release 四个附件，最后核对 PyPI 五个文件与 Release 附件。
-预检会拒绝：工作区不干净、tag 不指向 HEAD、版本未同步、缺 minisign、缺 `CNB_TOKEN`
-（需要 `repo-release:rw`）。PyPI 凭据缺失时不阻断：优先 `PYPI_TOKEN`，否则读 `~/.pypirc`，
-两者都没有就跳过 PyPI 上传，只补 CNB Release 附件，最后仍会回查 PyPI 是否已齐。
+`--publish` 依次完成：Windows wheel、`x86_64-pc-windows-msvc.zip`、`SHA256SUMS-windows.txt`、`.minisig`、
+Release 四个附件 → 等 Release 上 15 个附件齐（最多 30 分钟）→ 取回 Linux / aarch64 / musl wheel 与 sdist、
+四份清单 → 按清单逐条校验 → `uv publish` 一次性上传 5 个文件 → 回查两端。
+
+预检会拒绝：工作区不干净、tag 不指向 HEAD、版本未同步、缺 minisign、缺 `CNB_TOKEN`（需要 `repo-release:rw`）。
+PyPI 凭据缺失时不阻断：优先 `PYPI_TOKEN`，否则读 `~/.pypirc`；两者都没有就跳过取回与上传，
+只补 CNB Release 附件（`collect` / `pypi` 两步标 `Skipped`）。
 
 失败时按阶段单独重试（`--ci` 是隐藏参数，供流水线与排障使用）：
 
@@ -176,11 +180,13 @@ fcmd release --publish             # 构建 → 校验和 → 签名 → PyPI �
 fcmd release --ci binary
 fcmd release --ci checksum --sums SHA256SUMS-windows.txt
 fcmd release --ci sign --sums SHA256SUMS-windows.txt
-fcmd release --ci publish-pypi
+fcmd release --ci collect            # 只取回 + 校验，不发布
+fcmd release --ci publish-pypi       # 只发 dist/ 里已有的文件（手动恢复用）
 fcmd release --ci verify-windows
 ```
 
 `--ci checksum` 默认写 `SHA256SUMS.txt`，Windows 清单必须显式给 `--sums SHA256SUMS-windows.txt`。
+`--ci collect` 会把 Release 上的产物取回 `dist/` 并逐条核对校验和，适合发版卡住时先确认「字节对不对」。
 
 ## 5. 发布后核对
 

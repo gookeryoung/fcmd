@@ -2361,6 +2361,46 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn checksum_verification_catches_tampering() {
+        let root = temp("checksum-verify");
+        let dist = root.join("dist");
+        fs::create_dir_all(&dist).expect("建 dist");
+        let wheel = dist.join("fcmd-1.0.0-cp310-abi3-win_amd64.whl");
+        fs::write(&wheel, b"hello").expect("写文件");
+        let hash = sha256_file(&wheel).expect("算哈希");
+        for name in [
+            "SHA256SUMS.txt",
+            "SHA256SUMS-aarch64.txt",
+            "SHA256SUMS-musllinux.txt",
+        ] {
+            fs::write(dist.join(name), "").expect("写空清单");
+        }
+        fs::write(
+            dist.join("SHA256SUMS-windows.txt"),
+            format!("{hash}  fcmd-1.0.0-cp310-abi3-win_amd64.whl\n"),
+        )
+        .expect("写清单");
+
+        let version = Version::parse("1.0.0").expect("版本");
+        verify_checksums(&root, &version).expect("校验应通过");
+
+        // 改一个字节就要挡住：PyPI 不允许覆盖同版本，坏字节发上去就收不回来了。
+        fs::write(&wheel, b"hellO").expect("改文件");
+        assert!(verify_checksums(&root, &version).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn checksum_parse_ignores_noise() {
+        assert!(parse_checksums("# 注释\n\nnot-a-hash  file.whl\ntoo-short  x").is_empty());
+        let line = format!("{}  fcmd-1.0.0.tar.gz\n", "a".repeat(64));
+        assert_eq!(
+            parse_checksums(&line),
+            vec![("a".repeat(64), "fcmd-1.0.0.tar.gz".to_string())]
+        );
+    }
+
     fn commit(
         sha: &str,
         kind: &str,
@@ -2599,12 +2639,16 @@ fn publish_steps_planned(tag: &str) -> Vec<Step> {
             "cargo build --release -p fcmd-cli → dist/*windows-msvc.zip",
         ),
         Step::planned("sign", "SHA256SUMS-windows.txt + minisign"),
-        Step::planned("pypi", "上传 win_amd64 wheel 到 PyPI"),
         Step::planned(
             "release-assets",
             format!("上传 zip/wheel/校验/签名到 CNB Release {tag}"),
         ),
-        Step::planned("verify", "回查 PyPI 5 个文件与 Release 4 个附件"),
+        Step::planned(
+            "collect",
+            "从 Release 取回 Linux / aarch64 / musl wheel 与 sdist，按各平台 SHA256SUMS 自检",
+        ),
+        Step::planned("pypi", "5 个文件一次性上传 PyPI（--check-url 跳过已存在）"),
+        Step::planned("verify", "回查 PyPI 5 个文件与 Release 附件"),
     ]
 }
 
@@ -2704,23 +2748,6 @@ fn publish(
     report.files.push(file_label(&sums));
     report.files.push(file_label(&sig));
 
-    if pypi_ready {
-        upload_pypi(root, &wheel, pypi_token.as_deref())?;
-        set_step(
-            &mut report.steps,
-            "pypi",
-            StepStatus::Done,
-            file_label(&wheel),
-        );
-    } else {
-        set_step(
-            &mut report.steps,
-            "pypi",
-            StepStatus::Skipped,
-            "未配置 PyPI 凭据".to_string(),
-        );
-    }
-
     let release = wait_release(root, &cnb, tag, 1800, printer)?;
     upload_release_assets(
         root,
@@ -2747,12 +2774,46 @@ fn publish(
         )));
     }
     verify_release_assets(&refreshed, &expected_windows_assets(version))?;
+
+    // PyPI 只在这里写一次：三条 tag 流水线只把产物挂到 Release，本机等它们齐了再
+    // 一次性上传。任何一条流水线没跑完，PyPI 上就一个文件都不会有——不会留下
+    // 「半个版本」（0.5.0 / 0.5.1 就是这么来的）。
+    if pypi_ready {
+        let files = collect_remote_artifacts(root, &cnb, tag, version, printer)?;
+        set_step(
+            &mut report.steps,
+            "collect",
+            StepStatus::Done,
+            format!("{} 个文件已取回并校验", files.len()),
+        );
+        publish_files_to_pypi(root, &files, pypi_token.as_deref())?;
+        set_step(
+            &mut report.steps,
+            "pypi",
+            StepStatus::Done,
+            format!("{} 个文件一次性上传", files.len()),
+        );
+    } else {
+        set_step(
+            &mut report.steps,
+            "collect",
+            StepStatus::Skipped,
+            "未配置 PyPI 凭据".to_string(),
+        );
+        set_step(
+            &mut report.steps,
+            "pypi",
+            StepStatus::Skipped,
+            "未配置 PyPI 凭据".to_string(),
+        );
+    }
+
     wait_pypi_complete(root, version, 900, printer)?;
     set_step(
         &mut report.steps,
         "verify",
         StepStatus::Done,
-        "PyPI 5 个文件 + Release 4 个附件".to_string(),
+        "PyPI 5 个文件 + Release 附件".to_string(),
     );
     Ok(())
 }
@@ -3388,20 +3449,29 @@ fn pypirc_exists() -> bool {
         .unwrap_or(false)
 }
 
-fn upload_pypi(root: &Path, wheel: &Path, token: Option<&str>) -> Result<(), FcmdError> {
+/// 一次性把一批文件推上 PyPI。`--check-url` / `--skip-existing` 让重跑幂等：
+/// 已经存在的文件跳过，缺的补上——半个版本重发时不会因为「文件已存在」整条失败。
+fn publish_files_to_pypi(
+    root: &Path,
+    files: &[PathBuf],
+    token: Option<&str>,
+) -> Result<(), FcmdError> {
+    if files.is_empty() {
+        return Err(FcmdError::precondition("没有可发布的文件"));
+    }
     if let Some(token) = token {
         if command_available("uv") {
             let mut command = Command::new("uv");
             command
                 .args(["publish", "--check-url", "https://pypi.org/simple/fcmd/"])
-                .arg(wheel)
+                .args(files)
                 .env("UV_PUBLISH_TOKEN", token);
             run_checked(root, &mut command, "uv publish")?;
         } else {
             let mut command = Command::new("uvx");
             command
                 .args(["twine", "upload", "--skip-existing"])
-                .arg(wheel)
+                .args(files)
                 .env("TWINE_USERNAME", "__token__")
                 .env("TWINE_PASSWORD", token);
             run_checked(root, &mut command, "twine upload")?;
@@ -3416,7 +3486,7 @@ fn upload_pypi(root: &Path, wheel: &Path, token: Option<&str>) -> Result<(), Fcm
     let mut command = Command::new("uvx");
     command
         .args(["twine", "upload", "--skip-existing"])
-        .arg(wheel);
+        .args(files);
     run_checked(root, &mut command, "twine upload")?;
     Ok(())
 }
@@ -3722,6 +3792,187 @@ fn verify_release_assets(
     }
 }
 
+/// 等 Release 的附件齐——不是等 Release 存在。三条流水线并行，PyPI 要等它们都挂完
+/// 才动手，否则会在「少一个平台」的状态下开写。
+fn wait_release_assets(
+    root: &Path,
+    cnb: &CnbContext,
+    tag: &str,
+    expected: &[String],
+    timeout_secs: u64,
+    printer: &Printer,
+) -> Result<serde_json::Value, FcmdError> {
+    let token = cnb
+        .token
+        .as_deref()
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+    let url = format!("{}/{}/-/releases/tags/{}", cnb.api, cnb.slug, tag);
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    printer.ok(format!("等待 {tag} 的 {} 个附件齐", expected.len()));
+    loop {
+        let (status, release) = http_json(root, "GET", &url, Some(token), None)?;
+        if status != 200 {
+            return Err(FcmdError::failure(format!(
+                "读 CNB Release 失败：HTTP {status}"
+            )));
+        }
+        let names = asset_names(&release);
+        let missing = expected
+            .iter()
+            .filter(|item| !names.contains(item))
+            .cloned()
+            .collect::<Vec<_>>();
+        if missing.is_empty() {
+            return Ok(release);
+        }
+        if Instant::now() >= deadline {
+            return Err(FcmdError::failure(format!(
+                "等附件齐超时（{timeout_secs}s）：还缺 {}",
+                missing.join("、")
+            )));
+        }
+        std::thread::sleep(Duration::from_secs(15));
+    }
+}
+
+fn download_asset(
+    root: &Path,
+    cnb: &CnbContext,
+    tag: &str,
+    name: &str,
+    dest: &Path,
+) -> Result<(), FcmdError> {
+    let token = cnb
+        .token
+        .as_deref()
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+    let url = format!(
+        "{}/{}/-/releases/download/{}/{}",
+        cnb.api, cnb.slug, tag, name
+    );
+    let (status, redirect, bytes) = http_request_full(root, "GET", &url, Some(token), None, None)?;
+    let body = if (300..400).contains(&status) {
+        // 大文件走 302 跳到对象存储。第二次不带令牌：curl 会把自定义头原样带到跳转目标，
+        // 那等于把 CNB 令牌交出去；签过名的临时地址本来就够用。
+        if redirect.is_empty() {
+            return Err(FcmdError::failure(format!(
+                "下载 {name} 失败：HTTP {status} 没有跳转地址"
+            )));
+        }
+        let (status, _, bytes) = http_request_full(root, "GET", &redirect, None, None, None)?;
+        if status != 200 {
+            return Err(FcmdError::failure(format!(
+                "下载 {name} 失败：跳转后 HTTP {status}"
+            )));
+        }
+        bytes
+    } else if status == 200 {
+        bytes
+    } else {
+        return Err(FcmdError::failure(format!(
+            "下载 {name} 失败：HTTP {status}"
+        )));
+    };
+    fs::write(dest, &body)
+        .map_err(|err| FcmdError::failure(format!("写不了 {}：{err}", dest.display())))?;
+    Ok(())
+}
+
+/// 把别的流水线的产物取回 `dist/`，返回 5 个该上 PyPI 的文件。
+///
+/// 顺序是「等齐 → 取回 → 按各平台校验和自检」：PyPI 一旦写了就不允许覆盖同版本，
+/// 所以宁可在这里多花一次下载，也不要把没校验过的字节推上去。
+fn collect_remote_artifacts(
+    root: &Path,
+    cnb: &CnbContext,
+    tag: &str,
+    version: &Version,
+    printer: &Printer,
+) -> Result<Vec<PathBuf>, FcmdError> {
+    let expected = expected_release_assets(version);
+    wait_release_assets(root, cnb, tag, &expected, 1800, printer)?;
+
+    let dist = root.join("dist");
+    fs::create_dir_all(&dist)
+        .map_err(|err| FcmdError::failure(format!("创建 dist 失败：{err}")))?;
+    let local = local_dist_names(root);
+    let remote = expected
+        .iter()
+        .filter(|name| {
+            !local.iter().any(|item| item == *name)
+                && (name.ends_with(".whl")
+                    || name.ends_with(".tar.gz")
+                    || name.ends_with(".zip")
+                    || name.starts_with("SHA256SUMS"))
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    for name in &remote {
+        download_asset(root, cnb, tag, name, &dist.join(name))?;
+    }
+    printer.ok(format!("从 Release 取回 {} 个文件", remote.len()));
+
+    verify_checksums(root, version)?;
+
+    Ok(expected_pypi_files(version)
+        .iter()
+        .map(|name| dist.join(name))
+        .collect())
+}
+
+/// 解一行 `SHA256SUMS`：`<64 位十六进制>␠␠<文件名>`。格式不对的行直接跳过，
+/// 免得把注释或空行当成校验项。
+fn parse_checksums(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            let (hash, name) = line.split_once("  ")?;
+            let name = name.trim_start_matches('*').trim();
+            let looks_like_hash = hash.len() == 64 && hash.chars().all(|ch| ch.is_ascii_hexdigit());
+            (looks_like_hash && !name.is_empty())
+                .then(|| (hash.to_ascii_lowercase(), name.to_string()))
+        })
+        .collect()
+}
+
+/// 用四份清单自检 `dist/`：任何一份对不上，说明取回的文件被截断或串了版本。
+fn verify_checksums(root: &Path, _version: &Version) -> Result<(), FcmdError> {
+    let dist = root.join("dist");
+    let mut checked = 0;
+    for name in [
+        "SHA256SUMS.txt",
+        "SHA256SUMS-aarch64.txt",
+        "SHA256SUMS-musllinux.txt",
+        "SHA256SUMS-windows.txt",
+    ] {
+        let path = dist.join(name);
+        if !path.is_file() {
+            return Err(FcmdError::precondition(format!("缺校验和 {name}")));
+        }
+        let text = fs::read_to_string(&path)
+            .map_err(|err| FcmdError::failure(format!("读不了 {name}：{err}")))?;
+        for (hash, file) in parse_checksums(&text) {
+            let target = dist.join(&file);
+            if !target.is_file() {
+                return Err(FcmdError::failure(format!(
+                    "{name} 里列了 {file}，但 dist/ 里没有"
+                )));
+            }
+            let actual = sha256_file(&target)?;
+            if actual != hash {
+                return Err(FcmdError::failure(format!(
+                    "{file} 校验和不符：{name} 记的是 {hash}，实际 {actual}"
+                )));
+            }
+            checked += 1;
+        }
+    }
+    if checked == 0 {
+        return Err(FcmdError::failure("四份校验和都是空的，没法确认产物完整"));
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // HTTP（curl）
 // ---------------------------------------------------------------------------
@@ -3750,6 +4001,20 @@ fn http_request(
     body: Option<&serde_json::Value>,
     upload: Option<&Path>,
 ) -> Result<(u16, Vec<u8>), FcmdError> {
+    let (status, _, bytes) = http_request_full(root, method, url, token, body, upload)?;
+    Ok((status, bytes))
+}
+
+/// 同 [`http_request`]，额外带回 `Location`——下载附件时 CNB 会 302 到对象存储，
+/// 调用方要能拿到跳转地址（并且换一次不带令牌的请求）。
+fn http_request_full(
+    root: &Path,
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    body: Option<&serde_json::Value>,
+    upload: Option<&Path>,
+) -> Result<(u16, String, Vec<u8>), FcmdError> {
     let sequence = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|value| value.as_nanos())
@@ -3767,7 +4032,8 @@ fn http_request(
         "output = \"{}\"\n",
         curl_escape(&out.to_string_lossy())
     ));
-    text.push_str("write-out = \"%{http_code}\"\n");
+    // 两个值用空格隔开：同一个 write-out 里同时取状态码与跳转地址。
+    text.push_str("write-out = \"%{http_code} %{redirect_url}\"\n");
     text.push_str("header = \"Accept: application/json\"\n");
     if let Some(token) = token {
         text.push_str(&format!(
@@ -3811,13 +4077,14 @@ fn http_request(
             output.status.code().unwrap_or(-1)
         )));
     }
-    let status_text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let meta = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let (status_text, redirect) = meta.split_once(' ').unwrap_or((meta.as_str(), ""));
     let status = status_text
         .parse::<u16>()
-        .map_err(|_| FcmdError::failure(format!("curl 没有返回状态码：{status_text}")))?;
+        .map_err(|_| FcmdError::failure(format!("curl 没有返回状态码：{meta}")))?;
     let bytes = fs::read(&out).unwrap_or_default();
     let _ = fs::remove_dir_all(&dir);
-    Ok((status, bytes))
+    Ok((status, redirect.trim().to_string(), bytes))
 }
 
 fn curl_program() -> &'static str {
@@ -3966,6 +4233,22 @@ fn run_ci(ctx: &Ctx, args: &ReleaseArgs, stage: &str) -> ToolResult {
             verify_release_assets(&release, &expected_windows_assets(&version))?;
             printer.ok(format!("Release {tag} 的 Windows 附件核对通过"));
         }
+        "collect" => {
+            let tag = cnb_tag()?;
+            let version = read_current_version(root)?;
+            let remote = detect_remote(root).unwrap_or_else(|| "origin".to_string());
+            let cnb = cnb_context(root, &remote)?;
+            let files = collect_remote_artifacts(root, &cnb, &tag, &version, &printer)?;
+            printer.ok(format!(
+                "取回并校验 {} 个文件：{}",
+                files.len(),
+                files
+                    .iter()
+                    .map(|path| file_label(path))
+                    .collect::<Vec<_>>()
+                    .join("、")
+            ));
+        }
         "publish-pypi" => {
             let token = std::env::var("PYPI_TOKEN")
                 .ok()
@@ -3995,7 +4278,7 @@ fn run_ci(ctx: &Ctx, args: &ReleaseArgs, stage: &str) -> ToolResult {
         }
         other => {
             return Err(FcmdError::data(format!(
-                "未知的 CI 阶段：{other}（wheel/sdist/binary/checksum/sign/notes/wait/verify-release/verify-windows/publish-pypi）"
+                "未知的 CI 阶段：{other}（wheel/sdist/binary/checksum/sign/notes/wait/verify-release/verify-windows/collect/publish-pypi）"
             )));
         }
     }
