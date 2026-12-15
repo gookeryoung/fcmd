@@ -2,20 +2,30 @@
 //!
 //! 分类按「工具」登记在 [`CATEGORIES`]，`fcmd tools` 与裸 `fcmd` 共用同一张表；
 //! 漏登记会被 `every_subcommand_has_category` 测试挡住。展示顺序由 [`Category::ALL`]
-//! 决定：内置命令垫底——它们是元命令，不该占住最常用的位置。
+//! 决定：按工作对象从「仓库」排到「文本」，内置命令垫底——它们是元命令，不该占住最常用的位置。
+//!
+//! 分类口径、归属理由与配色见 ADR 0017；新增工具先在这里选分类，再同步 S0001 的命令树表。
 
 use fcmd_core::style::Style;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
-    /// fcmd 自身的运转命令（自检、配置、补全、索引）。
-    Builtin,
-    /// 开发与数据加工。
-    Dev,
-    /// 文本统计与处理。
+    /// 仓库治理：ADR、提交、发版、工具链。
+    Repo,
+    /// 文件系统对象：路径、查找、改名、差异、摘要。
+    File,
+    /// 内容的表示：格式、编码、标识值。
+    Data,
+    /// 数值与时间：表达式、统计、日期、单位。
+    Calc,
+    /// 文本内容：行、命名、正则、计数。
     Text,
     /// 图像处理（暂无工具，空分类不展示）。
     Image,
+    /// 漏登记的兜底：正常构建里不该有工具落到这里（测试断言）。
+    Other,
+    /// fcmd 自身的运转命令（自检、配置、补全、索引）。
+    Builtin,
 }
 
 /// 新增工具时在这里选分类；名称与 clap 子命令一致。
@@ -28,46 +38,46 @@ const CATEGORIES: &[(&str, Category)] = &[
     #[cfg(feature = "tool-completions")]
     ("completions", Category::Builtin),
     ("tools", Category::Builtin),
-    ("adr", Category::Dev),
-    ("release", Category::Dev),
+    ("adr", Category::Repo),
+    ("release", Category::Repo),
     #[cfg(feature = "tool-git")]
-    ("git", Category::Dev),
+    ("git", Category::Repo),
     #[cfg(feature = "tool-toolchain")]
-    ("toolchain", Category::Dev),
+    ("toolchain", Category::Repo),
+    #[cfg(feature = "tool-diff")]
+    ("diff", Category::File),
     #[cfg(feature = "tool-hash")]
-    ("hash", Category::Dev),
+    ("hash", Category::File),
+    #[cfg(feature = "tool-path")]
+    ("path", Category::File),
+    #[cfg(feature = "tool-rename")]
+    ("rename", Category::File),
+    #[cfg(feature = "tool-search")]
+    ("search", Category::File),
+    #[cfg(feature = "tool-which")]
+    ("which", Category::File),
+    #[cfg(feature = "tool-code")]
+    ("code", Category::Data),
+    #[cfg(feature = "tool-csv")]
+    ("csv", Category::Data),
+    #[cfg(feature = "tool-id")]
+    ("id", Category::Data),
     #[cfg(feature = "tool-json")]
-    ("json", Category::Dev),
+    ("json", Category::Data),
+    #[cfg(feature = "tool-toml")]
+    ("toml", Category::Data),
+    #[cfg(feature = "tool-conv")]
+    ("conv", Category::Calc),
+    #[cfg(feature = "tool-date")]
+    ("date", Category::Calc),
     #[cfg(feature = "tool-math")]
-    ("math", Category::Dev),
+    ("math", Category::Calc),
+    #[cfg(feature = "tool-stat")]
+    ("stat", Category::Calc),
     #[cfg(feature = "tool-case")]
     ("case", Category::Text),
-    #[cfg(feature = "tool-code")]
-    ("code", Category::Text),
-    #[cfg(feature = "tool-conv")]
-    ("conv", Category::Dev),
-    #[cfg(feature = "tool-csv")]
-    ("csv", Category::Dev),
-    #[cfg(feature = "tool-date")]
-    ("date", Category::Dev),
-    #[cfg(feature = "tool-diff")]
-    ("diff", Category::Dev),
-    #[cfg(feature = "tool-id")]
-    ("id", Category::Dev),
-    #[cfg(feature = "tool-toml")]
-    ("toml", Category::Dev),
-    #[cfg(feature = "tool-path")]
-    ("path", Category::Dev),
-    #[cfg(feature = "tool-search")]
-    ("search", Category::Dev),
-    #[cfg(feature = "tool-rename")]
-    ("rename", Category::Dev),
     #[cfg(feature = "tool-regex")]
     ("regex", Category::Text),
-    #[cfg(feature = "tool-which")]
-    ("which", Category::Dev),
-    #[cfg(feature = "tool-stat")]
-    ("stat", Category::Text),
     #[cfg(feature = "tool-text")]
     ("text", Category::Text),
     #[cfg(feature = "tool-wc")]
@@ -75,36 +85,57 @@ const CATEGORIES: &[(&str, Category)] = &[
 ];
 
 impl Category {
-    /// 展示顺序：先工具分类，内置最后。
-    pub const ALL: [Self; 4] = [Self::Dev, Self::Text, Self::Image, Self::Builtin];
+    /// 展示顺序：按工作对象从仓库排到文本，兜底与内置收尾。
+    pub const ALL: [Self; 8] = [
+        Self::Repo,
+        Self::File,
+        Self::Data,
+        Self::Calc,
+        Self::Text,
+        Self::Image,
+        Self::Other,
+        Self::Builtin,
+    ];
 
-    /// 稳定的机器标识，进 `--json`；改它等于改契约。
+    /// 稳定的机器标识，进 `--json`；改它等于改契约（ADR 0017 I2：只增不改）。
     pub fn id(self) -> &'static str {
         match self {
-            Self::Builtin => "builtin",
-            Self::Dev => "dev",
+            Self::Repo => "repo",
+            Self::File => "file",
+            Self::Data => "data",
+            Self::Calc => "calc",
             Self::Text => "text",
             Self::Image => "image",
+            Self::Other => "other",
+            Self::Builtin => "builtin",
         }
     }
 
     /// 人读标题。
     pub fn title(self) -> &'static str {
         match self {
-            Self::Builtin => "内置",
-            Self::Dev => "开发",
+            Self::Repo => "仓库",
+            Self::File => "文件",
+            Self::Data => "数据",
+            Self::Calc => "计算",
             Self::Text => "文本",
             Self::Image => "图像",
+            Self::Other => "其他",
+            Self::Builtin => "内置",
         }
     }
 
-    /// 分类色。只用基础 16 色：跟随终端主题，深色与浅色都可读。
+    /// 分类色。只用基础 16 色（30–37 / 90–97）：跟随终端主题，深色与浅色都可读。
     pub fn style(self) -> Style {
         match self {
-            Self::Builtin => Style::fg(36),
-            Self::Dev => Style::fg(34),
-            Self::Text => Style::fg(33),
-            Self::Image => Style::fg(35),
+            Self::Repo => Style::fg(32),
+            Self::File => Style::fg(34),
+            Self::Data => Style::fg(33),
+            Self::Calc => Style::fg(35),
+            Self::Text => Style::fg(36),
+            Self::Image => Style::fg(95),
+            Self::Other => Style::fg(37),
+            Self::Builtin => Style::fg(90),
         }
     }
 
@@ -149,6 +180,19 @@ mod tests {
             assert!(
                 crate::command().find_subcommand(name).is_some(),
                 "CATEGORIES 里的 {name} 已不是子命令"
+            );
+        }
+    }
+
+    #[test]
+    fn no_tool_falls_into_other() {
+        // `other` 只是漏登记时的兜底：真实工具落到这里说明分类表写错了。
+        for sub in crate::command().get_subcommands() {
+            assert_ne!(
+                Category::of(sub.get_name()),
+                Some(Category::Other),
+                "子命令 {} 被登记成了兜底分类 other",
+                sub.get_name()
             );
         }
     }

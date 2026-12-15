@@ -86,6 +86,10 @@ FcmdError → ExitCode（fcmd-core）→ fcmd_cli::run 返回 i32
 属于 I1 允许的兼容扩展；人读索引按分类着色，口径见 S0001「命令分类与颜色」。信封字段与退出码未变，
 `--json` 的任何字节都不含 ANSI。
 
+补充（2026-12-15）：`category` 的取值集合改由 [ADR 0017](0017-command-categories.md) 定义
+（`repo` / `file` / `data` / `calc` / `text` / `image` / `builtin`，`other` 仅兜底），
+字段名、位置与信封不变；`dev` 已退场。
+
 ## 交接（会话结束更新）
 
 - 当前阶段：P0 / P1 已完成

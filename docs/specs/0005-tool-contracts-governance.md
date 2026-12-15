@@ -135,9 +135,10 @@ scope = "build"
 ### `tools`
 
 ```json
-{"tools":[{"name":"hash","category":"dev","about":"计算摘要：文件、目录批量或标准输入"}]}
+{"tools":[{"name":"hash","category":"file","about":"计算摘要：文件、目录批量或标准输入"}]}
 ```
 
-- 数组顺序与文本索引一致：先按分类（开发 → 文本 → 图像 → 内置），组内按名称；
-- `category` 是稳定 id（`builtin` / `dev` / `text` / `image`），中文标题只用于文本模式；
+- 数组顺序与文本索引一致：先按分类（仓库 → 文件 → 数据 → 计算 → 文本 → 图像 → 内置），组内按名称；
+- `category` 是稳定 id（`repo` / `file` / `data` / `calc` / `text` / `image` / `builtin`），中文标题只用于文本模式；
+  分类口径与归属见 [ADR 0017](../adr/0017-command-categories.md)；
 - 新增字段按兼容扩展处理，不改变信封与退出码。

@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-15
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -17,32 +17,32 @@ fcmd [全局开关] <工具> [工具参数]
 
 | 工具 | 分类 | 作用 | 状态 |
 | --- | --- | --- | --- |
-| `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
-| `hash` | 开发 | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
-| `json` | 开发 | 校验、格式化、压缩 JSON | P0 |
-| `code` | 文本 | Base64 / Hex / URL / HTML / ROT13 编解码 | P1 |
-| `regex` | 文本 | 正则匹配、查找、替换与分割 | P1 |
-| `toml` | 开发 | TOML 取值、顶层键、JSON 格式化与语法校验 | P1 |
-| `adr` | 开发 | ADR 一览与落地校验（`docs/adr`） | P1 |
-| `release` | 开发 | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 | P1 |
-| `git` | 开发 | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉 | P1 |
-| `toolchain` | 开发 | 外部工具链体检：内置画像或 `toolchain.toml` 清单，逐项校验命令与版本 | P1 |
-| `path` | 开发 | 路径拼接、规范化、相对化、拆分与差异比较 | P1 |
-| `search` | 开发 | 按文件名或内容递归搜索目录 | P1 |
-| `rename` | 开发 | 批量重命名文件名主干：替换、插入、大小写 | P1 |
-| `csv` | 开发 | CSV 预览、JSON 双向转换、列筛选与多文件合并 | P1 |
-| `diff` | 开发 | 文本文件 unified diff 与目录差异比较 | P1 |
-| `id` | 开发 | UUID v1/v4、UTC 时间戳与随机字母数字串 | P1 |
-| `date` | 开发 | ISO 日期加减、工作日、差值与比较 | P1 |
-| `conv` | 开发 | 长度、重量、温度与数据大小换算 | P1 |
+| `adr` | 仓库 | ADR 一览与落地校验（`docs/adr`） | P1 |
+| `git` | 仓库 | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉 | P1 |
+| `release` | 仓库 | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 | P1 |
+| `toolchain` | 仓库 | 外部工具链体检：内置画像或 `toolchain.toml` 清单，逐项校验命令与版本 | P1 |
+| `diff` | 文件 | 文本文件 unified diff 与目录差异比较 | P1 |
+| `hash` | 文件 | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
+| `path` | 文件 | 路径拼接、规范化、相对化、拆分与差异比较 | P1 |
+| `rename` | 文件 | 批量重命名文件名主干：替换、插入、大小写 | P1 |
+| `search` | 文件 | 按文件名或内容递归搜索目录 | P1 |
+| `which` | 文件 | 跨平台查找可执行命令路径 | P1 |
+| `code` | 数据 | Base64 / Hex / URL / HTML / ROT13 编解码 | P1 |
+| `csv` | 数据 | CSV 预览、JSON 双向转换、列筛选与多文件合并 | P1 |
+| `id` | 数据 | UUID v1/v4、UTC 时间戳与随机字母数字串 | P1 |
+| `json` | 数据 | 校验、格式化、压缩 JSON | P0 |
+| `toml` | 数据 | TOML 取值、顶层键、JSON 格式化与语法校验 | P1 |
+| `conv` | 计算 | 长度、重量、温度与数据大小换算 | P1 |
+| `date` | 计算 | ISO 日期加减、工作日、差值与比较 | P1 |
+| `math` | 计算 | 安全表达式求值、平方根、幂与阶乘 | P1 |
+| `stat` | 计算 | 均值、中位数、百分位、样本方差与标准差 | P1 |
 | `case` | 文本 | 命名风格转换：snake / camel / pascal / kebab | P1 |
+| `regex` | 文本 | 正则匹配、查找、替换与分割 | P1 |
 | `text` | 文本 | 文本文件行排序、去重与大小写转换 | P1 |
-| `math` | 开发 | 安全表达式求值、平方根、幂与阶乘 | P1 |
-| `which` | 开发 | 跨平台查找可执行命令路径 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
-| `stat` | 文本 | 均值、中位数、百分位、样本方差与标准差 | P1 |
-| `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
+| `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
+| `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
 | `tools` | 内置 | 列出全部工具及一句话说明（由 clap 树生成） | P0 |
 
 `fcmd` 不带子命令时把分类索引打印到 **stderr** 并退出 2；`fcmd tools` 把同一份索引打印到 stdout（`--json` 时为扁平数组）。
@@ -53,10 +53,13 @@ fcmd [全局开关] <工具> [工具参数]
 
 ## 命令分类与颜色
 
-- 分类 id 稳定：`builtin` / `dev` / `text` / `image`；中文标题只用于人读展示。
-- 展示顺序固定：开发 → 文本 → 图像 → 内置（内置是元命令，垫底）；空分类不渲染，组内按名称排序。
+- 分类 id 稳定：`repo` / `file` / `data` / `calc` / `text` / `image` / `builtin`
+  （另有 `other` 只作漏登记兜底，正常构建里不出现）；中文标题只用于人读展示。
+- 展示顺序固定：仓库 → 文件 → 数据 → 计算 → 文本 → 图像 → 其他 → 内置（内置是元命令，垫底）；
+  空分类不渲染，组内按名称排序。
 - 颜色只出现在人读文本；`--json` 的任何字节都不含 ANSI。
-- 只用基础 ANSI 16 色（开发蓝、文本黄、图像品红、内置青），颜色跟随终端主题，不用 256 色或 truecolor。
+- 只用基础 ANSI 16 色（仓库绿、文件蓝、数据黄、计算品红、文本青、图像亮品红、内置亮黑），
+  颜色跟随终端主题，不用 256 色或 truecolor。
 - `auto` 判定顺序：`NO_COLOR`（非空即禁用）→ `CLICOLOR_FORCE`（非空且非 `0` 强制）→ `TERM=dumb` / stdout 非终端（无色）。
 - `--color always|never` 通过解析前预扫描生效，因此 `fcmd --help`、用法错误与工具输出用同一套策略；配置文件里的 `color` 只作用于 fcmd 自己的输出，不参与预扫描（解析前不读配置，坏配置也要能看到帮助）。
 - Windows 旧控制台由 `anstream` 做 ANSI → Win32 转换，用户不需要额外设置。

@@ -2,7 +2,7 @@
 //!
 //! 名称与说明不手工维护——直接遍历 clap 命令树，帮助里有的索引里一定有；
 //! 分类来自 [`crate::registry::Category`]，按「工具分类在前、内置垫底」分组，
-//! 组内按名称排序。空分类不渲染，等工具有了自动出现。
+//! 组内按名称排序。空分类不渲染，等工具有了自动出现（ADR 0017）。
 
 use std::fmt::Write as _;
 
@@ -46,8 +46,8 @@ fn entries() -> Vec<Entry> {
                 .map(|about| about.to_string())
                 .unwrap_or_default(),
             // 漏登记会被 registry 的 `every_subcommand_has_category` 挡住；
-            // 真漏了也把命令归到「开发」，索引不能因此少一行。
-            category: Category::of(sub.get_name()).unwrap_or(Category::Dev),
+            // 真漏了归「其他」，索引不能因此少一行，也不会藏进某个真实分类。
+            category: Category::of(sub.get_name()).unwrap_or(Category::Other),
         })
         .collect();
 
@@ -127,10 +127,12 @@ mod tests {
     #[test]
     fn index_puts_builtin_last_and_indents_tools() {
         let text = render_index(false);
-        let dev = text.find("开发").expect("缺少开发分组");
-        let text_group = text.find("文本").expect("缺文本分组");
-        let builtin = text.find("内置").expect("缺少内置分组");
-        assert!(dev < text_group, "开发应在文本之前：\n{text}");
+        let repo = text.find("\n仓库\n").expect("缺少仓库分组");
+        let file = text.find("\n文件\n").expect("缺少文件分组");
+        let text_group = text.find("\n文本\n").expect("缺文本分组");
+        let builtin = text.find("\n内置\n").expect("缺少内置分组");
+        assert!(repo < file, "仓库应在文件之前：\n{text}");
+        assert!(file < text_group, "文件应在文本之前：\n{text}");
         assert!(text_group < builtin, "内置应垫底：\n{text}");
         assert!(text.contains("\n  hash "), "命令应缩进两格：\n{text}");
     }
@@ -144,10 +146,19 @@ mod tests {
     fn index_colors_headers_and_names() {
         let text = render_index(true);
         assert!(
-            text.contains("\u{1b}[1;34m"),
-            "分组标题应为加粗蓝色：\n{text}"
+            text.contains("\u{1b}[1;32m"),
+            "分组标题应为加粗绿色：\n{text}"
         );
-        assert!(text.contains("\u{1b}[34m"), "开发命令应为蓝色：\n{text}");
+        assert!(text.contains("\u{1b}[34m"), "文件命令应为蓝色：\n{text}");
+        assert!(text.contains("\u{1b}[90m"), "内置命令应为亮黑：\n{text}");
+    }
+
+    #[test]
+    fn empty_categories_are_not_rendered() {
+        let text = render_index(false);
+        // image / other 当前没有工具，标题不该出现。
+        assert!(!text.contains("\n图像\n"), "空分类图像不应渲染：\n{text}");
+        assert!(!text.contains("\n其他\n"), "兜底分类不应渲染：\n{text}");
     }
 
     #[test]

@@ -154,9 +154,11 @@ fn bare_invocation_prints_grouped_index_to_stderr() {
     let (code, stdout, stderr) = run(&[]);
     assert_eq!(code, 2, "没给子命令是用法错误");
     assert!(stdout.is_empty(), "用法提示应走 stderr：{stdout}");
-    assert!(stderr.contains("开发"), "缺少开发分组：\n{stderr}");
-    assert!(stderr.contains("内置"), "缺少内置分组：\n{stderr}");
-    assert!(stderr.contains("  hash "), "命令应缩进两格：\n{stderr}");
+    assert!(stderr.contains("\n仓库\n"), "缺少仓库分组：\n{stderr}");
+    assert!(stderr.contains("\n文件\n"), "缺少文件分组：\n{stderr}");
+    assert!(stderr.contains("\n内置\n"), "缺少内置分组：\n{stderr}");
+    assert!(!stderr.contains("\n开发\n"), "开发分组应已退场：\n{stderr}");
+    assert!(stderr.contains("\n  hash "), "命令应缩进两格：\n{stderr}");
 }
 
 #[test]
@@ -167,10 +169,15 @@ fn tools_index_groups_commands_and_honors_color() {
         stdout.contains('\u{1b}'),
         "always 必须输出 ANSI：\n{stdout}"
     );
-    let dev = stdout.find("开发").expect("缺少开发分组");
-    let text = stdout.find("文本").expect("缺少文本分组");
-    let builtin = stdout.find("内置").expect("缺少内置分组");
-    assert!(dev < text && text < builtin, "分组顺序不对：\n{stdout}");
+    // 用「加粗 + 分类色 + 标题」定位分组头，避免命中工具说明里的同名文字。
+    let repo = stdout.find("\u{1b}[1;32m仓库").expect("缺少仓库分组");
+    let file = stdout.find("\u{1b}[1;34m文件").expect("缺少文件分组");
+    let text = stdout.find("\u{1b}[1;36m文本").expect("缺少文本分组");
+    let builtin = stdout.find("\u{1b}[1;90m内置").expect("缺少内置分组");
+    assert!(
+        repo < file && file < text && text < builtin,
+        "分组顺序不对：\n{stdout}"
+    );
 
     let (code, plain, _) = run(&["tools", "--color", "never"]);
     assert_eq!(code, 0);
@@ -178,21 +185,26 @@ fn tools_index_groups_commands_and_honors_color() {
 }
 
 #[test]
-fn tools_json_carries_category() {
+fn tools_json_maps_tools_to_categories() {
     let (code, stdout, _) = run(&["tools", "--json"]);
     assert_eq!(code, 0);
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
     let tools = value["data"]["tools"].as_array().expect("tools 不是数组");
-    let doctor = tools
-        .iter()
-        .find(|tool| tool["name"] == "doctor")
-        .expect("缺少 doctor");
-    let hash = tools
-        .iter()
-        .find(|tool| tool["name"] == "hash")
-        .expect("缺少 hash");
-    assert_eq!(doctor["category"], "builtin");
-    assert_eq!(hash["category"], "dev");
+    let category = |name: &str| {
+        tools
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap_or_else(|| panic!("缺少 {name}"))["category"]
+            .clone()
+    };
+
+    // 抽样覆盖六个分类；归属表见 ADR 0017。
+    assert_eq!(category("adr"), "repo");
+    assert_eq!(category("hash"), "file");
+    assert_eq!(category("json"), "data");
+    assert_eq!(category("math"), "calc");
+    assert_eq!(category("wc"), "text");
+    assert_eq!(category("doctor"), "builtin");
 }
 
 #[test]
@@ -568,7 +580,7 @@ fn adr_missing_directory_is_precondition() {
 }
 
 #[test]
-fn tools_index_lists_release_under_dev() {
+fn tools_index_lists_release_under_repo() {
     let (code, stdout, _) = run(&["tools", "--json"]);
     assert_eq!(code, 0);
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
@@ -577,7 +589,7 @@ fn tools_index_lists_release_under_dev() {
         .iter()
         .find(|tool| tool["name"] == "release")
         .expect("索引里没有 release");
-    assert_eq!(release["category"], "dev");
+    assert_eq!(release["category"], "repo");
 }
 
 /// 发版工具的 fixture：fcmd 布局（workspace 版本 + lock + pyproject），并 `git init` 到 main。
