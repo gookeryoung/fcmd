@@ -50,11 +50,13 @@ fcmd 与 speeda 的发版都是一串手工步骤，两套流程各写各的：
 
 ```text
 fcmd release [--root DIR] [--version X.Y.Z]
-                 [--apply] [--remote NAME] [--no-gates]
+                 [--apply] [--check] [--remote NAME] [--no-gates]
 ```
 
 - `--root` 默认 `.`；`--version` 默认当前版本 patch+1；`--remote` 默认优先 `cnb`，其次 `origin`，再次唯一远端。
-- 只有两个入口：默认预演（只读），`--apply` 一次顺序执行全部步骤。
+- 入口：默认预演（只读）、`--check`（只跑预检）、`--apply`（一次顺序执行全部步骤）、`--publish`（本机补发）。
+  `--check` 不列步骤、不写文件、不联网，`stage="check"`，供 CI 定时判断「现在能不能发版」；
+  与 `--apply` / `--publish` / `--dry-run` / `--ci` 互斥（用法错误退出 2）。
 - `--no-gates` 跳过 fmt / clippy / test（CI 仍跑全量）；没有 `--force`：降级直接拒绝，同版本视为「接着上次跑」。
 - 子命令关闭 clap 自动 `--version`（`disable_version_flag`），把该名字让给目标版本参数。
 
@@ -69,7 +71,7 @@ fcmd release [--root DIR] [--version X.Y.Z]
 
 ### 阶段与步骤
 
-`stage` 取 `plan` / `apply`，`step.status` 取 `planned` / `done` / `skipped` / `failed`。
+`stage` 取 `plan` / `check` / `publish` / `apply`，`step.status` 取 `planned` / `done` / `skipped` / `failed`。
 
 | step | 何时执行 | 内容 |
 | --- | --- | --- |
@@ -101,7 +103,7 @@ fcmd release [--root DIR] [--version X.Y.Z]
 {"ok":true,"tool":"release","version":"0.4.2","data":{"project":"fcmd","root":".","stage":"plan","version":{"from":"0.4.2","to":"0.4.3","tag":"v0.4.3"},"checks":[{"id":"project","level":"ok","message":"fcmd：Cargo workspace + maturin wheel"}],"steps":[{"id":"bump","status":"planned","detail":"Cargo.toml、Cargo.lock"}],"files":[],"next":["fcmd release --apply"]}}
 ```
 
-预检失败：`ok:false`、`error.kind="precondition"`（退出 3）、`error.details[]` 每项 `{"id":"version","level":"error","message":"…"}`，`id` 稳定、`message` 可变。
+预检失败：`ok:false`、`error.kind="precondition"`（退出 3）、`error.details[]` 每项 `{"id":"version","level":"error","message":"…"}`，`id` 稳定、`message` 可变。`--check` 只把 `stage` 换成 `check`，`steps` / `next` 为空数组，`checks[]` 与预演同源。
 
 ### 兼容与迁移
 
@@ -130,7 +132,7 @@ fcmd release [--root DIR] [--version X.Y.Z]
 | --- | --- | --- |
 | **P0** | 子命令 + 预检 + 两态执行（预演 / `--apply` 一次跑完）+ fcmd / speeda 落点 + 门禁 + E2E | 低 |
 | **P1** | 版本落点抽成独立 `fcmd bump`；fcmd 删除 `scripts/bump_version.py`，speeda 的 bump 脚本改调它并删除重复清单 | 中 |
-| **P2** | `fcmd release --check` 只跑预检（供 CI 定时检查「是否可以发版」），本轮不做 | 低 |
+| **P2** | `fcmd release --check` 只跑预检（供 CI 定时检查「是否可以发版」） | 低 |
 
 ## 后果
 

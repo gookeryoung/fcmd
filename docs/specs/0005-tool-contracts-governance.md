@@ -92,10 +92,10 @@ fcmd bump [X.Y.Z] [--root DIR] [--dry-run] [--force]
 
 ### `release`
 
-`release` 是发版工具：默认只读预演；`--apply` 按顺序跑完全部步骤（版本同步 → 说明草稿 → 门禁 → 提交 → tag → 推送），没有中间档位。当前识别 fcmd 与 speeda 两种仓库布局（[ADR 0016](../adr/0016-release-command.md)）。开关口径与 [S0001](0001-cli-contract.md) 的「变更类工具开关」一致：本工具是「默认预演 + `--apply`」那一类，不引入 `--dry-run` 主名（[ADR 0019](../adr/0019-dry-run-apply-convention.md)）。
+`release` 是发版工具：默认只读预演；`--apply` 按顺序跑完全部步骤（版本同步 → 说明草稿 → 门禁 → 提交 → tag → 推送），没有中间档位。`--check` 只跑预检，供 CI 定时判断「现在能不能发版」：不列步骤、不写文件、不联网（[ADR 0016](../adr/0016-release-command.md)）。当前识别 fcmd 与 speeda 两种仓库布局（[ADR 0016](../adr/0016-release-command.md)）。开关口径与 [S0001](0001-cli-contract.md) 的「变更类工具开关」一致：本工具是「默认预演 + `--apply`」那一类，不引入 `--dry-run` 主名（[ADR 0019](../adr/0019-dry-run-apply-convention.md)）。
 
 ```text
-fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--remote NAME] [--no-gates] [--notes-refresh]
+fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--check] [--remote NAME] [--no-gates] [--notes-refresh]
 ```
 
 ```json
@@ -103,7 +103,8 @@ fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--remote NAME] [--no-gate
 ```
 
 - `--root` 默认 `.`；`--version` 默认当前版本 patch+1，`--apply` 之后沿用 `.git/fcmd-release` 里的同一版本；`--remote` 默认优先 `cnb`，其次 `origin`，再次唯一远端；
-- `data.stage` 稳定取值 `plan` / `apply`；`step.status` 取 `planned` / `done` / `skipped` / `failed`；
+- `data.stage` 稳定取值 `plan` / `check` / `publish` / `apply`；`step.status` 取 `planned` / `done` / `skipped` / `failed`；
+- `--check` 下 `data.steps` 与 `data.next` 为空数组，`checks[]` 与预演同一套判定；不能与 `--apply` / `--publish` / `--dry-run` / `--ci` 同时给（用法错误退出 2）；
 - `data.version` 为 `{from,to,tag}`；`data.files` 是本次写过的路径；`data.next` 是下一步可执行命令；
 - `checks[].id` 稳定：`project` / `branch` / `worktree` / `version` / `tag` / `notes` / `readme` / `tag-flow` / `remote` / `gates`；`level` 取 `ok` / `warn` / `error`；
 - `steps[].id` 稳定：`bump` / `notes` / `gates` / `commit` / `tag` / `push`；

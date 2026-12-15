@@ -53,8 +53,12 @@ MINISIGN_SECRET_KEY: |
 
 ```bash
 fcmd release           # 预演：预检 + 计划，不写文件、不跑门禁、不联网
+fcmd release --check   # 只跑预检：给 CI 定时判断现在能不能发版
 fcmd release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 → tag → 推送
 ```
+
+`--check` 不列步骤、不写文件、不联网：退出 0 表示当前可发（警告不阻断），退出 3 表示有阻断项，
+明细在 `--json` 的 `checks[]`（失败时在 `error.details[]`）。
 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
 非 `main` 分支、草稿或骨架未审阅的说明只提示不阻断。`--apply` 会依次完成版本同步、说明草稿、

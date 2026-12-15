@@ -1007,6 +1007,65 @@ fn release_plans_fixture_project() {
 }
 
 #[test]
+fn release_check_runs_prechecks_without_plan() {
+    let root = release_fixture("check");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&["release", "--root", root_text, "--check", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "release");
+    assert_eq!(value["data"]["stage"], "check");
+    assert_eq!(value["data"]["version"]["from"], "0.1.0");
+    assert_eq!(value["data"]["version"]["to"], "0.1.1");
+    assert_eq!(value["data"]["steps"], serde_json::json!([]));
+    assert_eq!(value["data"]["next"], serde_json::json!([]));
+    let checks = value["data"]["checks"].as_array().expect("checks 不是数组");
+    assert!(
+        checks
+            .iter()
+            .any(|check| check["id"] == "project" && check["level"] == "ok"),
+        "check 也要跑完整预检：{checks:?}"
+    );
+}
+
+#[test]
+fn release_check_rejects_apply() {
+    let root = release_fixture("check-conflict");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, _, stderr) = run(&["release", "--root", root_text, "--check", "--apply"]);
+    assert_eq!(code, 2, "stderr：{stderr}");
+    assert!(
+        stderr.contains("--check"),
+        "stderr 应点名冲突参数：{stderr}"
+    );
+}
+
+#[test]
+fn release_check_reports_blocking_precondition() {
+    let root = release_fixture("check-blocked");
+    std::fs::write(
+        root.join("Cargo.lock"),
+        "[[package]]\nname = \"fcmd-core\"\nversion = \"0.0.9\"\n",
+    )
+    .expect("写 Cargo.lock");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, _) = run(&["release", "--root", root_text, "--check", "--json"]);
+    assert_eq!(code, 3);
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["error"]["kind"], "precondition");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert!(
+        details.iter().any(|detail| detail["id"] == "version"),
+        "version 预检应进入 details：{details:?}"
+    );
+}
+
+#[test]
 fn release_apply_runs_every_step() {
     let root = release_fixture("apply");
     commit_all(&root, "chore: init");

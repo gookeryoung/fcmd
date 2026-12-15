@@ -60,6 +60,10 @@ pub struct ReleaseArgs {
     #[arg(long)]
     pub notes_refresh: bool,
 
+    /// 只跑预检：不列步骤、不写文件、不跑门禁（供 CI 判断现在能不能发版）
+    #[arg(long, conflicts_with_all = ["apply", "publish", "dry_run", "ci"])]
+    pub check: bool,
+
     /// 发版后继续本机补发：构建 Windows wheel/二进制 → 签名 → PyPI → CNB Release
     #[arg(long)]
     pub publish: bool,
@@ -93,13 +97,16 @@ pub fn run(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
 #[serde(rename_all = "snake_case")]
 enum Stage {
     Plan,
+    Check,
     Publish,
     Apply,
 }
 
 impl Stage {
     fn from_args(args: &ReleaseArgs) -> Self {
-        if args.apply {
+        if args.check {
+            Self::Check
+        } else if args.apply {
             Self::Apply
         } else if args.publish {
             Self::Publish
@@ -111,6 +118,7 @@ impl Stage {
     fn label(self) -> &'static str {
         match self {
             Self::Plan => "预演（只读：不改文件、不跑门禁）",
+            Self::Check => "检查（只读：不改文件、不跑门禁、不联网）",
             Self::Publish => "补发（本机打包 → 签名 → PyPI → Release）",
             Self::Apply => "执行（版本 → 说明 → 门禁 → 提交 → tag → 推送）",
         }
@@ -1999,6 +2007,9 @@ fn planned_steps(
     remote: &str,
     branch: &str,
 ) -> Vec<Step> {
+    if stage == Stage::Check {
+        return Vec::new();
+    }
     if stage == Stage::Publish {
         return publish_steps_planned(tag);
     }
@@ -2035,6 +2046,7 @@ fn planned_steps(
 
 fn next_steps(profile: &ProfileDef, stage: Stage, notes_rel: &str) -> Vec<String> {
     match (profile.id, stage) {
+        (_, Stage::Check) => Vec::new(),
         ("speeda", Stage::Plan) => vec!["fcmd release --apply".to_string()],
         ("speeda", Stage::Publish) => {
             vec!["按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string()]
@@ -2078,19 +2090,21 @@ fn render(report: &Report, printer: &Printer) -> String {
         ));
     }
 
-    out.push_str("\n步骤\n");
-    for step in &report.steps {
-        let (mark, style) = match step.status {
-            StepStatus::Done => ("✓", Style::SUCCESS),
-            StepStatus::Planned => ("·", Style::MUTED),
-            StepStatus::Skipped => ("–", Style::MUTED),
-        };
-        out.push_str(&format!(
-            "  {} {}  {}\n",
-            printer.paint(style, mark),
-            step.label(),
-            step.detail
-        ));
+    if !report.steps.is_empty() {
+        out.push_str("\n步骤\n");
+        for step in &report.steps {
+            let (mark, style) = match step.status {
+                StepStatus::Done => ("✓", Style::SUCCESS),
+                StepStatus::Planned => ("·", Style::MUTED),
+                StepStatus::Skipped => ("–", Style::MUTED),
+            };
+            out.push_str(&format!(
+                "  {} {}  {}\n",
+                printer.paint(style, mark),
+                step.label(),
+                step.detail
+            ));
+        }
     }
 
     if !report.next.is_empty() {
