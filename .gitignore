@@ -32,3 +32,4 @@ Thumbs.db
 nul
 # Python 依赖锁：本项目 Python 依赖只有开发工具，锁文件会绑定本机镜像源，不入库
 uv.lock
+*.pdb
