@@ -32,11 +32,13 @@ full = [
   "tool-hash",
   "tool-id",
   "tool-json",
+  "tool-math",
   "tool-path",
   "tool-regex",
   "tool-rename",
   "tool-search",
   "tool-stat",
+  "tool-text",
   "tool-toml",
   "tool-toolchain",
   "tool-wc",
@@ -58,11 +60,13 @@ tool-git = []
 tool-hash = ["dep:sha2"]
 tool-id = ["dep:getrandom"]
 tool-json = []
+tool-math = []
 tool-path = []
 tool-regex = ["dep:regex-lite"]
 tool-rename = ["dep:regex-lite"]
 tool-search = ["dep:regex-lite"]
 tool-stat = []
+tool-text = []
 tool-toml = []
 tool-toolchain = []
 tool-tools = []

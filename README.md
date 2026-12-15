@@ -55,6 +55,8 @@ sh install.sh
 | `fcmd date` | ISO 日期加减、工作日、差值与比较（对标旧版 `calcdate`） |
 | `fcmd conv` | 长度、重量、温度与数据大小换算（对标旧版 `convtool`） |
 | `fcmd case` | snake / camel / pascal / kebab 命名风格转换（对标旧版 `casetool`） |
+| `fcmd text` | 文本文件行排序、去重与大小写转换（对标旧版 `txttool`） |
+| `fcmd math` | 安全表达式求值、平方根、幂与阶乘（对标旧版 `mathtool`） |
 | `fcmd which` | 跨平台查找可执行命令路径，一次可查多个 |
 | `fcmd adr` | ADR 一览与落地校验（任何有 `docs/adr` 的仓库；`--json` 给 agent） |
 | `fcmd release` | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 |

@@ -36,6 +36,8 @@ fcmd [全局开关] <工具> [工具参数]
 | `date` | 开发 | ISO 日期加减、工作日、差值与比较 | P1 |
 | `conv` | 开发 | 长度、重量、温度与数据大小换算 | P1 |
 | `case` | 文本 | 命名风格转换：snake / camel / pascal / kebab | P1 |
+| `text` | 文本 | 文本文件行排序、去重与大小写转换 | P1 |
+| `math` | 开发 | 安全表达式求值、平方根、幂与阶乘 | P1 |
 | `which` | 开发 | 跨平台查找可执行命令路径 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
 | `stat` | 文本 | 均值、中位数、百分位、样本方差与标准差 | P1 |
@@ -120,7 +122,7 @@ fcmd [全局开关] <工具> [工具参数]
 
 | 规格 | 内容 | 覆盖工具 |
 | --- | --- | --- |
-| [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`regex`、`toml`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`date`、`conv`、`case` |
+| [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`regex`、`toml`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`date`、`conv`、`case`、`text`、`math` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具 | `hash`、`json`、`which`、`search`、`rename`、`git` |
 | [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`release`、`toolchain`、`config`、`completions`、`tools` |
 

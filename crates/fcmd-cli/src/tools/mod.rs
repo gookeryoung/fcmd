@@ -39,6 +39,8 @@ pub mod hash;
 pub mod id;
 #[cfg(feature = "tool-json")]
 pub mod json;
+#[cfg(feature = "tool-math")]
+pub mod math;
 #[cfg(feature = "tool-path")]
 pub mod path;
 #[cfg(feature = "tool-regex")]
@@ -52,6 +54,8 @@ pub(crate) mod replacement;
 pub mod search;
 #[cfg(feature = "tool-stat")]
 pub mod stat;
+#[cfg(feature = "tool-text")]
+pub mod text;
 #[cfg(feature = "tool-toml")]
 pub mod toml;
 #[cfg(feature = "tool-toolchain")]

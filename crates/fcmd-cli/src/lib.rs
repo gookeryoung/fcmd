@@ -93,6 +93,14 @@ pub enum Commands {
     #[cfg(feature = "tool-case")]
     #[command(visible_aliases = ["casetool"])]
     Case(tools::case::CaseArgs),
+    /// 文本文件行排序、去重与大小写转换
+    #[cfg(feature = "tool-text")]
+    #[command(visible_aliases = ["txttool"])]
+    Text(tools::text::TextArgs),
+    /// 安全表达式求值、平方根、幂与阶乘
+    #[cfg(feature = "tool-math")]
+    #[command(visible_aliases = ["mathtool"])]
+    Math(tools::math::MathArgs),
     /// TOML 取值、顶层键、JSON 格式化与语法校验
     #[cfg(feature = "tool-toml")]
     #[command(visible_aliases = ["tomltool"])]
@@ -178,6 +186,10 @@ impl Commands {
             Self::Conv(_) => tools::conv::NAME,
             #[cfg(feature = "tool-case")]
             Self::Case(_) => tools::case::NAME,
+            #[cfg(feature = "tool-text")]
+            Self::Text(_) => tools::text::NAME,
+            #[cfg(feature = "tool-math")]
+            Self::Math(_) => tools::math::NAME,
             #[cfg(feature = "tool-toml")]
             Self::Toml(_) => tools::toml::NAME,
             #[cfg(feature = "tool-regex")]
@@ -358,6 +370,10 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Conv(args) => tools::conv::run(&ctx, args),
         #[cfg(feature = "tool-case")]
         Commands::Case(args) => tools::case::run(&ctx, args),
+        #[cfg(feature = "tool-text")]
+        Commands::Text(args) => tools::text::run(&ctx, args),
+        #[cfg(feature = "tool-math")]
+        Commands::Math(args) => tools::math::run(&ctx, args),
         #[cfg(feature = "tool-toml")]
         Commands::Toml(args) => tools::toml::run(&ctx, args),
         #[cfg(feature = "tool-regex")]

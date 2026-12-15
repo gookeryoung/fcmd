@@ -1,7 +1,7 @@
 # S0003 文本与数据工具契约
 
 规格编号：S0003
-来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`
+来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`
 最后核对：2026-12-15
 相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)
 相关约束：H5、H6、H7
@@ -241,3 +241,37 @@
   因此 `HTTPServer` 转为 `http_server`；
 - 空串返回空串；转换本身没有错误分支；
 - 文本模式只输出结果；`--json` 的 `data` 为 `action` / `result`。
+
+### `text`
+
+子命令：`sort FILE [--reverse]` / `unique FILE` / `case FILE [--mode MODE]`。
+`FILE` 为 `-` 时读标准输入；结果只写 stdout，不修改源文件。行分隔兼容 LF、CRLF、CR，
+末尾换行不产生额外空行。
+
+```json
+{"action":"sort","source":"notes.txt","reverse":false,"result":"apple\nbanana\ncherry"}
+```
+
+- `sort` 按行做字典序排序，`--reverse` 逆序；`unique` 保留首次出现的顺序；
+- `case` 的模式为 `upper` / `lower` / `title` / `capitalize` / `swapcase`，默认 `upper`；
+- 文件不存在或不是 UTF-8 文本退出 4、`error.kind="data"`；其他读取错误退出 1；
+- 文本模式只输出结果；`--json` 的 `data` 含 `action` / `source` / `result`，`sort` 另带 `reverse`，
+  `case` 另带 `mode`；
+- `count` 不在本工具重复实现，统计行/词/字节请用 `wc`。
+
+### `math`
+
+子命令：`eval EXPR` / `sqrt X` / `pow BASE EXP` / `factorial N`。
+
+```json
+{"action":"eval","expr":"1 + 2 * 3","result":7}
+{"action":"factorial","value":5,"result":120}
+```
+
+- `eval` 只接受数字字面量、括号、`+ - * / // % **` 和一元正负号；`**` 右结合，`//` 与 `%`
+  按 Python 的向下取整语义；不接受函数调用、变量、属性访问；
+- `eval` 用 `f64` 计算，极大整数会损失精度；除数为 0、语法错误、结果非有限数退出 4；
+- `sqrt` 要求非负数；`pow` 要求输入和结果都是有限数；
+- `factorial` 只支持 `0..=20`，避免 `u64` 静默溢出；负数、非整数或超过 20 退出 4；
+- 文本模式：`eval` 的整数结果不带 `.0`，`sqrt` / `pow` 保留 `.0`，`factorial` 输出整数；
+- `--json` 的 `data` 为 `action` 加对应输入字段与 `result`。
