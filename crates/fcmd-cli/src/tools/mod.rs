@@ -15,13 +15,13 @@ pub mod adr;
 pub mod completions;
 #[cfg(feature = "tool-config")]
 pub mod config;
-pub mod dev;
 #[cfg(feature = "tool-doctor")]
 pub mod doctor;
 #[cfg(feature = "tool-hash")]
 pub mod hash;
 #[cfg(feature = "tool-json")]
 pub mod json;
+pub mod release;
 #[cfg(feature = "tool-wc")]
 pub mod wc;
 // `fcmd tools` 是索引入口，始终编译（I4）。

@@ -2,7 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-14
-Related: `crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/dev.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-core/src/output.rs`、`scripts/make.sh`、`scripts/ci/governance.sh`、`.cnb.yml`、[S0001](../specs/0001-cli-contract.md)、[ADR 0012](0012-cli-output-contract.md)、[docs/adr/README.md](README.md)
+Related: `crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-core/src/output.rs`、`scripts/make.sh`、`scripts/ci/governance.sh`、`.cnb.yml`、[S0001](../specs/0001-cli-contract.md)、[ADR 0012](0012-cli-output-contract.md)、[docs/adr/README.md](README.md)
 
 ## 背景
 
@@ -41,9 +41,6 @@ fcmd 已经是「一个入口、一套退出码、每个工具都有 `--json`」
 fcmd adr        [--root DIR] [--dir DIR] [--all]
 fcmd adr check  [--root DIR] [--dir DIR]
 ```
-
-> 补充（2026-12-15）：增加 `fcmd dev adr` 命令组入口，与 `fcmd adr` 共用 `AdrArgs` / `run`；
-> 参数、输出、退出码完全一致，`fcmd adr` 仍是直接入口。
 
 - `--root` 默认 `.`，`--dir` 默认 `<root>/docs/adr`；代码落点相对 `--root` 解析，`\` 归一成 `/`。
 - 视图：默认只列未落地的期（进行中排在未开始前，落点截断 72 字符）；`--all` 追加已收口的 ADR；目录不存在退 3；单份格式坏只跳过并提示跑 `check`。
@@ -104,7 +101,7 @@ fcmd adr check  [--root DIR] [--dir DIR]
 
 ### 兼容与迁移
 
-- 其他仓库：装 `fcmd` ≥ 0.5.0 后直接 `uvx fcmd adr check`（或 `uvx fcmd dev adr check`），不需要脚本；ADR 文档口径（`## 落地状态` 五列 + `## 交接`）不变。
+- 其他仓库：装 `fcmd` ≥ 0.5.0 后直接 `uvx fcmd adr check`，不需要脚本；ADR 文档口径（`## 落地状态` 五列 + `## 交接`）不变。
 - 规则随 fcmd 版本走：CI 里应固定 fcmd 版本，避免同一提交在不同机器上得到不同结论。
 - 本仓库：脚本删除与 make 切换在同一轮完成，中间不留「脚本 + CLI」并存的提交。
 - Windows：不依赖 Git Bash 与 `make`，`fcmd adr` 在 PowerShell 直接可用。

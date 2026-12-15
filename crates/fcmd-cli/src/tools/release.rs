@@ -1,4 +1,4 @@
-//! `fcmd dev release`：跨仓库的发版准备（ADR 0016）。
+//! `fcmd release`：跨仓库的发版准备（ADR 0016）。
 //!
 //! 只做「发版前可判定」的那一段：预检 → 版本同步 → 说明骨架 → 门禁 → 提交 →
 //! tag → 推送。构建、签名与上传仍归各仓库的流水线，命令只把下一步写清楚。
@@ -1489,12 +1489,12 @@ fn planned_steps(
 
 fn next_steps(profile: &ProfileDef, stage: Stage, notes_rel: &str) -> Vec<String> {
     match (profile.id, stage) {
-        ("speeda", Stage::Plan) => vec!["fcmd dev release --apply".to_string()],
+        ("speeda", Stage::Plan) => vec!["fcmd release --apply".to_string()],
         ("speeda", Stage::Apply) => vec![
             "make push（推 main）".to_string(),
             "make release（构建 Windows 包 → OCI → 校验 → tag）".to_string(),
         ],
-        (_, Stage::Plan) => vec!["fcmd dev release --apply".to_string()],
+        (_, Stage::Plan) => vec!["fcmd release --apply".to_string()],
         (_, Stage::Apply) => vec![
             format!("若 {notes_rel} 还是骨架，补写内容（可 git commit --amend）"),
             "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string(),

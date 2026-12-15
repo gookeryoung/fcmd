@@ -96,7 +96,7 @@ fn help_lists_every_tool() {
         "hash",
         "json",
         "adr",
-        "dev",
+        "release",
         "wc",
         "config",
         "completions",
@@ -532,73 +532,21 @@ fn adr_missing_directory_is_precondition() {
 }
 
 #[test]
-fn tools_index_lists_adr_under_dev() {
+fn tools_index_lists_release_under_dev() {
     let (code, stdout, _) = run(&["tools", "--json"]);
     assert_eq!(code, 0);
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
     let tools = value["data"]["tools"].as_array().expect("tools 不是数组");
-    let adr = tools
+    let release = tools
         .iter()
-        .find(|tool| tool["name"] == "adr")
-        .expect("索引里没有 adr");
-    assert_eq!(adr["category"], "dev");
-}
-
-#[test]
-fn dev_adr_matches_direct_adr() {
-    let root = adr_fixture("dev-alias", &adr_doc("src/lib.rs", "abc1234"));
-    let root_text = root.to_str().expect("路径不是 UTF-8");
-
-    let (direct_code, direct_stdout, direct_stderr) = run(&["adr", "--root", root_text, "--json"]);
-    let (dev_code, dev_stdout, dev_stderr) = run(&["dev", "adr", "--root", root_text, "--json"]);
-
-    assert_eq!(direct_code, 0, "stderr：{direct_stderr}");
-    assert_eq!(dev_code, 0, "stderr：{dev_stderr}");
-
-    let direct: serde_json::Value =
-        serde_json::from_str(&direct_stdout).expect("直接入口不是合法 JSON");
-    let nested: serde_json::Value =
-        serde_json::from_str(&dev_stdout).expect("dev 入口不是合法 JSON");
-    assert_eq!(nested["tool"], "adr", "嵌套入口的 tool 应是被调用的工具名");
-    assert_eq!(nested["data"], direct["data"]);
-}
-
-#[test]
-fn dev_adr_check_keeps_exit_code_and_details() {
-    let root = adr_fixture("dev-check", &adr_doc("src/missing.rs", "—"));
-    let root_text = root.to_str().expect("路径不是 UTF-8");
-
-    let (code, stdout, stderr) = run(&["dev", "adr", "check", "--root", root_text, "--json"]);
-    assert_eq!(code, 4, "校验不通过是数据错误；stderr：{stderr}");
-
-    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
-    assert_eq!(value["ok"], false);
-    assert_eq!(value["tool"], "adr");
-    assert_eq!(value["error"]["kind"], "data");
-    let rules: Vec<&str> = value["error"]["details"]
-        .as_array()
-        .expect("details 不是数组")
-        .iter()
-        .filter_map(|detail| detail["rule"].as_str())
-        .collect();
-    assert!(rules.contains(&"code-path-missing"), "实际：{rules:?}");
-    assert!(rules.contains(&"commit-empty"), "实际：{rules:?}");
-}
-
-#[test]
-fn dev_without_subcommand_is_usage_error() {
-    let (code, _, stderr) = run(&["dev"]);
-    assert_eq!(code, 2, "缺子命令必须是用法错误");
-    assert!(stderr.contains("adr"), "帮助里应列出 adr：\n{stderr}");
-    assert!(
-        stderr.contains("release"),
-        "帮助里应列出 release：\n{stderr}"
-    );
+        .find(|tool| tool["name"] == "release")
+        .expect("索引里没有 release");
+    assert_eq!(release["category"], "dev");
 }
 
 /// 发版工具的 fixture：fcmd 布局（workspace 版本 + lock + pyproject），并 `git init` 到 main。
-fn dev_fixture(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("fcmd-e2e-dev-{}-{name}", std::process::id()));
+fn release_fixture(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("fcmd-e2e-release-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("crates/fcmd-core")).expect("建 fixture 目录");
     std::fs::write(
@@ -694,10 +642,10 @@ fn add_bare_remote(root: &Path, name: &str) -> PathBuf {
 }
 
 #[test]
-fn dev_release_plans_fixture_project() {
-    let root = dev_fixture("plan");
+fn release_plans_fixture_project() {
+    let root = release_fixture("plan");
     let root_text = root.to_str().expect("路径不是 UTF-8");
-    let (code, stdout, stderr) = run(&["dev", "release", "--root", root_text, "--json"]);
+    let (code, stdout, stderr) = run(&["release", "--root", root_text, "--json"]);
     assert_eq!(code, 0, "stderr：{stderr}");
 
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
@@ -718,13 +666,12 @@ fn dev_release_plans_fixture_project() {
 }
 
 #[test]
-fn dev_release_apply_runs_every_step() {
-    let root = dev_fixture("apply");
+fn release_apply_runs_every_step() {
+    let root = release_fixture("apply");
     commit_all(&root, "chore: init");
     let bare = add_bare_remote(&root, "apply");
     let root_text = root.to_str().expect("路径不是 UTF-8");
     let (code, stdout, stderr) = run(&[
-        "dev",
         "release",
         "--root",
         root_text,
@@ -800,10 +747,10 @@ fn dev_release_apply_runs_every_step() {
 }
 
 #[test]
-fn dev_release_unknown_project_is_precondition() {
+fn release_unknown_project_is_precondition() {
     let root = temp_home("dev-unknown");
     let root_text = root.to_str().expect("路径不是 UTF-8");
-    let (code, stdout, _) = run(&["dev", "release", "--root", root_text, "--json"]);
+    let (code, stdout, _) = run(&["release", "--root", root_text, "--json"]);
     assert_eq!(code, 3, "未知项目是前置条件错误");
 
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
@@ -875,11 +822,10 @@ fn speeda_fixture(name: &str) -> PathBuf {
 }
 
 #[test]
-fn dev_release_speeda_syncs_every_version_location() {
+fn release_speeda_syncs_every_version_location() {
     let root = speeda_fixture("sync");
     let root_text = root.to_str().expect("路径不是 UTF-8");
     let (code, stdout, stderr) = run(&[
-        "dev",
         "release",
         "--root",
         root_text,
@@ -912,8 +858,8 @@ fn dev_release_speeda_syncs_every_version_location() {
 }
 
 #[test]
-fn dev_release_prefers_cnb_remote() {
-    let root = dev_fixture("remote");
+fn release_prefers_cnb_remote() {
+    let root = release_fixture("remote");
     let root_text = root.to_str().expect("路径不是 UTF-8");
     let status = Command::new("git")
         .args(["remote", "add", "cnb", "https://example.invalid/x.git"])
@@ -922,7 +868,7 @@ fn dev_release_prefers_cnb_remote() {
         .expect("无法执行 git remote add");
     assert!(status.success(), "git remote add 失败");
 
-    let (code, stdout, stderr) = run(&["dev", "release", "--root", root_text, "--json"]);
+    let (code, stdout, stderr) = run(&["release", "--root", root_text, "--json"]);
     assert_eq!(code, 0, "stderr：{stderr}");
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
     let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
@@ -935,12 +881,11 @@ fn dev_release_prefers_cnb_remote() {
 }
 
 #[test]
-fn dev_release_speeda_apply_stops_at_commit() {
+fn release_speeda_apply_stops_at_commit() {
     let root = speeda_fixture("commit");
     commit_all(&root, "chore: init");
     let root_text = root.to_str().expect("路径不是 UTF-8");
     let (code, stdout, stderr) = run(&[
-        "dev",
         "release",
         "--root",
         root_text,

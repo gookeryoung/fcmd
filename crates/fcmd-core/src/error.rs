@@ -108,7 +108,7 @@ impl FcmdError {
         }
     }
 
-    /// 错误附带的结构化明细；`adr` 与 `dev release` 会填。
+    /// 错误附带的结构化明细；`adr` 与 `release` 会填。
     pub fn details(&self) -> Option<&serde_json::Value> {
         match self {
             Self::DataDetailed { details, .. } | Self::PreconditionDetailed { details, .. } => {
