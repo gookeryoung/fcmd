@@ -115,6 +115,11 @@ CNB 侧 `uv publish --check-url`、本机侧 `uvx twine upload --skip-existing`�
 （最多 30 分钟），所以某个平台先跑完不会 404。校验文件按平台各一份
 （`SHA256SUMS.txt` / `-aarch64` / `-musllinux`），同名附件会在 Release 里互相覆盖。
 
+> `installer-smoke` 必须跑在 glibc 镜像里（沿用 `rust:*-bookworm`，用 apt 装 minisign）：
+> 发布归档是 `x86_64-unknown-linux-gnu`，在 Alpine（musl）里二进制连进程都起不来，安装器
+> 自检只会拿到空版本号（`期望 'fcmd x.y.z'，实际 ''`）。冒烟脚本自己也会在 musl 上直接退出，
+> 别再把这个 stage 上的 `image` 改回 alpine（v0.4.3 踩过）。
+
 > 没注入 `PYPI_TOKEN` 时，`publish-pypi` 只打印一段说明就跳过，不会让发版失败。
 > 这时 Linux wheel 与 sdist 由 CNB 出 Release，PyPI 侧用本机令牌补发。
 

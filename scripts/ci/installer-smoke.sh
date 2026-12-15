@@ -19,6 +19,13 @@ for tool in minisign curl tar sha256sum; do
   }
 done
 
+# 发布归档是 x86_64-unknown-linux-gnu（glibc 动态链接）。musl 容器（Alpine）里
+# 二进制连进程都起不来，安装器自检只会看到空版本号；环境不对就在这里说清楚。
+if [ -e /lib/ld-musl-x86_64.so.1 ]; then
+  echo "本冒烟要在 glibc 系统上跑（归档是 gnu target）：Alpine/musl 镜像请换成 debian 系" >&2
+  exit 3
+fi
+
 tmp=$(mktemp -d 2>/dev/null || mktemp -d -t fcmd-installer)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 

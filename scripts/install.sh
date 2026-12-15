@@ -170,9 +170,24 @@ tar -xzf "$tmp/$asset" -C "$tmp/unpack"
 chmod +x "$tmp/unpack/fcmd"
 
 asset_version=$(printf '%s' "$asset" | sed -n 's/^fcmd-\([^-]*\)-x86_64-unknown-linux-gnu\.tar\.gz$/\1/p')
-reported=$("$tmp/unpack/fcmd" --version 2>/dev/null | head -n 1 || true)
-[ "$reported" = "fcmd $asset_version" ] ||
-  die "二进制自检失败：期望 'fcmd $asset_version'，实际 '$reported'"
+
+# 归档是 glibc 构建：musl 系统（Alpine）里连进程都起不来，只会得到一个空版本号。
+# 先给可行动的提示，别让人对着「实际 ''」猜。
+if [ -e /lib/ld-musl-x86_64.so.1 ]; then
+  die "这个归档是 glibc 构建（x86_64-unknown-linux-gnu），当前系统是 musl。Alpine 请用 uvx fcmd 或 musllinux wheel"
+fi
+
+: >"$tmp/probe.err"
+reported=$("$tmp/unpack/fcmd" --version 2>"$tmp/probe.err" | head -n 1 || true)
+if [ "$reported" != "fcmd $asset_version" ]; then
+  reason=$(sed -n '1p' "$tmp/probe.err")
+  if [ -n "$reason" ]; then
+    suffix="（$reason）"
+  else
+    suffix=""
+  fi
+  die "二进制自检失败：期望 'fcmd $asset_version'，实际 '$reported'$suffix"
+fi
 
 mkdir -p "$INSTALL_DIR"
 dest="$INSTALL_DIR/fcmd"

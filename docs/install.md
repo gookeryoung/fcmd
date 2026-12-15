@@ -71,11 +71,12 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```sh
 # Debian / Ubuntu
 sudo apt install minisign
-# Alpine
-sudo apk add minisign
 # Fedora
 sudo dnf install minisign
 ```
+
+> Alpine 等 musl 发行版装不了这个二进制：归档是 `x86_64-unknown-linux-gnu`（glibc 动态链接），
+> 安装器自检会直接拒绝。这类系统用 `uvx fcmd`，或装 `musllinux` wheel。
 
 ```sh
 curl -fsSLO https://cnb.cool/gkzhou/fcmd/-/git/raw/main/scripts/install.sh

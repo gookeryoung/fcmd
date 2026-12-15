@@ -307,13 +307,17 @@ x-py_paths: &py_paths
         sh scripts/ci/checksum.sh
         echo "checksum 耗时 $(( $(date +%s) - start ))s"
     # 用临时密钥跑真实安装/卸载与三种拒绝路径；不需要生产私钥。
+    # 必须是 glibc 镜像（沿用 rust:*-bookworm）：发布归档是 x86_64-unknown-linux-gnu，
+    # 在 Alpine（musl）里二进制连进程都起不来，安装器自检只会拿到空版本号报
+    # 「期望 'fcmd x.y.z'，实际 ''」——v0.4.3 就是这么红的。
     - name: installer-smoke
-      <<: *alpine
       timeout: 10m
       script: |
         set -eu
         start=$(date +%s)
-        apk add --no-cache minisign curl
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -q
+        apt-get install -y -q --no-install-recommends minisign
         sh scripts/ci/installer-smoke.sh
         echo "installer-smoke 耗时 $(( $(date +%s) - start ))s"
     # 私钥从密钥仓库 pypi.yml 的 MINISIGN_SECRET_KEY 注入；缺失时发版失败（I1 先验签后安装）。
