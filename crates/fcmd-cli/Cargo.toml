@@ -19,29 +19,40 @@ path = "src/main.rs"
 default = ["full"]
 # wheel 与默认二进制都走 full；只有独立二进制可以 `--no-default-features` 裁剪。
 full = [
+  "tool-code",
   "tool-completions",
   "tool-config",
   "tool-doctor",
   "tool-git",
   "tool-hash",
   "tool-json",
+  "tool-path",
+  "tool-stat",
+  "tool-toml",
   "tool-toolchain",
   "tool-wc",
+  "tool-which",
   "tool-tools",
 ]
 # 一个工具一个开关，名称与 clap 子命令一致。
 # `tool-tools` 只是对称写法：`tools` 命令始终编译，索引不能为空（ADR 0014 I4）。
+tool-code = ["dep:base64"]
 tool-completions = ["dep:clap_complete"]
 tool-config = []
 tool-doctor = []
 tool-git = []
 tool-hash = ["dep:sha2"]
 tool-json = []
+tool-path = []
+tool-stat = []
+tool-toml = []
 tool-toolchain = []
 tool-tools = []
 tool-wc = []
+tool-which = []
 
 [dependencies]
+base64 = { workspace = true, optional = true }
 clap.workspace = true
 clap_complete = { workspace = true, optional = true }
 fcmd-core = { path = "../fcmd-core" }

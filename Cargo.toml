@@ -13,6 +13,7 @@ license = "MIT"
 
 [workspace.dependencies]
 anstream = "1"
+base64 = "0.22"
 clap = { version = "4", features = ["derive", "string"] }
 clap_complete = "4"
 dirs = "6"

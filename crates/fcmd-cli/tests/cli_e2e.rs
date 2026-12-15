@@ -103,6 +103,11 @@ fn help_lists_every_tool() {
         "config",
         "completions",
         "tools",
+        "code",
+        "path",
+        "stat",
+        "toml",
+        "which",
     ] {
         assert!(stdout.contains(tool), "--help 里缺少 {tool}：\n{stdout}");
     }
@@ -1198,4 +1203,183 @@ fn git_old_short_aliases_still_work() {
         stdout.contains("subrepos"),
         "别名应指向同一套子命令：{stdout}"
     );
+}
+
+// ---------------------------------------------------------------- code / path / stat / toml / which
+
+#[test]
+fn which_reports_found_and_missing_without_failing() {
+    let (code, stdout, stderr) =
+        run(&["which", "git", "fcmd-definitely-missing-command", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "which");
+    let commands = value["data"]["commands"]
+        .as_array()
+        .expect("commands 不是数组");
+    let git = commands
+        .iter()
+        .find(|command| command["name"] == "git")
+        .expect("缺少 git");
+    assert!(git["path"].as_str().is_some_and(|path| !path.is_empty()));
+    let missing = value["data"]["missing"]
+        .as_array()
+        .expect("missing 不是数组");
+    assert!(
+        missing
+            .iter()
+            .any(|name| name == "fcmd-definitely-missing-command")
+    );
+}
+
+#[test]
+fn path_show_and_relative_use_normalized_paths() {
+    let root = std::env::temp_dir();
+    let root_text = root.to_str().expect("临时目录不是 UTF-8");
+
+    let (code, stdout, stderr) = run(&["path", "show", root_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["action"], "show");
+    assert_eq!(
+        value["data"]["absolute"].as_str().map(Path::new),
+        Some(root.as_path())
+    );
+    assert!(
+        value["data"]["parts"]
+            .as_array()
+            .is_some_and(|parts| !parts.is_empty())
+    );
+
+    let target = root.join("a").join("b");
+    let target_text = target.to_str().expect("目标路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&["path", "rel", target_text, root_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    let result = value["data"]["result"].as_str().expect("缺少 result");
+    assert!(
+        result.contains('a') && result.ends_with('b'),
+        "实际：{result}"
+    );
+}
+
+#[test]
+fn path_kind_and_norm_handle_relative_input() {
+    let (code, stdout, _) = run(&["path", "kind", "relative/path", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["kind"], "relative");
+
+    let root = std::env::temp_dir();
+    let raw = format!("{}/a/../b", root.display());
+    let (code, stdout, _) = run(&["path", "norm", &raw, "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert!(
+        value["data"]["result"]
+            .as_str()
+            .is_some_and(|path| path.ends_with('b'))
+    );
+}
+
+#[test]
+fn stat_mean_and_summarize_from_stdin() {
+    let (code, stdout, stderr) =
+        run_with_stdin(&["stat", "mean", "--stdin", "--json"], b"1\n2\n3\n");
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "stat");
+    assert_eq!(value["data"]["action"], "mean");
+    assert_eq!(value["data"]["result"].as_f64(), Some(2.0));
+
+    let (code, stdout, stderr) =
+        run_with_stdin(&["stat", "summarize", "--stdin", "--json"], b"1\n2\n3\n");
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["count"], 3);
+    assert_eq!(value["data"]["variance"].as_f64(), Some(1.0));
+}
+
+#[test]
+fn stat_rejects_empty_input() {
+    let (code, _, stderr) = run_with_stdin(&["stat", "mean", "--stdin"], b"");
+    assert_eq!(code, 4);
+    assert!(stderr.contains("数据为空"), "实际 stderr：{stderr}");
+}
+
+#[test]
+fn code_base64_and_hex_round_trip() {
+    let (code, stdout, _) = run(&["code", "base64", "abc", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"], "YWJj");
+
+    let (code, stdout, _) = run(&["code", "base64", "YWJj", "--decode", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"], "abc");
+
+    let (code, stdout, _) = run(&["code", "hex", "616263", "--decode", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"], "abc");
+}
+
+#[test]
+fn code_url_decodes_from_stdin() {
+    let (code, stdout, stderr) =
+        run_with_stdin(&["code", "url", "-", "--decode", "--json"], b"a%20b");
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"], "a b");
+}
+
+#[test]
+fn code_invalid_base64_is_data_error() {
+    let (code, _, stderr) = run(&["code", "base64", "not base64!", "--decode"]);
+    assert_eq!(code, 4);
+    assert!(stderr.contains("Base64 解码失败"), "实际 stderr：{stderr}");
+}
+
+#[test]
+fn toml_get_keys_and_format() {
+    let home = temp_home("toml-tool");
+    let file = home.join("data.toml");
+    std::fs::write(
+        &file,
+        "title = \"fcmd\"\nreleased = 1979-05-27\n\n[project]\nname = \"fcmd\"\nversions = [1, 2]\n",
+    )
+    .expect("写 TOML");
+    let file_text = file.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) =
+        run_in(&home, &["toml", "get", file_text, "project.name", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["value"], "fcmd");
+
+    let (code, stdout, stderr) = run_in(&home, &["toml", "keys", file_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    let keys = value["data"]["keys"].as_array().expect("keys 不是数组");
+    assert!(keys.iter().any(|key| key == "project"));
+
+    let (code, stdout, stderr) = run_in(&home, &["toml", "format", file_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["value"]["project"]["versions"][1], 2);
+    assert_eq!(value["data"]["value"]["released"], "1979-05-27");
+}
+
+#[test]
+fn toml_invalid_file_is_data_error() {
+    let home = temp_home("toml-bad");
+    let file = home.join("bad-data.toml");
+    std::fs::write(&file, "[project\nname = 1\n").expect("写坏 TOML");
+    let file_text = file.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, _) = run_in(&home, &["toml", "validate", file_text, "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
 }

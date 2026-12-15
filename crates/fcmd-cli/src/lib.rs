@@ -65,6 +65,14 @@ pub enum Commands {
     /// 校验、格式化或压缩 JSON
     #[cfg(feature = "tool-json")]
     Json(tools::json::JsonArgs),
+    /// Base64 / Hex / URL / HTML / ROT13 编解码
+    #[cfg(feature = "tool-code")]
+    #[command(visible_aliases = ["codetool"])]
+    Code(tools::code::CodeArgs),
+    /// TOML 取值、顶层键、JSON 格式化与语法校验
+    #[cfg(feature = "tool-toml")]
+    #[command(visible_aliases = ["tomltool"])]
+    Toml(tools::toml::TomlArgs),
     /// ADR 一览与落地校验（docs/adr）
     Adr(tools::adr::AdrArgs),
     /// 外部工具链体检：按仓库画像检查 make 目标需要的命令与版本
@@ -79,6 +87,18 @@ pub enum Commands {
     /// 统计行数、词数、字节数
     #[cfg(feature = "tool-wc")]
     Wc(tools::wc::WcArgs),
+    /// 统计数据：均值、中位数、百分位、样本方差与标准差
+    #[cfg(feature = "tool-stat")]
+    #[command(visible_aliases = ["stattool"])]
+    Stat(tools::stat::StatArgs),
+    /// 路径：拼接、规范化、相对化、拆分与差异比较
+    #[cfg(feature = "tool-path")]
+    #[command(visible_aliases = ["pathtool"])]
+    Path(tools::path::PathArgs),
+    /// 查找可执行命令路径
+    #[cfg(feature = "tool-which")]
+    #[command(visible_aliases = ["wch"])]
+    Which(tools::which::WhichArgs),
     /// 读写 $FCMD_HOME/config.toml
     #[cfg(feature = "tool-config")]
     Config(tools::config::ConfigArgs),
@@ -108,6 +128,10 @@ impl Commands {
             Self::Hash(_) => tools::hash::NAME,
             #[cfg(feature = "tool-json")]
             Self::Json(_) => tools::json::NAME,
+            #[cfg(feature = "tool-code")]
+            Self::Code(_) => tools::code::NAME,
+            #[cfg(feature = "tool-toml")]
+            Self::Toml(_) => tools::toml::NAME,
             Self::Adr(_) => tools::adr::NAME,
             #[cfg(feature = "tool-toolchain")]
             Self::Toolchain(_) => tools::toolchain::NAME,
@@ -116,6 +140,12 @@ impl Commands {
             Self::Release(_) => tools::release::NAME,
             #[cfg(feature = "tool-wc")]
             Self::Wc(_) => tools::wc::NAME,
+            #[cfg(feature = "tool-stat")]
+            Self::Stat(_) => tools::stat::NAME,
+            #[cfg(feature = "tool-path")]
+            Self::Path(_) => tools::path::NAME,
+            #[cfg(feature = "tool-which")]
+            Self::Which(_) => tools::which::NAME,
             #[cfg(feature = "tool-config")]
             Self::Config(_) => tools::config::NAME,
             #[cfg(feature = "tool-completions")]
@@ -260,6 +290,10 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Hash(args) => tools::hash::run(&ctx, args, cli.verbose),
         #[cfg(feature = "tool-json")]
         Commands::Json(args) => tools::json::run(&ctx, args),
+        #[cfg(feature = "tool-code")]
+        Commands::Code(args) => tools::code::run(&ctx, args),
+        #[cfg(feature = "tool-toml")]
+        Commands::Toml(args) => tools::toml::run(&ctx, args),
         Commands::Adr(args) => tools::adr::run(&ctx, args),
         #[cfg(feature = "tool-toolchain")]
         Commands::Toolchain(args) => tools::toolchain::run(&ctx, args, cli.verbose),
@@ -268,6 +302,12 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Release(args) => tools::release::run(&ctx, args),
         #[cfg(feature = "tool-wc")]
         Commands::Wc(args) => tools::wc::run(&ctx, args),
+        #[cfg(feature = "tool-stat")]
+        Commands::Stat(args) => tools::stat::run(&ctx, args),
+        #[cfg(feature = "tool-path")]
+        Commands::Path(args) => tools::path::run(&ctx, args),
+        #[cfg(feature = "tool-which")]
+        Commands::Which(args) => tools::which::run(&ctx, args),
         #[cfg(feature = "tool-config")]
         Commands::Config(args) => tools::config::run(&ctx, args),
         #[cfg(feature = "tool-completions")]

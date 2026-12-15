@@ -11,6 +11,8 @@
 // 工具级 feature（ADR 0014 P1）：模块、`Commands` 变体、registry 分类三处用同一组
 // `#[cfg(feature = "tool-<name>")]`；漏一处会被 full 与最小两种构建挡下来。
 pub mod adr;
+#[cfg(feature = "tool-code")]
+pub mod code;
 #[cfg(feature = "tool-completions")]
 pub mod completions;
 #[cfg(feature = "tool-config")]
@@ -23,10 +25,18 @@ pub mod git;
 pub mod hash;
 #[cfg(feature = "tool-json")]
 pub mod json;
+#[cfg(feature = "tool-path")]
+pub mod path;
 pub mod release;
+#[cfg(feature = "tool-stat")]
+pub mod stat;
+#[cfg(feature = "tool-toml")]
+pub mod toml;
 #[cfg(feature = "tool-toolchain")]
 pub mod toolchain;
 #[cfg(feature = "tool-wc")]
 pub mod wc;
+#[cfg(feature = "tool-which")]
+pub mod which;
 // `fcmd tools` 是索引入口，始终编译（I4）。
 pub mod list;

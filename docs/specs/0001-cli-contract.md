@@ -20,11 +20,16 @@ fcmd [全局开关] <工具> [工具参数]
 | `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
 | `hash` | 开发 | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
 | `json` | 开发 | 校验、格式化、压缩 JSON | P0 |
+| `code` | 文本 | Base64 / Hex / URL / HTML / ROT13 编解码 | P1 |
+| `toml` | 开发 | TOML 取值、顶层键、JSON 格式化与语法校验 | P1 |
 | `adr` | 开发 | ADR 一览与落地校验（`docs/adr`） | P1 |
 | `release` | 开发 | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 | P1 |
 | `git` | 开发 | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉 | P1 |
 | `toolchain` | 开发 | 外部工具链体检：内置画像或 `toolchain.toml` 清单，逐项校验命令与版本 | P1 |
+| `path` | 开发 | 路径拼接、规范化、相对化、拆分与差异比较 | P1 |
+| `which` | 开发 | 跨平台查找可执行命令路径 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
+| `stat` | 文本 | 均值、中位数、百分位、样本方差与标准差 | P1 |
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
 | `tools` | 内置 | 列出全部工具及一句话说明（由 clap 树生成） | P0 |
@@ -140,6 +145,76 @@ fcmd [全局开关] <工具> [工具参数]
 - JSON 不合法是数据错误（4），`error.message` 带行号与列号；
 - 字段顺序不保证与输入一致（serde_json 默认按字典序输出）；
 - 文本模式输出格式化结果；`--check` 在文本模式下只打一行成功标记。
+
+### `code`
+
+子命令：`base64` / `hex` / `url` / `html` / `rot13`。默认编码，`--decode` 解码；
+`TEXT` 省略或传 `-` 时读标准输入。
+
+```json
+{"action":"base64","decode":false,"result":"YWJj"}
+```
+
+- 解码结果必须是 UTF-8，否则退出 4；
+- Base64 使用标准字母表与填充；Hex 忽略空白；
+- URL 只做百分号编解码（`+` 不转空格）；HTML 处理常见实体与数字实体；
+- ROT13 只转换 ASCII 字母；
+- 非法编码退出 4，标准输入读取失败退出 1。
+
+### `toml`
+
+子命令：`get <FILE> <KEY>` / `keys <FILE>` / `format <FILE>` / `validate <FILE>`；
+`FILE` 为 `-` 时读标准输入。
+
+```json
+{"action":"get","file":"pyproject.toml","key":"project.name","value":"fcmd"}
+```
+
+- `get` 按点路径进入表；键不存在或中途不是表退出 4；
+- `format` 输出整份文档的 JSON 缩进结果，不重排 TOML，也不把注释带进输出；
+- TOML 日期时间在 JSON 中输出为字符串（如 `1979-05-27T07:32:00Z`），不暴露库内部结构；
+- `validate` 只校验语法，成功时 `valid:true`；
+- 文件读不到退出 1，TOML 语法错误退出 4。
+
+### `path`
+
+子命令：`show` / `rel` / `join` / `kind` / `norm` / `diff`。
+
+```json
+{"action":"show","input":".","absolute":"C:\\Dev\\fcmd","anchor":"C:\\","parent":"C:\\Dev","name":"fcmd","stem":"fcmd","suffix":null,"suffixes":[],"parts":["C:\\","Dev","fcmd"]}
+```
+
+- 规范化只做词法处理：展开 `~`、转绝对路径、消掉 `.` / `..`，不解析符号链接；
+- `kind` 只看字面写法，`~` 与相对路径都算相对路径；
+- `rel` 要求目标在基准路径下，否则退出 4；同一路径返回 `.`；
+- `diff` 按路径组件比较，输出 `common` / `only1` / `only2`；
+- `join` 至少一个片段；后一个绝对路径会替换前面的结果；
+- `show` 的 `suffix` 带点（如 `.gz`），`suffixes` 为多段扩展名数组。
+
+### `stat`
+
+子命令：`mean` / `median` / `percentile` / `stddev` / `variance` / `summarize`；
+每个子命令接受 `[FILE]`，`-` 读标准输入；省略 `FILE` 时若有管道输入则读标准输入。
+
+```json
+{"action":"mean","count":3,"result":2.0}
+```
+
+- 输入每行一个数字，空行与 `#` 注释行忽略；解析失败退出 4；
+- `percentile --p 0..100` 使用线性插值；超出范围退出 4；
+- `stddev` / `variance` 为样本统计量（除以 `n-1`），少于 2 个点退出 4；
+- `summarize` 输出 `count/sum/mean/median/min/max/stddev/variance`，单点样本的离散度记为 0。
+
+### `which`
+
+```json
+{"commands":[{"name":"git","path":"C:\\Program Files\\Git\\cmd\\git.EXE"}],"missing":[]}
+```
+
+- 命令带路径分隔符时直接检查该路径；否则按 `PATH` 查找；
+- Windows 无扩展名时按 `PATHEXT` 依次尝试；
+- `missing` 非空仍返回 0，便于一次查询多个命令；找不到不是运行失败；
+- 文本模式逐行输出 `<name> -> <path>` 或 `<name> -> 未找到`。
 
 ### `adr`
 

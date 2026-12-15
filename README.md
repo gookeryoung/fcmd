@@ -43,11 +43,16 @@ sh install.sh
 | `fcmd doctor` | 环境自检：运行形态、平台、数据目录可写性、解释器版本 |
 | `fcmd hash` | 文件 / 标准输入的 SHA-256 / SHA-512，`--json` 可批量 |
 | `fcmd json` | 校验、格式化、压缩 JSON（文件或标准输入） |
+| `fcmd code` | Base64 / Hex / URL / HTML / ROT13 编解码（文本或标准输入） |
+| `fcmd toml` | TOML 取值、顶层键、JSON 格式化与语法校验 |
+| `fcmd path` | 路径拼接、规范化、相对化、拆分与差异比较 |
+| `fcmd which` | 跨平台查找可执行命令路径，一次可查多个 |
 | `fcmd adr` | ADR 一览与落地校验（任何有 `docs/adr` 的仓库；`--json` 给 agent） |
 | `fcmd release` | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 |
 | `fcmd git` | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉（对标旧版 `gittool`） |
 | `fcmd toolchain` | 外部工具链体检：内置 fcmd / speeda 画像，或用仓库自带的 `toolchain.toml` 声明要检查什么 |
 | `fcmd wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
+| `fcmd stat` | 均值、中位数、百分位、样本方差与标准差（文件或标准输入） |
 | `fcmd config` | 读写 `$FCMD_HOME/config.toml`（`output` / `color` / `quiet`） |
 | `fcmd completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
 | `fcmd tools` | 工具索引：按分类分组（内置垫底），直接遍历 clap 命令树，不会漂 |
