@@ -45,6 +45,7 @@ sh install.sh
 | `fcmd json` | 校验、格式化、压缩 JSON（文件或标准输入） |
 | `fcmd adr` | ADR 一览与落地校验（任何有 `docs/adr` 的仓库；`--json` 给 agent） |
 | `fcmd release` | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 |
+| `fcmd toolchain` | 外部工具链体检：按仓库画像逐项校验命令与最低版本 |
 | `fcmd wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
 | `fcmd config` | 读写 `$FCMD_HOME/config.toml`（`output` / `color` / `quiet`） |
 | `fcmd completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |

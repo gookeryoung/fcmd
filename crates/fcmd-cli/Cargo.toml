@@ -24,6 +24,7 @@ full = [
   "tool-doctor",
   "tool-hash",
   "tool-json",
+  "tool-toolchain",
   "tool-wc",
   "tool-tools",
 ]
@@ -34,6 +35,7 @@ tool-config = []
 tool-doctor = []
 tool-hash = ["dep:sha2"]
 tool-json = []
+tool-toolchain = []
 tool-tools = []
 tool-wc = []
 

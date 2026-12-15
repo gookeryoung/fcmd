@@ -22,6 +22,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `json` | 开发 | 校验、格式化、压缩 JSON | P0 |
 | `adr` | 开发 | ADR 一览与落地校验（`docs/adr`） | P1 |
 | `release` | 开发 | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 | P1 |
+| `toolchain` | 开发 | 外部工具链体检：按仓库画像逐项校验命令与版本 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
@@ -177,6 +178,26 @@ fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--remote NAME] [--no-gate
 - `--apply` 会 tag 与推送，因此会先 `git fetch` 判远端是否落后；预演不联网；
 - speeda 的 `tag` / `push` 步骤固定为 `skipped`：本命令只到提交，tag 由 `make release` 在 OCI 制品校验后打；
 - 文本模式：预检用 `✓` / `!` 标记，步骤与下一步分节输出。
+
+### `toolchain`
+
+`toolchain` 体检「这台机器能不能跑这个仓库的 make 目标」：默认只读、不装任何东西、不执行项目脚本。当前识别 fcmd 与 speeda 两种仓库布局，清单是代码里的常量，随仓库约定走。
+
+```text
+fcmd toolchain [--root DIR] [--profile auto|fcmd|speeda] [--scope core|build|release|all] [--advisory]
+```
+
+```json
+{"ok":true,"tool":"toolchain","version":"0.4.2","data":{"profile":"speeda","title":"Tauri 桌面 + OCI Windows 制品","root":"F:\\Dev\\speeda","scope":"all","os":"windows","checks":[{"id":"bash","status":"ok","version":"5.2.37","detail":"C:\\Program Files\\Git\\bin\\bash.exe","why":"Makefile 的入口（Git Bash）"}],"summary":{"ok":18,"warn":0,"fail":0,"skipped":2}}}
+```
+
+- `--root` 默认 `.`；`--profile` 默认 `auto`，按目录识别：有 `apps/desktop/src-tauri/tauri.conf.json` + `crates/core` 是 speeda，有 `crates/fcmd-core` + `pyproject.toml` 是 fcmd（与 `release` 同一口径）；识别不了退出 3，可用 `--profile` 强制指定；
+- `--scope` 默认 `all`，`core` ⊂ `build` ⊂ `release`：`core` 是内环门禁（fmt / clippy / test），`build` 加打包工具，`release` 加发版工具；
+- `checks[].id` 稳定（`bash` / `make` / `git` / `cargo` / `msvc` / `oras` …），`status` 取 `ok` / `warn` / `fail`；`version` 可能缺省；`detail` 是路径或说明；`fix` 只在非 ok 时出现，给一条装法；
+- `summary` 与 `checks` 逐项对得上；`skipped` 是因范围或平台没检查的项（如 Windows 上跳过 `tar` / `cc`）；
+- 有 `fail` 时退出 3、`error.kind="precondition"`，`error.details[]` 每项 `{"id","detail","fix","why"}`；`--advisory` 只报告、退出 0，用于 CI 体检；
+- 可选项（WebView2、NSIS 缓存、前端依赖、令牌、git 远端）缺失只 warn，不影响退出码；版本低于下限、或与仓库钉住的版本不一致（如 `rust-toolchain.toml`）会点名；
+- `--json` 失败时只出错误信封，不先打一份 `data`：一次调用一个 JSON。
 
 ### `wc`
 

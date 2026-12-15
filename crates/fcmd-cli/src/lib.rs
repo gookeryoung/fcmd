@@ -67,6 +67,9 @@ pub enum Commands {
     Json(tools::json::JsonArgs),
     /// ADR 一览与落地校验（docs/adr）
     Adr(tools::adr::AdrArgs),
+    /// 外部工具链体检：按仓库画像检查 make 目标需要的命令与版本
+    #[cfg(feature = "tool-toolchain")]
+    Toolchain(tools::toolchain::ToolchainArgs),
     /// 发布新版本：预检、版本同步、说明骨架、门禁、提交、tag、推送
     Release(tools::release::ReleaseArgs),
     /// 统计行数、词数、字节数
@@ -102,6 +105,8 @@ impl Commands {
             #[cfg(feature = "tool-json")]
             Self::Json(_) => tools::json::NAME,
             Self::Adr(_) => tools::adr::NAME,
+            #[cfg(feature = "tool-toolchain")]
+            Self::Toolchain(_) => tools::toolchain::NAME,
             Self::Release(_) => tools::release::NAME,
             #[cfg(feature = "tool-wc")]
             Self::Wc(_) => tools::wc::NAME,
@@ -250,6 +255,8 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         #[cfg(feature = "tool-json")]
         Commands::Json(args) => tools::json::run(&ctx, args),
         Commands::Adr(args) => tools::adr::run(&ctx, args),
+        #[cfg(feature = "tool-toolchain")]
+        Commands::Toolchain(args) => tools::toolchain::run(&ctx, args, cli.verbose),
         Commands::Release(args) => tools::release::run(&ctx, args),
         #[cfg(feature = "tool-wc")]
         Commands::Wc(args) => tools::wc::run(&ctx, args),

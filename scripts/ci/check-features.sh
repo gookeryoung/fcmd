@@ -39,16 +39,16 @@ assert_absent() {
   done
 }
 
-echo "== 1/4 full：九个工具都在"
+echo "== 1/4 full：十个工具都在"
 cargo run --quiet -p fcmd-cli -- tools --json >"$tmp/full.json"
-assert_tools "$tmp/full.json" doctor hash json wc config completions tools adr release
+assert_tools "$tmp/full.json" doctor hash json wc config completions tools adr release toolchain
 
 echo "== 2/4 最小：hash + tools + adr + release"
 cargo check -p fcmd-cli --no-default-features --features tool-hash,tool-tools
 cargo run --quiet -p fcmd-cli --no-default-features --features tool-hash,tool-tools -- \
   tools --json >"$tmp/min.json"
 assert_tools "$tmp/min.json" hash tools adr release
-assert_absent "$tmp/min.json" doctor json wc config completions
+assert_absent "$tmp/min.json" doctor json wc config completions toolchain
 if cargo run --quiet -p fcmd-cli --no-default-features --features tool-hash,tool-tools -- \
   wc >/dev/null 2>&1; then
   fail "被裁掉的 wc 仍可调用"
@@ -57,12 +57,12 @@ fi
 echo "== 3/4 零工具：只剩 tools + adr + release 索引"
 cargo run --quiet -p fcmd-cli --no-default-features -- tools --json >"$tmp/zero.json"
 assert_tools "$tmp/zero.json" tools adr release
-assert_absent "$tmp/zero.json" doctor hash json wc config completions
+assert_absent "$tmp/zero.json" doctor hash json wc config completions toolchain
 
 echo "== 4/4 单工具：json 独立成立"
 cargo run --quiet -p fcmd-cli --no-default-features --features tool-json,tool-tools -- \
   tools --json >"$tmp/one.json"
 assert_tools "$tmp/one.json" json tools adr release
-assert_absent "$tmp/one.json" doctor hash wc config completions
+assert_absent "$tmp/one.json" doctor hash wc config completions toolchain
 
 echo "feature 矩阵通过。"
