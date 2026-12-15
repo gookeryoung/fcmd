@@ -70,6 +70,7 @@ sh install.sh
 | `fcmd tools` | 工具名称索引：一个分类一行；`--json` 给脚本 |
 
 不带参数运行 `fcmd` 会打印同一份名称索引（一屏内看完）；说明用 `fcmd info [分类]`，
+分组标签里的方括号就是分类 id（`仓库[repo]` → `fcmd info repo`），
 终端里默认着色，遵循 `NO_COLOR` 与 `--color`。
 
 > 上表是默认构建（wheel 与 `cargo build`）的全集。独立二进制可以用 Cargo feature 裁剪工具，

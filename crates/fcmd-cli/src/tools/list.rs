@@ -7,6 +7,8 @@
 //! 命令多起来后「一条命令一行」会把第一屏撑满，所以 `tools` 只平铺名字
 //! （一个分类一行，超宽按前缀缩进续行），说明归 `info`。名称是 ASCII，
 //! `chars().count()` 就是显示宽度，因此这里不引 `unicode-width`。
+//!
+//! 分组标签带英文 id（`仓库[repo]`）：`fcmd info` 收的是 id，标题旁边得能查到。
 
 use std::fmt::Write as _;
 
@@ -19,14 +21,26 @@ pub const NAME: &str = "tools";
 
 const TAGLINE: &str = "Rust + Python 的命令行工具集";
 
-/// 分类前缀的显示宽度：标题两个汉字（4 列）+ 两个空格。折行续行也缩进这么多。
-const PREFIX_WIDTH: usize = 6;
-
 /// 读不到 `COLUMNS` 时的兜底：传统 80 列，保证 CI 与重定向输出可复现。
 const FALLBACK_WIDTH: usize = 80;
 /// 过窄的 `COLUMNS`（有的 CI 会设成个位数）不可信，按兜底走。
 const MIN_WIDTH: usize = 40;
 const MAX_WIDTH: usize = 400;
+
+/// 分组标签的显示宽度：标题两个汉字（4 列）+ `[id]` + 两个空格。折行续行也缩进这么多。
+fn prefix_width(category: Category) -> usize {
+    4 + category.id().chars().count() + 2 + 2
+}
+
+/// `仓库[repo]`：标题加粗上分类色，id 只上色不加粗，方括号负责把它和名字区分开。
+fn paint_label(category: Category, color: bool) -> String {
+    let style = category.style();
+    format!(
+        "{}{}",
+        style.bold().paint(category.title(), color),
+        style.paint(&format!("[{}]", category.id()), color)
+    )
+}
 
 #[derive(Debug, Serialize)]
 pub(crate) struct ToolInfo {
@@ -104,16 +118,17 @@ pub fn render_map(color: bool, width: usize) -> String {
         }
 
         // 先按宽度把名字分到各行，再统一上色：颜色转义不参与宽度计算。
+        let prefix = prefix_width(category);
         let mut rows: Vec<Vec<&str>> = Vec::new();
         let mut row: Vec<&str> = Vec::new();
-        let mut used = PREFIX_WIDTH;
+        let mut used = prefix;
         for entry in group {
             let name = entry.name.as_str();
             let name_width = name.chars().count();
             if !row.is_empty() {
                 if used + 2 + name_width > limit {
                     rows.push(std::mem::take(&mut row));
-                    used = PREFIX_WIDTH;
+                    used = prefix;
                     row.push(name);
                     used += name_width;
                     continue;
@@ -128,10 +143,10 @@ pub fn render_map(color: bool, width: usize) -> String {
         let style = category.style();
         for (index, row) in rows.iter().enumerate() {
             if index == 0 {
-                out.push_str(&style.bold().paint(category.title(), color));
+                out.push_str(&paint_label(category, color));
                 out.push_str("  ");
             } else {
-                out.push_str(&" ".repeat(PREFIX_WIDTH));
+                out.push_str(&" ".repeat(prefix));
             }
             for (position, name) in row.iter().enumerate() {
                 if position > 0 {
@@ -174,7 +189,7 @@ pub fn render_detail(color: bool, only: Option<Category>) -> String {
         rendered += 1;
 
         out.push('\n');
-        let title = category.style().bold().paint(category.title(), color);
+        let title = paint_label(category, color);
         let _ = writeln!(out, "{title}");
         for entry in group {
             let name = format!("{:<name_column$}", entry.name);
@@ -237,9 +252,9 @@ mod tests {
         let text = render_map(false, 120);
         let rows = map_rows(&text);
         assert_eq!(rows.len(), 8, "应为「标题 + 六个分类 + 页脚」：\n{text}");
-        assert!(rows[1].starts_with("仓库  adr"), "仓库行：\n{text}");
-        assert!(rows[2].starts_with("文件  diff"), "文件行：\n{text}");
-        assert!(rows[6].starts_with("内置  "), "内置行：\n{text}");
+        assert!(rows[1].starts_with("仓库[repo]  adr"), "仓库行：\n{text}");
+        assert!(rows[2].starts_with("文件[file]  diff"), "文件行：\n{text}");
+        assert!(rows[6].starts_with("内置[builtin]  "), "内置行：\n{text}");
         assert!(rows[7].starts_with("fcmd info "), "页脚：\n{text}");
     }
 
@@ -250,9 +265,9 @@ mod tests {
             text.find(prefix)
                 .unwrap_or_else(|| panic!("缺少 {prefix}：\n{text}"))
         };
-        assert!(position("仓库  ") < position("文件  "));
-        assert!(position("文件  ") < position("数据  "));
-        assert!(position("文本  ") < position("内置  "));
+        assert!(position("仓库[repo]  ") < position("文件[file]  "));
+        assert!(position("文件[file]  ") < position("数据[data]  "));
+        assert!(position("文本[text]  ") < position("内置[builtin]  "));
     }
 
     #[test]
@@ -268,6 +283,7 @@ mod tests {
     fn map_colors_titles_and_names() {
         let text = render_map(true, 80);
         assert!(text.contains("\u{1b}[1;32m仓库"), "仓库标题应为加粗绿色");
+        assert!(text.contains("\u{1b}[32m[repo]"), "分类 id 应上分类色");
         assert!(text.contains("\u{1b}[34mhash"), "文件命令应为蓝色");
         assert!(text.contains("\u{1b}[90mtools"), "内置命令应为亮黑");
     }
@@ -293,10 +309,10 @@ mod tests {
     #[test]
     fn detail_puts_builtin_last_and_indents_tools() {
         let text = render_detail(false, None);
-        let repo = text.find("\n仓库\n").expect("缺少仓库分组");
-        let file = text.find("\n文件\n").expect("缺少文件分组");
-        let text_group = text.find("\n文本\n").expect("缺文本分组");
-        let builtin = text.find("\n内置\n").expect("缺少内置分组");
+        let repo = text.find("\n仓库[repo]\n").expect("缺少仓库分组");
+        let file = text.find("\n文件[file]\n").expect("缺少文件分组");
+        let text_group = text.find("\n文本[text]\n").expect("缺文本分组");
+        let builtin = text.find("\n内置[builtin]\n").expect("缺少内置分组");
         assert!(repo < file, "仓库应在文件之前：\n{text}");
         assert!(file < text_group, "文件应在文本之前：\n{text}");
         assert!(text_group < builtin, "内置应垫底：\n{text}");
@@ -323,17 +339,29 @@ mod tests {
     fn detail_skips_empty_categories() {
         let text = render_detail(false, None);
         // image / other 当前没有工具，标题不该出现。
-        assert!(!text.contains("\n图像\n"), "空分类图像不应渲染：\n{text}");
-        assert!(!text.contains("\n其他\n"), "兜底分类不应渲染：\n{text}");
+        assert!(
+            !text.contains("\n图像[image]\n"),
+            "空分类图像不应渲染：\n{text}"
+        );
+        assert!(
+            !text.contains("\n其他[other]\n"),
+            "兜底分类不应渲染：\n{text}"
+        );
     }
 
     #[test]
     fn detail_can_filter_one_category() {
         let text = render_detail(false, Some(Category::Repo));
-        assert!(text.contains("\n仓库\n"), "缺少仓库分组：\n{text}");
+        assert!(text.contains("\n仓库[repo]\n"), "缺少仓库分组：\n{text}");
         assert!(text.contains("\n  adr "), "缺少 adr：\n{text}");
-        assert!(!text.contains("\n文件\n"), "不该出现其他分组：\n{text}");
-        assert!(!text.contains("\n内置\n"), "不该出现其他分组：\n{text}");
+        assert!(
+            !text.contains("\n文件[file]\n"),
+            "不该出现其他分组：\n{text}"
+        );
+        assert!(
+            !text.contains("\n内置[builtin]\n"),
+            "不该出现其他分组：\n{text}"
+        );
     }
 
     #[test]

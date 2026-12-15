@@ -48,7 +48,8 @@ fcmd [全局开关] <工具> [工具参数]
 
 `fcmd` 不带子命令时把**名称索引**打印到 **stderr** 并退出 2；`fcmd tools` 把同一份索引打印到 stdout；
 `fcmd info [分类]` 打印带一句话说明的清单（`--json` 时为扁平数组）。名称索引每行一个分类，
-名字之间两空格，超过终端宽度（`COLUMNS`，缺省 80）时缩进到名字列续行。
+名字之间两空格，超过终端宽度（`COLUMNS`，缺省 80）时缩进到名字列续行；分类标签带英文 id
+（`仓库[repo]`），`fcmd info <分类>` 用的就是方括号里的 id。
 
 > 上表是**默认构建**（wheel 与 `cargo build`）的命令集。独立二进制可以用 Cargo feature 裁剪工具（[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)）：
 > 被裁掉的命令不会出现在 `--help`、`fcmd tools` 与 `fcmd info` 里，`tools` 与 `info` 本身始终存在；

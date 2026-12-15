@@ -156,9 +156,18 @@ fn bare_invocation_prints_grouped_index_to_stderr() {
     let (code, stdout, stderr) = run(&[]);
     assert_eq!(code, 2, "没给子命令是用法错误");
     assert!(stdout.is_empty(), "用法提示应走 stderr：{stdout}");
-    assert!(stderr.contains("\n仓库  adr"), "缺少仓库分组：\n{stderr}");
-    assert!(stderr.contains("\n文件  diff"), "缺少文件分组：\n{stderr}");
-    assert!(stderr.contains("\n内置  "), "缺少内置分组：\n{stderr}");
+    assert!(
+        stderr.contains("\n仓库[repo]  adr"),
+        "缺少仓库分组：\n{stderr}"
+    );
+    assert!(
+        stderr.contains("\n文件[file]  diff"),
+        "缺少文件分组：\n{stderr}"
+    );
+    assert!(
+        stderr.contains("\n内置[builtin]  "),
+        "缺少内置分组：\n{stderr}"
+    );
     assert!(!stderr.contains("\n开发\n"), "开发分组应已退场：\n{stderr}");
     assert!(
         stderr.lines().count() <= 12,
@@ -201,14 +210,17 @@ fn tools_index_is_a_flat_name_map() {
 fn info_lists_descriptions_and_can_filter_category() {
     let (code, stdout, _) = run(&["info", "--color", "never"]);
     assert_eq!(code, 0);
-    assert!(stdout.contains("\n仓库\n"), "每个分类单独起段：\n{stdout}");
+    assert!(
+        stdout.contains("\n仓库[repo]\n"),
+        "每个分类单独起段：\n{stdout}"
+    );
     assert!(stdout.contains("\n  hash  "), "缺少 hash：\n{stdout}");
     assert!(stdout.contains("计算摘要"), "info 必须带说明：\n{stdout}");
 
     let (code, repo, _) = run(&["info", "repo", "--color", "never"]);
     assert_eq!(code, 0);
     assert!(repo.contains("\n  adr "), "缺少 adr：\n{repo}");
-    assert!(!repo.contains("\n文件\n"), "分类过滤失效：\n{repo}");
+    assert!(!repo.contains("\n文件[file]\n"), "分类过滤失效：\n{repo}");
 }
 
 #[test]

@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn every_title_is_two_hanzi() {
-        // `list.rs` 按「标题 4 列 + 2 空格」对齐名称（PREFIX_WIDTH = 6）。
+        // `list.rs` 按「标题 4 列 + `[id]` + 2 空格」对齐名称（`prefix_width`）。
         for category in Category::ALL {
             assert_eq!(
                 category.title().chars().count(),
