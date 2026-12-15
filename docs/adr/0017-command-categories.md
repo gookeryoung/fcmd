@@ -166,14 +166,14 @@ fcmd 0.5.0 · Rust + Python 的命令行工具集
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 未开始 | `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/list.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P0 | 已落地 | `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/list.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `90a27f0` |
 | P1 | 未开始 | `crates/fcmd-cli/src/tools/list.rs` | — | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 待评审（Proposed），代码未改。
-- 已完成：分类枚举与标题、展示顺序、配色、工具归属表、兼容口径、测试清单。
-- 下一步：评审通过后改 `registry.rs` / `list.rs` / S0001 / S0005 / E2E，跑 `make check`，回填落地状态与提交 sha。
-- 已知坑：`crates/fcmd-cli/src/tools/list.rs:50` 的 `unwrap_or(Category::Dev)` 必须同步换成 `Other`，
-  否则编译不过；`cli_e2e.rs` 第 157 / 170 / 195 / 580 行与 `list.rs` 第 130–150 行的断言写死了「开发」
-  与 `"dev"`；S0005 第 138 行与第 141 行的示例同样是旧分类与旧顺序。
+- 当前阶段：P0 已落地（`90a27f0`）；P1（`fcmd tools --category` 过滤）未开始，按需求再排。
+- 已完成：八个分类的枚举、id、标题与配色、`CATEGORIES` 迁移、展示顺序、`other` 兜底与
+  `no_tool_falls_into_other` 断言、S0001 / S0005 / ADR 0012 同步、单测与 E2E 覆盖六个分类的抽样映射。
+- 下一步：发版时按 minor 升 `0.5.0`，在 `docs/releases/v0.5.0.md` 写 `category` 迁移（`dev` → 新 id）。
+- 已知坑：分类 id 是契约，只增不改；`other` 不得承载真实工具（测试会红）；断言分组顺序要用
+  「加粗 + 分类色 + 标题」定位分组头，否则会命中工具说明里的同名文字（`diff` 的说明里就有「文本」）。
