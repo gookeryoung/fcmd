@@ -277,7 +277,6 @@ x-py_paths: &py_paths
   # 文件读不到会让流水线在解析配置时失败（tag 推上去也不会出 Release），改这里要留意。
   imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
   runner:
-  runner:
     cpus: 4
   docker: *rust_image
   volumes:
