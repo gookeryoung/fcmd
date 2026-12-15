@@ -1,0 +1,142 @@
+# S0005 治理与发布工具契约
+
+规格编号：S0005
+来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`
+最后核对：2026-12-15
+相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)
+相关约束：H5、H6、H7
+
+> 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
+> 命令树、全局开关、退出码与 JSON 信封以 S0001 为准，本文件不重复定义。
+
+### `doctor`
+
+```json
+{"runtime":"python","version":"0.1.0","checks":[{"name":"home","ok":true,"detail":"C:\\Users\\x\\.fcmd（可写）"}],"failed":0}
+```
+
+- `runtime`：`native` 或 `python`；
+- `checks` 含 `config` 项：配置文件不可解析时 `ok:false`，但 `doctor` 本身仍能运行；
+- `failed`：未通过项数量；`--advisory` 时不改变退出码。
+
+### `adr`
+
+`adr` 管理 `docs/adr`：默认是只读视图，`check` 子命令做落地校验。只读文件系统，不调 git、不联网。
+
+```json
+{"ok":true,"tool":"adr","version":"0.5.0","data":{"adr_dir":"docs/adr","summary":{"adrs":15,"phases":24,"landed":18,"dropped":0,"in_progress":0,"not_started":6},"adrs":[{"file":"0011-release-only-on-cnb.md","number":"0011","title":"发版只走 CNB…","status":"Accepted","counts":{"landed":3,"dropped":0,"in_progress":1,"not_started":0},"phases":[{"id":"P1","state":"in_progress","code":"crates/fcmd-py","test":"—","commit":"—"}]}],"skipped":[]}}
+```
+
+- `--root` 默认 `.`，`--dir` 默认 `<root>/docs/adr`；代码落点相对 `--root` 解析，`\` 归一成 `/`；
+- 视图的 `--json` 始终全量（`--all` 只影响文本）；`state` 是稳定 id：`landed` / `dropped` / `in_progress` / `not_started`；
+- 校验通过时 `data` 为 `{"adr_dir":…,"checked":{"adrs":15,"phases":24,"landed":18},"problems":[],"warnings":[…]}`；
+- 校验不通过时退出 4、`error.kind="data"`，`error.details[]` 每项为 `{"level":"error|warn","rule":"…","file":"docs/adr/…","phase":"P1","message":"…"}`；`phase` 只在该条明确对应某期时出现，`rule` 稳定、文案可变；
+- `rule` 取值：`file-name` / `number-duplicate` / `title-number-mismatch` / `status-missing` / `status-invalid` / `status-retired` / `landing-missing` / `landing-header` / `landing-empty` / `state-invalid` / `code-path-absent` / `code-path-missing` / `commit-empty` / `implemented-in-progress` / `handover-missing` / `handover-field` / `accepted-all-landed` / `proposed-has-landed`；
+- 目录不存在退出 3；只有警告退出 0；单份格式异常在视图里只跳过，并提示跑 `check`；
+- 文本模式下校验明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细。
+
+### `release`
+
+`release` 是发版工具：默认只读预演；`--apply` 按顺序跑完全部步骤（版本同步 → 说明骨架 → 门禁 → 提交 → tag → 推送），没有中间档位。当前识别 fcmd 与 speeda 两种仓库布局（[ADR 0016](../adr/0016-release-command.md)）。
+
+```text
+fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--remote NAME] [--no-gates]
+```
+
+```json
+{"ok":true,"tool":"release","version":"0.4.2","data":{"project":"fcmd","root":".","stage":"plan","version":{"from":"0.4.2","to":"0.4.3","tag":"v0.4.3"},"checks":[{"id":"version","level":"ok","message":"版本落点一致：0.4.2 → 0.4.3"}],"steps":[{"id":"bump","status":"planned","detail":"Cargo.toml、Cargo.lock"}],"files":[],"next":["fcmd release --apply"]}}
+```
+
+- `--root` 默认 `.`；`--version` 默认当前版本 patch+1，`--apply` 之后沿用 `.git/fcmd-release` 里的同一版本；`--remote` 默认优先 `cnb`，其次 `origin`，再次唯一远端；
+- `data.stage` 稳定取值 `plan` / `apply`；`step.status` 取 `planned` / `done` / `skipped` / `failed`；
+- `data.version` 为 `{from,to,tag}`；`data.files` 是本次写过的路径；`data.next` 是下一步可执行命令；
+- `checks[].id` 稳定：`project` / `branch` / `worktree` / `version` / `tag` / `notes` / `readme` / `tag-flow` / `remote` / `gates`；`level` 取 `ok` / `warn` / `error`；
+- `steps[].id` 稳定：`bump` / `notes` / `gates` / `commit` / `tag` / `push`；
+- 预检有 error 时退出 3、`error.kind="precondition"`，`error.details[]` 每项 `{"id":"version","level":"error","message":"…"}`，`id` 与 `checks[].id` 一致；
+- 降级（目标版本低于当前）退出 4；`--no-gates` 跳过 fmt / clippy / test；非 `main` 分支与未填写的说明骨架只 warn；
+- `--apply` 会 tag 与推送，因此会先 `git fetch` 判远端是否落后；预演不联网；
+- speeda 的 `tag` / `push` 步骤固定为 `skipped`：本命令只到提交，tag 由 `make release` 在 OCI 制品校验后打；
+- 文本模式：预检用 `✓` / `!` 标记，步骤与下一步分节输出。
+
+### `toolchain`
+
+`toolchain` 体检「这台机器能不能跑这个仓库的 make 目标」：默认只读、不装任何东西、不执行项目脚本。内置 fcmd 与 speeda 两种画像，其它项目用仓库根目录的 `toolchain.toml` 自己声明。
+
+```text
+fcmd toolchain [--root DIR] [--profile auto|fcmd|speeda] [--manifest FILE] [--scope core|build|release|all] [--advisory]
+```
+
+```json
+{"ok":true,"tool":"toolchain","version":"0.4.2","data":{"profile":"speeda","title":"Tauri 桌面 + OCI Windows 制品","root":"F:\\Dev\\speeda","scope":"all","os":"windows","checks":[{"id":"bash","status":"ok","version":"5.2.37","detail":"C:\\Program Files\\Git\\bin\\bash.exe","why":"Makefile 的入口（Git Bash）"}],"summary":{"ok":18,"warn":0,"fail":0,"skipped":2}}}
+```
+
+- `--root` 默认 `.`；`--profile` 默认 `auto`，按目录识别：有 `apps/desktop/src-tauri/tauri.conf.json` + `crates/core` 是 speeda，有 `crates/fcmd-core` + `pyproject.toml` 是 fcmd（与 `release` 同一口径）；
+- 清单来源的优先级：`--manifest FILE` > `--profile` > 已知仓库布局 > `<root>/toolchain.toml`；四者都没有则退出 3，提示用 `--profile` 或 `--manifest`；
+- 走清单时 `profile` 为 `"manifest"`，并多一个 `manifest` 字段给清单绝对路径；内置画像不带这个字段；
+- `--scope` 默认 `all`，`core` ⊂ `build` ⊂ `release`：`core` 是内环门禁（fmt / clippy / test），`build` 加打包工具，`release` 加发版工具；
+- `checks[].id` 稳定（`bash` / `make` / `git` / `cargo` / `msvc` / `oras` …），`status` 取 `ok` / `warn` / `fail`；`version` 可能缺省；`detail` 是路径或说明；`fix` 只在非 ok 时出现，给一条装法；
+- `summary` 与 `checks` 逐项对得上；`skipped` 是因范围或平台没检查的项（如 Windows 上跳过 `tar` / `cc`）；
+- 有 `fail` 时退出 3、`error.kind="precondition"`，`error.details[]` 每项 `{"id","detail","fix","why"}`；`--advisory` 只报告、退出 0，用于 CI 体检；
+- 可选项（WebView2、NSIS 缓存、前端依赖、令牌、git 远端）缺失只 warn，不影响退出码；版本低于下限、或与仓库钉住的版本不一致（如 `rust-toolchain.toml`）会点名；
+- `--json` 失败时只出错误信封，不先打一份 `data`：一次调用一个 JSON。
+
+#### `toolchain.toml`
+
+```toml
+[[tool]]
+id = "bash"            # 必填：命令名，也是 which / 环境变量名
+min = "5.0"            # 可选：版本下限，只用于命令检查
+scope = "core"         # 可选：core / build / release，默认 core
+optional = false       # 可选：缺了只 warn
+os = "unix"            # 可选：any / windows / unix，默认 any
+why = "Makefile 的入口" # 可选：缺这项时的影响
+fix = "装 Git Bash"     # 可选：装法提示
+
+[[tool]]
+id = "CNB_TOKEN"       # 只报「已设置 / 未设置」，不回显值
+env = true
+optional = true
+
+[[tool]]
+id = "ui-deps"         # 目录存在性检查
+dir = "apps/desktop/node_modules"
+scope = "build"
+```
+
+- 顶层只认 `[[tool]]`；每个条目允许 `id` / `min` / `scope` / `optional` / `why` / `fix` / `os` / `env` / `dir`，多写字段按数据错误拒绝（防拼错静默失效）；
+- 检查形态三选一：默认查命令，`env = true` 查环境变量，`dir = "…"` 查目录（相对 `--root`）；
+- 校验：`id` 非空且不重复、`scope` / `os` 取值合法、`env` 与 `dir` 互斥、`min` 只能配命令检查、清单不能为空；不合规退出 4、`error.kind="data"`，并在 `message` 里点到具体条目；
+- `why` / `fix` 可以省略，省略时分别补「`{id}` 是项目声明的外部依赖」和「装好 `{id}` 后重试（按项目文档）」，保证每条检查都有解释。
+
+### `config`
+
+`config` 管理 `$FCMD_HOME/config.toml`，子命令：`path` / `list` / `get <key>` / `set <key> <value>` / `unset <key>`。
+键只有三个：`output`（`text` / `json`）、`color`（`auto` / `always` / `never`）、`quiet`（`true` / `false`）。
+
+```json
+{"path":"C:\\Users\\x\\.fcmd\\config.toml","exists":true,"values":{"output":"json","color":"never"}}
+```
+
+- `get` 在键未设置时退出 3；`unset` 对不存在的键返回 `removed:false` 且退出 0（幂等）；
+- `set` 的取值非法退出 4；写入前会重新解析整份文件，注释与键顺序保留；
+- 配置文件解析失败时，除 `doctor` / `config` 外的命令退出 3，并在 `--json` 下给出 `kind:"precondition"`；
+- `doctor` / `config` 自身不读配置默认值（否则坏配置会让修复入口也起不来），需要 JSON 时显式 `--json`。
+
+### `completions`
+
+```json
+{"shell":"bash","script":"_fcmd() { ... }"}
+```
+
+- 参数是 `bash` / `zsh` / `fish` / `powershell` / `elvish`；
+- 文本模式把脚本原样写到 stdout，不修改任何 rc 文件；`--json` 把脚本放进信封。
+
+### `tools`
+
+```json
+{"tools":[{"name":"hash","category":"dev","about":"计算摘要：文件、目录批量或标准输入"}]}
+```
+
+- 数组顺序与文本索引一致：先按分类（开发 → 文本 → 图像 → 内置），组内按名称；
+- `category` 是稳定 id（`builtin` / `dev` / `text` / `image`），中文标题只用于文本模式；
+- 新增字段按兼容扩展处理，不改变信封与退出码。

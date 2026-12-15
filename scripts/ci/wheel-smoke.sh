@@ -19,7 +19,7 @@ uvx --refresh --from "$WHL" fcmd --version
 
 echo "== 2/6 uvx tools --json（必须是全量工具）"
 uvx --refresh --from "$WHL" fcmd tools --json |
-  uv run --no-project python -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool"]=="tools", d; names={t["name"] for t in d["data"]["tools"]}; assert names=={"doctor","hash","json","wc","config","completions","tools","adr","release","toolchain","git","code","csv","diff","id","path","stat","toml","which","regex","search","rename"}, names'
+  uv run --no-project python -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool"]=="tools", d; names={t["name"] for t in d["data"]["tools"]}; assert names=={"doctor","hash","json","wc","config","completions","tools","adr","release","toolchain","git","code","csv","diff","id","date","conv","case","path","stat","toml","which","regex","search","rename"}, names'
 
 echo "== 2b/6 id 冒烟"
 uvx --refresh --from "$WHL" fcmd id uuid --version 4 --json |
@@ -79,6 +79,9 @@ compare "wc --json" wc "$TMP/sample.txt" --json
 compare "csv show --json" csv show "$TMP/sample.csv" --json
 compare "csv to-json" csv to-json "$TMP/sample.csv"
 compare "diff file --json" diff file "$TMP/old.txt" "$TMP/new.txt" --json
+compare "date add --json" date add 2026-01-15 30 --json
+compare "conv datasize --json" conv datasize 1 GB MB --json
+compare "case snake --json" case snake HTTPServer --json
 compare "completions bash" completions bash
 compare "缺文件 --json" hash "$TMP/missing.txt" --json
 

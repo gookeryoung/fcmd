@@ -19,10 +19,13 @@ path = "src/main.rs"
 default = ["full"]
 # wheel 与默认二进制都走 full；只有独立二进制可以 `--no-default-features` 裁剪。
 full = [
+  "tool-case",
   "tool-code",
   "tool-completions",
   "tool-config",
+  "tool-conv",
   "tool-csv",
+  "tool-date",
   "tool-diff",
   "tool-doctor",
   "tool-git",
@@ -42,10 +45,13 @@ full = [
 ]
 # 一个工具一个开关，名称与 clap 子命令一致。
 # `tool-tools` 只是对称写法：`tools` 命令始终编译，索引不能为空（ADR 0014 I4）。
+tool-case = []
 tool-code = ["dep:base64"]
 tool-completions = ["dep:clap_complete"]
 tool-config = []
+tool-conv = []
 tool-csv = []
+tool-date = []
 tool-diff = []
 tool-doctor = []
 tool-git = []
