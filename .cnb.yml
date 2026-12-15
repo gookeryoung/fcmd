@@ -59,10 +59,14 @@ x-adr_paths: &adr_paths
   - "crates/**"
 
 # 分发面：wheel 相关改动才需要 Python 工具链与 uvx 冒烟。
+# 含 crates/fcmd-cli/Cargo.toml：新增工具必须在那里加 `tool-<名字>` 与 `full` 条目，
+# 而「工具集变了」正是 wheel 冒烟要验的东西。不含它的话，只加工具、没碰 python 的改动
+# 会整条跳过 L3 门禁，一直滑到 tag 流水线才红（0.5.0 就是这么卡的）。
 x-py_paths: &py_paths
   - "pyproject.toml"
   - "python/**"
   - "crates/fcmd-py/**"
+  - "crates/fcmd-cli/Cargo.toml"
   - "Cargo.toml"
   - "Cargo.lock"
 
