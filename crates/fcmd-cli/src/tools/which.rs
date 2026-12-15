@@ -99,22 +99,24 @@ fn find_command(name: &str) -> Option<PathBuf> {
 
 /// Windows 无扩展名时按 `PATHEXT` 依次尝试；其他平台只看原名。
 fn candidate_names(name: &str) -> Vec<String> {
-    let mut names = vec![name.to_string()];
-
+    // 只有 Windows 分支会追加候选名；非 Windows 下不持有可变的 `names`，
+    // 否则 `-D unused-mut`（Linux CI）会报错。
     #[cfg(windows)]
     {
         if Path::new(name).extension().is_none() {
             let pathext = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+            let mut names = vec![name.to_string()];
             for ext in pathext.split(';') {
                 let ext = ext.trim();
                 if !ext.is_empty() {
                     names.push(format!("{name}{ext}"));
                 }
             }
+            return names;
         }
     }
 
-    names
+    vec![name.to_string()]
 }
 
 fn is_executable(path: &Path) -> bool {
