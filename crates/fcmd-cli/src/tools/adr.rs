@@ -105,6 +105,16 @@ impl PhaseState {
         }
     }
 
+    /// 文本视图里的状态标记：圆点表示活跃，`✓` / `–` 表示收口。
+    fn icon(self) -> &'static str {
+        match self {
+            Self::InProgress => "●",
+            Self::NotStarted => "○",
+            Self::Landed => "✓",
+            Self::Dropped => "–",
+        }
+    }
+
     fn is_pending(self) -> bool {
         matches!(self, Self::NotStarted | Self::InProgress)
     }
@@ -239,9 +249,15 @@ impl Finding {
         }
     }
 
-    fn line(&self) -> String {
+    fn render(&self, printer: &Printer) -> String {
         let phase = self.phase.as_deref().unwrap_or("—");
-        format!("{}: {phase} [{}] {}", self.file, self.rule, self.message)
+        format!(
+            "{}  {}  [{}]  {}",
+            self.file,
+            printer.paint(Style::MUTED, phase),
+            printer.paint(Style::MUTED, self.rule),
+            self.message
+        )
     }
 }
 
@@ -555,18 +571,24 @@ fn build_view(root: &Path, dir: &Path, sources: &[Source]) -> ViewReport {
 
 fn render_view(report: &ViewReport, all: bool, printer: &Printer) -> String {
     let summary = &report.summary;
-    let mut out = format!(
-        "{} · {} 份 ADR · 已落地 {} 期 · 未采用 {} 期 · 进行中 {} 期 · 未开始 {} 期\n",
-        report.adr_dir,
-        summary.adrs,
-        summary.landed,
-        summary.dropped,
-        summary.in_progress,
-        summary.not_started
-    );
+    let mut out = String::new();
+
+    out.push_str(&printer.paint(Style::PLAIN.bold(), &report.adr_dir));
+    out.push_str(&format!(
+        "  {}\n",
+        printer.paint(
+            Style::MUTED,
+            &format!("{} 份 ADR · {} 期", summary.adrs, summary.phases)
+        )
+    ));
 
     if report.adrs.is_empty() {
-        out.push_str("\n没有 ADR（README.md 与 TEMPLATE.md 不算）。\n");
+        out.push_str(&format!(
+            "\n{}\n",
+            printer.paint(Style::MUTED, "没有 ADR（README.md 与 TEMPLATE.md 不算）")
+        ));
+    } else {
+        out.push_str(&format!("{}\n", summary_chips(printer, summary)));
     }
 
     for adr in &report.adrs {
@@ -582,34 +604,98 @@ fn render_view(report: &ViewReport, all: bool, printer: &Printer) -> String {
 
         out.push('\n');
         out.push_str(&format!(
-            "{}  {}  [{}]  已收口 {}/{} 期\n",
-            adr.file,
-            adr.title,
-            adr.status,
-            adr.phases.len() - open.len(),
-            adr.phases.len()
+            "{}  {}\n",
+            printer.paint(Style::MUTED, &adr.number),
+            printer.paint(Style::PLAIN.bold(), &adr.title)
         ));
+
+        let closed = adr.phases.len() - open.len();
+        out.push_str(&format!(
+            "      {}  ·  {}\n",
+            printer.paint(status_style(&adr.status), &format!("● {}", adr.status)),
+            printer.paint(
+                Style::MUTED,
+                &format!("已收口 {closed}/{} 期", adr.phases.len())
+            )
+        ));
+
+        let id_width = open
+            .iter()
+            .map(|phase| phase.id.chars().count())
+            .max()
+            .unwrap_or(0);
         for phase in open {
-            let state = printer.paint(phase.state.style(), phase.state.label());
-            let mut line = format!("  {state}  {}", phase.id);
+            let state = printer.paint(
+                phase.state.style(),
+                &format!("{} {}", phase.state.icon(), phase.state.label()),
+            );
+            let id = format!("{:<width$}", phase.id, width = id_width);
             let code = short_code(&phase.code);
-            if !code.is_empty() {
-                line.push_str(&format!("  —  {code}"));
-            }
-            out.push_str(&line);
-            out.push('\n');
+            let code = if code.is_empty() {
+                printer.paint(Style::MUTED, "—")
+            } else {
+                printer.paint(Style::fg(36), &code)
+            };
+            out.push_str(&format!("        {state}  {id}  {code}\n"));
         }
     }
 
     if !report.skipped.is_empty() {
-        out.push_str(&format!("\n跳过 {} 份格式异常：\n", report.skipped.len()));
+        out.push('\n');
+        out.push_str(&format!(
+            "{} {}\n",
+            printer.paint(Style::fg(33), "!"),
+            printer.paint(
+                Style::MUTED,
+                &format!(
+                    "跳过 {} 份格式异常（跑 `fcmd adr check` 看细节）",
+                    report.skipped.len()
+                )
+            )
+        ));
         for skipped in &report.skipped {
-            out.push_str(&format!("  {} — {}\n", skipped.file, skipped.reason));
+            out.push_str(&format!(
+                "  {}  {}\n",
+                skipped.file,
+                printer.paint(Style::MUTED, &skipped.reason)
+            ));
         }
-        out.push_str("跑 `fcmd adr check` 看细节。\n");
     }
 
     out
+}
+
+/// 一行状态统计：先看收口，再看活跃；数量为 0 的项压暗。
+fn summary_chips(printer: &Printer, summary: &Summary) -> String {
+    [
+        (PhaseState::Landed, summary.landed),
+        (PhaseState::InProgress, summary.in_progress),
+        (PhaseState::NotStarted, summary.not_started),
+        (PhaseState::Dropped, summary.dropped),
+    ]
+    .iter()
+    .map(|(state, count)| {
+        let style = if *count == 0 {
+            Style::MUTED
+        } else {
+            state.style()
+        };
+        printer.paint(
+            style,
+            &format!("{} {} {}", state.icon(), state.label(), count),
+        )
+    })
+    .collect::<Vec<_>>()
+    .join("   ")
+}
+
+fn status_style(status: &str) -> Style {
+    match status {
+        "Implemented" => Style::SUCCESS,
+        "Accepted" => Style::fg(34),
+        "Proposed" => Style::fg(33),
+        _ => Style::MUTED,
+    }
 }
 
 fn short_code(code: &str) -> String {
@@ -650,7 +736,7 @@ fn run_check(ctx: &Ctx, root: &Path, dir: Option<&Path>) -> ToolResult {
             .map_err(|err| FcmdError::internal(format!("序列化明细失败：{err}")))?;
         return Err(FcmdError::data_with_details(
             format!(
-                "ADR 校验未通过：{} 处问题、{} 条警告",
+                "ADR 校验未通过：{} 处问题 · {} 条警告",
                 problems.len(),
                 warnings.len()
             ),
@@ -659,24 +745,31 @@ fn run_check(ctx: &Ctx, root: &Path, dir: Option<&Path>) -> ToolResult {
     }
 
     for finding in &problems {
-        printer.fail(finding.line());
+        printer.fail(finding.render(&printer));
     }
     for finding in &warnings {
-        printer.line(format!("[warn] {}", finding.line()));
+        printer.line(format!(
+            "{} {}",
+            printer.paint(Style::fg(33), "!"),
+            finding.render(&printer)
+        ));
     }
 
     if problems.is_empty() {
+        let warn = if warnings.is_empty() {
+            printer.paint(Style::MUTED, "警告 0")
+        } else {
+            printer.paint(Style::fg(33), &format!("警告 {}", warnings.len()))
+        };
         printer.ok(format!(
-            "ADR 校验通过：{} 份 / {} 个「已落地」期，{} 条警告",
-            checked.adrs,
-            checked.landed,
-            warnings.len()
+            "ADR 校验通过：{} 份 · {} 期 · 已落地 {} · {warn}",
+            checked.adrs, checked.phases, checked.landed
         ));
         return Ok(());
     }
 
     Err(FcmdError::data(format!(
-        "ADR 校验未通过：{} 处问题、{} 条警告",
+        "ADR 校验未通过：{} 处问题 · {} 条警告",
         problems.len(),
         warnings.len()
     )))
@@ -1150,5 +1243,69 @@ mod tests {
         // 根目录文件没有 `/`，但仍是可校验的落点（P1 只改 `.cnb.yml`）。
         let paths = code_paths("`.cnb.yml`、`Cargo.toml` 与说明");
         assert_eq!(paths, vec![".cnb.yml", "Cargo.toml"]);
+    }
+
+    #[test]
+    fn view_text_has_summary_status_and_aligned_phase_rows() {
+        let ctx = Ctx {
+            home: PathBuf::from("."),
+            json: false,
+            quiet: false,
+            verbosity: 0,
+            color: false,
+        };
+        let printer = Printer::new(&ctx, NAME);
+        let report = ViewReport {
+            adr_dir: "docs/adr".to_string(),
+            summary: Summary {
+                adrs: 1,
+                phases: 2,
+                landed: 1,
+                dropped: 0,
+                in_progress: 0,
+                not_started: 1,
+            },
+            adrs: vec![AdrView {
+                file: "0001-demo.md".to_string(),
+                number: "0001".to_string(),
+                title: "示例决策".to_string(),
+                status: "Accepted".to_string(),
+                counts: Counts {
+                    landed: 1,
+                    dropped: 0,
+                    in_progress: 0,
+                    not_started: 1,
+                },
+                phases: vec![
+                    Phase {
+                        id: "P0".to_string(),
+                        state: PhaseState::Landed,
+                        code: "src/lib.rs".to_string(),
+                        test: String::new(),
+                        commit: "abc1234".to_string(),
+                    },
+                    Phase {
+                        id: "P1".to_string(),
+                        state: PhaseState::NotStarted,
+                        code: "src/lib.rs".to_string(),
+                        test: String::new(),
+                        commit: String::new(),
+                    },
+                ],
+            }],
+            skipped: Vec::new(),
+        };
+
+        let text = render_view(&report, false, &printer);
+        assert!(text.starts_with("docs/adr  1 份 ADR · 2 期\n"));
+        assert!(text.contains("✓ 已落地 1"));
+        assert!(text.contains("○ 未开始 1"));
+        assert!(text.contains("0001  示例决策"));
+        assert!(text.contains("● Accepted  ·  已收口 1/2 期"));
+        assert!(
+            text.contains("        ○ 未开始  P1  src/lib.rs"),
+            "期行未按预期对齐：\n{text}"
+        );
+        assert!(!text.contains('\u{1b}'));
     }
 }
