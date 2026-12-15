@@ -33,6 +33,12 @@ impl ExitCode {
 pub enum FcmdError {
     #[error("{0}")]
     Failure(String),
+    /// 运行失败 + 结构化明细：`--json` 下放进 `error.details`（批量操作部分失败时用）。
+    #[error("{message}")]
+    FailureDetailed {
+        message: String,
+        details: serde_json::Value,
+    },
     #[error("{0}")]
     Precondition(String),
     /// 前置条件不满足 + 结构化明细：`--json` 下放进 `error.details`（ADR 0016）。
@@ -56,6 +62,14 @@ pub enum FcmdError {
 impl FcmdError {
     pub fn failure(message: impl Into<String>) -> Self {
         Self::Failure(message.into())
+    }
+
+    /// 与 [`failure`](Self::failure) 同样的分类，但带一份可被程序消费的明细。
+    pub fn failure_with_details(message: impl Into<String>, details: serde_json::Value) -> Self {
+        Self::FailureDetailed {
+            message: message.into(),
+            details,
+        }
     }
 
     pub fn precondition(message: impl Into<String>) -> Self {
@@ -91,7 +105,7 @@ impl FcmdError {
 
     pub fn exit_code(&self) -> ExitCode {
         match self {
-            Self::Failure(_) => ExitCode::Failure,
+            Self::Failure(_) | Self::FailureDetailed { .. } => ExitCode::Failure,
             Self::Precondition(_) | Self::PreconditionDetailed { .. } => ExitCode::Precondition,
             Self::Data(_) | Self::DataDetailed { .. } => ExitCode::Data,
             Self::Internal(_) => ExitCode::Internal,
@@ -101,7 +115,7 @@ impl FcmdError {
     /// `--json` 与日志里使用的稳定标识，不随文案变化。
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::Failure(_) => "failure",
+            Self::Failure(_) | Self::FailureDetailed { .. } => "failure",
             Self::Precondition(_) | Self::PreconditionDetailed { .. } => "precondition",
             Self::Data(_) | Self::DataDetailed { .. } => "data",
             Self::Internal(_) => "internal",
@@ -111,9 +125,9 @@ impl FcmdError {
     /// 错误附带的结构化明细；`adr` 与 `release` 会填。
     pub fn details(&self) -> Option<&serde_json::Value> {
         match self {
-            Self::DataDetailed { details, .. } | Self::PreconditionDetailed { details, .. } => {
-                Some(details)
-            }
+            Self::DataDetailed { details, .. }
+            | Self::PreconditionDetailed { details, .. }
+            | Self::FailureDetailed { details, .. } => Some(details),
             _ => None,
         }
     }
@@ -152,6 +166,17 @@ mod tests {
         assert_eq!(
             err.details().map(|value| value[0]["rule"].clone()),
             Some(serde_json::json!("x"))
+        );
+    }
+
+    #[test]
+    fn detailed_failure_keeps_kind_and_exit_code() {
+        let err = FcmdError::failure_with_details("部分失败", serde_json::json!([{"path": "a"}]));
+        assert_eq!(err.kind(), "failure");
+        assert_eq!(err.exit_code(), ExitCode::Failure);
+        assert_eq!(
+            err.details().map(|value| value[0]["path"].clone()),
+            Some(serde_json::json!("a"))
         );
     }
 

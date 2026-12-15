@@ -70,6 +70,10 @@ pub enum Commands {
     /// 外部工具链体检：按仓库画像检查 make 目标需要的命令与版本
     #[cfg(feature = "tool-toolchain")]
     Toolchain(tools::toolchain::ToolchainArgs),
+    /// Git 仓库：初始化、提交、清理、推送、拉取
+    #[cfg(feature = "tool-git")]
+    #[command(visible_aliases = ["gitt", "gittool"])]
+    Git(tools::git::GitArgs),
     /// 发布新版本：预检、版本同步、说明骨架、门禁、提交、tag、推送
     Release(tools::release::ReleaseArgs),
     /// 统计行数、词数、字节数
@@ -107,6 +111,8 @@ impl Commands {
             Self::Adr(_) => tools::adr::NAME,
             #[cfg(feature = "tool-toolchain")]
             Self::Toolchain(_) => tools::toolchain::NAME,
+            #[cfg(feature = "tool-git")]
+            Self::Git(_) => tools::git::NAME,
             Self::Release(_) => tools::release::NAME,
             #[cfg(feature = "tool-wc")]
             Self::Wc(_) => tools::wc::NAME,
@@ -257,6 +263,8 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Adr(args) => tools::adr::run(&ctx, args),
         #[cfg(feature = "tool-toolchain")]
         Commands::Toolchain(args) => tools::toolchain::run(&ctx, args, cli.verbose),
+        #[cfg(feature = "tool-git")]
+        Commands::Git(args) => tools::git::run(&ctx, args),
         Commands::Release(args) => tools::release::run(&ctx, args),
         #[cfg(feature = "tool-wc")]
         Commands::Wc(args) => tools::wc::run(&ctx, args),

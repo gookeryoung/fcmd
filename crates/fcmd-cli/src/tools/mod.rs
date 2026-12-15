@@ -17,6 +17,8 @@ pub mod completions;
 pub mod config;
 #[cfg(feature = "tool-doctor")]
 pub mod doctor;
+#[cfg(feature = "tool-git")]
+pub mod git;
 #[cfg(feature = "tool-hash")]
 pub mod hash;
 #[cfg(feature = "tool-json")]

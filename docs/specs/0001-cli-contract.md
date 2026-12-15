@@ -1,7 +1,7 @@
 # S0001 CLI 契约
 
 规格编号：S0001
-来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
+来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-15
 相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)
 相关约束：H1、H5、H6、H7
@@ -22,6 +22,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `json` | 开发 | 校验、格式化、压缩 JSON | P0 |
 | `adr` | 开发 | ADR 一览与落地校验（`docs/adr`） | P1 |
 | `release` | 开发 | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 | P1 |
+| `git` | 开发 | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉 | P1 |
 | `toolchain` | 开发 | 外部工具链体检：内置画像或 `toolchain.toml` 清单，逐项校验命令与版本 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
@@ -92,9 +93,9 @@ fcmd [全局开关] <工具> [工具参数]
 | `data` | object | 成功时的载荷，各工具自定义但字段名稳定 |
 | `error.kind` | string | `failure` / `precondition` / `data` / `internal`，与退出码一一对应 |
 | `error.message` | string | 允许改文案，不保证稳定 |
-| `error.details` | array | 可选；结构化明细，目前 `adr check` 与 `release` 使用，元素字段见各工具小节 |
+| `error.details` | array | 可选；结构化明细，目前 `adr check`、`release` 与 `git subrepos` 使用，元素字段见各工具小节 |
 
-`error.details` 是兼容扩展（[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)）：不带它的错误信封与旧版逐字节一致，顶层仍是 `ok` / `tool` / `version` / `error`。
+`error.details` 是兼容扩展（[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)；`git subrepos` 部分失败时也用）：不带它的错误信封与旧版逐字节一致，顶层仍是 `ok` / `tool` / `version` / `error`。
 
 错误信封写到 **stdout**（与 `data` 同一通道），这是为了让 `fcmd ... --json | jq` 在失败时也能解析；
 人读的错误写到 stderr。
@@ -228,6 +229,38 @@ scope = "build"
 - 检查形态三选一：默认查命令，`env = true` 查环境变量，`dir = "…"` 查目录（相对 `--root`）；
 - 校验：`id` 非空且不重复、`scope` / `os` 取值合法、`env` 与 `dir` 互斥、`min` 只能配命令检查、清单不能为空；不合规退出 4、`error.kind="data"`，并在 `message` 里点到具体条目；
 - `why` / `fix` 可以省略，省略时分别补「`{id}` 是项目声明的外部依赖」和「装好 `{id}` 后重试（按项目文档）」，保证每条检查都有解释。
+
+### `git`
+
+`git` 管仓库日常：初始化、暂存提交、子目录批量初始化、清理与推拉。默认只操作 `--root` 指定的目录（默认当前目录），不联网；`push` / `pull` 直接交给本机 git，网络与凭据由 git 自己处理。
+
+```text
+fcmd git [--root DIR] <init|commit|subrepos|clean|push|pull> [参数]
+```
+
+子命令与旧版 `gittool` 对齐，旧短名保留为可见别名：
+
+| 子命令 | 旧别名 | 作用 |
+| --- | --- | --- |
+| `init` | `i` | 初始化仓库并提交；已是仓库时只提交 |
+| `commit` | `a` | 暂存全部更改并提交（要求已是仓库） |
+| `subrepos` | `isub` | 为当前目录下每个非隐藏子目录初始化仓库并提交 |
+| `clean` | `c` | 清理未跟踪文件并打印状态；`--all` 对应旧版 `ca` |
+| `push` | `p` | 推送当前分支 |
+| `pull` | `pl` | 拉取当前分支 |
+
+```json
+{"ok":true,"tool":"git","version":"0.4.2","data":{"action":"commit","root":"F:\\Dev\\fcmd","branch":"main","message":"chore: update","steps":[{"name":"add","status":"ok","detail":"已暂存 2 个文件"},{"name":"commit","status":"ok","detail":"[main abc1234] chore: update"}],"summary":{"ok":2,"skipped":0,"failed":0}}}
+```
+
+- `--root` 默认 `.`，是全局参数，放在子命令前后都行；工具名也可写 `gitt` / `gittool`；
+- `init` / `commit` 都先 `git add .`，默认排除办公文档临时产物（`~$*`、`.~lock.*#`、`*.tmp`），排除不等于删除；暂存区没有内容时提交标 `skipped`、退出 0；
+- `commit` / `clean` / `push` / `pull` 要求当前目录已在仓库内（子目录也算），否则退出 3、`error.kind="precondition"`；
+- `clean` 默认执行 `git clean -xfd` 并保留 `.vscode` / `.idea` / `.editorconfig` / `.trae` / `.qoder` / `.venv` / `.ruff_cache` / `.tox` / `node_modules`；`--all` 连这些目录一起清。清理后的 `git status --porcelain` 进 `changes[]`；
+- `subrepos` 跳过以 `.` 开头的目录与已是仓库的子目录；某个子目录失败不中断其余目录，成功的照常打印，整体退出 1、`error.kind="failure"`，`error.details[]` 每项 `{"path","status","detail"}`；
+- `push` / `pull` 失败（没有远端、没有 upstream、网络或凭据问题）退出 1，`error.message` 带 git 的最后一行；分支取自 `symbolic-ref --short HEAD`，detached 时 `branch` 缺省；
+- `summary` 与 `steps`（`subrepos` 时为 `repos`）逐项对得上；`skipped` 表示已在仓库、没有可提交内容或没有可初始化的子目录；
+- `--root` 不存在或提交信息为空白退出 4；找不到 `git` 可执行文件退出 3。
 
 ### `wc`
 

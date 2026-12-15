@@ -22,6 +22,7 @@ full = [
   "tool-completions",
   "tool-config",
   "tool-doctor",
+  "tool-git",
   "tool-hash",
   "tool-json",
   "tool-toolchain",
@@ -33,6 +34,7 @@ full = [
 tool-completions = ["dep:clap_complete"]
 tool-config = []
 tool-doctor = []
+tool-git = []
 tool-hash = ["dep:sha2"]
 tool-json = []
 tool-toolchain = []

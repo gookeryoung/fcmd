@@ -98,6 +98,7 @@ fn help_lists_every_tool() {
         "adr",
         "release",
         "toolchain",
+        "git",
         "wc",
         "config",
         "completions",
@@ -1070,4 +1071,131 @@ fn toolchain_rejects_broken_manifest() {
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
     assert_eq!(value["error"]["kind"], "data");
     assert!(value["data"].is_null(), "错误信封里不该先打一份 data");
+}
+
+/// E2E 的 git 测试不读用户全局配置：身份与默认分支都放进临时配置文件。
+fn git_config() -> &'static PathBuf {
+    static CONFIG: OnceLock<PathBuf> = OnceLock::new();
+    CONFIG.get_or_init(|| {
+        let path = std::env::temp_dir().join(format!("fcmd-e2e-gitconfig-{}", std::process::id()));
+        std::fs::write(
+            &path,
+            "[user]\n\tname = fcmd-e2e\n\temail = fcmd-e2e@example.com\n[init]\n\tdefaultBranch = main\n",
+        )
+        .expect("写 git 测试配置");
+        path
+    })
+}
+
+fn run_git_cli(root: &Path, args: &[&str]) -> (i32, String, String) {
+    let output = fcmd()
+        .env("GIT_CONFIG_GLOBAL", git_config())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .arg("git")
+        .args(args)
+        .arg("--root")
+        .arg(root)
+        .output()
+        .expect("无法启动 fcmd 二进制");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+    )
+}
+
+fn git_temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fcmd-e2e-git-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("建 git 测试目录");
+    dir
+}
+
+#[test]
+fn git_init_json_creates_repo_and_commits() {
+    let root = git_temp("init");
+    std::fs::write(root.join("note.txt"), "hello\n").expect("写测试文件");
+
+    let (code, stdout, stderr) = run_git_cli(&root, &["init", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    let data = &value["data"];
+    assert_eq!(data["action"], "init");
+    assert_eq!(data["branch"], "main");
+    assert_eq!(data["steps"][0]["status"], "ok");
+    assert_eq!(data["steps"][1]["status"], "ok");
+    assert_eq!(data["steps"][2]["status"], "ok");
+    assert_eq!(data["summary"]["ok"], 3);
+    assert!(root.join(".git").is_dir());
+
+    let log = Command::new("git")
+        .arg("-C")
+        .arg(&root)
+        .args(["log", "--oneline"])
+        .output()
+        .expect("执行 git log");
+    assert!(log.status.success());
+    assert_eq!(String::from_utf8_lossy(&log.stdout).lines().count(), 1);
+}
+
+#[test]
+fn git_outside_repo_is_precondition() {
+    let root = git_temp("no-repo");
+    let (code, stdout, _) = run_git_cli(&root, &["commit", "--json"]);
+    assert_eq!(code, 3, "不在仓库内应是前置条件失败");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "precondition");
+    assert!(value["data"].is_null());
+}
+
+#[test]
+fn git_clean_json_removes_untracked_and_reports_status() {
+    let root = git_temp("clean");
+    std::fs::write(root.join("tracked.txt"), "x").expect("写测试文件");
+    let (code, stdout, stderr) = run_git_cli(&root, &["init", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+
+    std::fs::create_dir_all(root.join(".venv")).expect("建缓存目录");
+    std::fs::write(root.join(".venv/keep.txt"), "x").expect("写缓存文件");
+    std::fs::write(root.join("debris.txt"), "x").expect("写未跟踪文件");
+
+    let (code, stdout, stderr) = run_git_cli(&root, &["clean", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    let data = &value["data"];
+    assert_eq!(data["action"], "clean");
+    assert_eq!(data["summary"]["ok"], 2);
+    assert!(!root.join("debris.txt").exists());
+    assert!(root.join(".venv/keep.txt").exists(), "默认保留缓存目录");
+    let changes = data["changes"].as_array().expect("应报告剩余状态");
+    assert!(
+        changes
+            .iter()
+            .any(|line| line.as_str().is_some_and(|text| text.contains(".venv"))),
+        "剩余状态里应看到保留的 .venv：{changes:?}"
+    );
+}
+
+#[test]
+fn git_old_short_aliases_still_work() {
+    let root = git_temp("aliases");
+    std::fs::write(root.join("a.txt"), "a").expect("写测试文件");
+    let (code, _, stderr) = run_git_cli(&root, &["i", "--json"]);
+    assert_eq!(code, 0, "旧别名 i 应等价于 init：{stderr}");
+
+    let (code, stdout, stderr) = run_git_cli(&root, &["a", "--json"]);
+    assert_eq!(code, 0, "旧别名 a 应等价于 commit：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["action"], "commit");
+    assert_eq!(
+        value["data"]["summary"]["skipped"], 1,
+        "干净工作区应跳过提交"
+    );
+
+    let (code, stdout, _) = run(&["gittool", "--help"]);
+    assert_eq!(code, 0, "gittool 应是 git 的可见别名");
+    assert!(
+        stdout.contains("subrepos"),
+        "别名应指向同一套子命令：{stdout}"
+    );
 }
