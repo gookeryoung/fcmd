@@ -149,6 +149,14 @@ PyPI 只补 wheel：
 uvx twine upload --skip-existing dist/fcmd-<ver>-cp310-abi3-win_amd64.whl
 ```
 
+传完必须回查一遍（`win_amd64` 最容易漏，CNB 三条流水线全绿也不代表 PyPI 齐了）：
+
+```bash
+sh scripts/ci/verify-pypi-files.sh <ver>
+```
+
+脚本只读 PyPI JSON，按版本列出缺的文件；四项都齐才打印“文件齐全”。
+
 Release 页面上传四个文件：`fcmd-<ver>-x86_64-pc-windows-msvc.zip`、`win_amd64` wheel、
 `SHA256SUMS-windows.txt`、`SHA256SUMS-windows.txt.minisig`。
 
@@ -161,8 +169,8 @@ twine 直接复用 `~/.pypirc`（没有时可用 `$env:TWINE_USERNAME="__token__
 
 - [ ] `uvx fcmd --version` 输出新版本（换一台没装过 fcmd 的机器）；
 - [ ] `uvx fcmd doctor` 在 Windows 与 Linux 各跑一次；
-- [ ] 发布到 PyPI 后：页面上的文件覆盖 `win_amd64` / `manylinux_2_34_x86_64` / `manylinux_2_34_aarch64` /
-      `musllinux_1_2_x86_64` / `.tar.gz`（缺哪个写明由哪台机器补发）；
+- [ ] `sh scripts/ci/verify-pypi-files.sh <ver>` 退出码 0：PyPI 覆盖 `win_amd64` / `manylinux_2_34_x86_64` /
+      `manylinux_2_34_aarch64` / `musllinux_1_2_x86_64` / `.tar.gz`（缺哪个脚本会直接列出来）；
 - [ ] `cargo audit` 无未处理告警（`make audit`）；
 - [ ] 从 sdist 能装起来：`uvx --from ./dist/fcmd-<ver>.tar.gz fcmd --version`（需要 Rust 工具链）；
 - [ ] CNB Release 附件含 `SHA256SUMS.txt` / `SHA256SUMS.txt.minisig` / `RELEASE_NOTES.md` / 至少一个 `.whl` /
