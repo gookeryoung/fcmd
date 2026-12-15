@@ -612,7 +612,10 @@ fn render_view(report: &ViewReport, all: bool, printer: &Printer) -> String {
         let closed = adr.phases.len() - open.len();
         out.push_str(&format!(
             "      {}  ·  {}\n",
-            printer.paint(status_style(&adr.status), &format!("● {}", adr.status)),
+            printer.paint(
+                status_style(&adr.status),
+                &format!("{} {}", status_icon(&adr.status), adr.status),
+            ),
             printer.paint(
                 Style::MUTED,
                 &format!("已收口 {closed}/{} 期", adr.phases.len())
@@ -695,6 +698,15 @@ fn status_style(status: &str) -> Style {
         "Accepted" => Style::fg(34),
         "Proposed" => Style::fg(33),
         _ => Style::MUTED,
+    }
+}
+
+fn status_icon(status: &str) -> &'static str {
+    match status {
+        "Implemented" => "✓",
+        "Accepted" => "●",
+        "Proposed" => "○",
+        _ => "·",
     }
 }
 
