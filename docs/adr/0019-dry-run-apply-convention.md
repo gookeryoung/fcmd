@@ -1,6 +1,6 @@
 # ADR 0019: 预览与执行开关统一（--dry-run / --apply）
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-15
 Related: `crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/tests/cli_e2e.rs`、[S0001](../specs/0001-cli-contract.md)、[S0004](../specs/0004-tool-contracts-dev-files.md)、[S0005](../specs/0005-tool-contracts-governance.md)
 
@@ -121,12 +121,12 @@ fcmd git clean [--all] [--dry-run]
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 进行中 | `crates/fcmd-cli/src/tools/git.rs` | `crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | — |
-| P1 | 进行中 | `crates/fcmd-cli/src/tools/rename.rs`、`docs/specs/0001-cli-contract.md` | `crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/git.rs` | `crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `f2fa0a6` |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/rename.rs`、`docs/specs/0001-cli-contract.md` | `crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `f2fa0a6` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：Accepted，P0 / P1 已实现，待回填 commit 与状态
-- 已完成：`git clean --dry-run`（`-ndx` + 同源 `-e` 排除）、`rename` 三个子命令的 `--dry-run`（别名 `--preview`）与公共参数结构、S0001「变更类工具开关」、S0004 / S0005 与 README 同步、单元与 E2E 测试
-- 下一步：回填两期的 commit sha，把 Status 收到 `Implemented`
-- 已知坑：`git clean` 默认仍是删除，不要顺手改成预演（I3）；`rename` 的 `data.preview` 是已发布字段，不能改名
+- 当前阶段：Implemented，P0 / P1 均已落地并提交
+- 已完成：`git clean --dry-run`（`-ndx` + 同源 `-e` 排除，`data` 增 `dry_run` / `removed`）、`rename` 三个子命令的 `--dry-run`（别名 `--preview`）与公共 `PreviewArgs`、S0001「变更类工具开关」、S0004 / S0005 / README 同步、单元与 E2E 测试
+- 下一步：无；后续新增写盘工具按 S0001 的口径选「`--dry-run`」或「默认预演 + `--apply`」
+- 已知坑：`git clean` 默认仍是删除，不要顺手改成预演（I3）；`rename` 的 `data.preview` 是已发布字段，不能改名；`--preview` 只是 `rename` 的别名，新工具不要再加
