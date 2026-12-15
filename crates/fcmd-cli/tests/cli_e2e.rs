@@ -1588,6 +1588,57 @@ fn git_clean_json_removes_untracked_and_reports_status() {
 }
 
 #[test]
+fn git_clean_dry_run_lists_without_deleting() {
+    let root = git_temp("clean-preview");
+    std::fs::write(root.join("tracked.txt"), "x").expect("写测试文件");
+    let (code, stdout, stderr) = run_git_cli(&root, &["init", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+
+    std::fs::create_dir_all(root.join(".venv")).expect("建缓存目录");
+    std::fs::write(root.join(".venv/keep.txt"), "x").expect("写缓存文件");
+    std::fs::write(root.join("debris.txt"), "x").expect("写未跟踪文件");
+
+    let (code, stdout, stderr) = run_git_cli(&root, &["clean", "--dry-run", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    let data = &value["data"];
+    assert_eq!(data["action"], "clean");
+    assert_eq!(data["dry_run"], true);
+    assert_eq!(data["removed"], 1);
+    assert!(root.join("debris.txt").exists(), "预览不得删除未跟踪文件");
+    assert!(root.join(".venv/keep.txt").exists(), "预览也得尊重排除列表");
+    assert!(
+        data["steps"][0]["detail"]
+            .as_str()
+            .is_some_and(|text| text.contains("将删除 1 个")),
+        "步骤要说清将删几个：{}",
+        data["steps"][0]["detail"]
+    );
+    assert!(
+        data["changes"]
+            .as_array()
+            .is_some_and(|lines| lines.iter().any(|line| line
+                .as_str()
+                .is_some_and(|text| text.contains("debris.txt")))),
+        "预览要列出将删除的路径：{}",
+        data["changes"]
+    );
+
+    let (code, stdout, stderr) = run_git_cli(&root, &["clean", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert!(
+        value["data"]["dry_run"].is_null(),
+        "非预览不应出现 dry_run 字段"
+    );
+    assert!(
+        !root.join("debris.txt").exists(),
+        "不带 --dry-run 仍执行删除"
+    );
+    assert!(root.join(".venv/keep.txt").exists());
+}
+
+#[test]
 fn git_old_short_aliases_still_work() {
     let root = git_temp("aliases");
     std::fs::write(root.join("a.txt"), "a").expect("写测试文件");
@@ -1923,6 +1974,46 @@ fn rename_preview_and_apply_preserve_extension() {
     assert!(!source.exists());
     assert!(target.exists());
     assert_eq!(target.extension().unwrap(), "txt");
+}
+
+#[test]
+fn rename_dry_run_matches_preview() {
+    let home = temp_home("rename-dry-run");
+    let source = home.join("alpha.txt");
+    let target = home.join("XlphX.txt");
+    std::fs::write(&source, "a").unwrap();
+
+    let (code, stdout, stderr) = run(&[
+        "rename",
+        "replace",
+        "a",
+        "X",
+        source.to_str().unwrap(),
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["preview"], true);
+    assert_eq!(value["data"]["changes"][0]["status"], "preview");
+    assert_eq!(value["data"]["renamed"], 0);
+    assert!(source.exists(), "--dry-run 不应改名");
+    assert!(!target.exists());
+
+    // 旧别名与主名等价，脚本不用改。
+    let (code, stdout, stderr) = run(&[
+        "rename",
+        "replace",
+        "a",
+        "X",
+        source.to_str().unwrap(),
+        "--preview",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["preview"], true);
+    assert!(source.exists(), "--preview 仍只预览");
 }
 
 #[test]

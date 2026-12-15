@@ -1,6 +1,6 @@
 //! `fcmd rename`：批量重命名文件名主干，支持正则替换、插入与大小写转换。
 //!
-//! 只改主干，保留最后一个扩展名；默认执行，`--preview` 只打印计划。
+//! 只改主干，保留最后一个扩展名；默认执行，`--dry-run`（别名 `--preview`）只打印计划。
 //! 目标已存在、不是普通文件、新名称为空或含路径分隔符时跳过，不会覆盖文件。
 //! 实际执行采用两阶段改名：先把所有源文件移到临时名，再落到目标名，
 //! 这样交换两个文件名时也不会互相踩踏；任一步失败会尽力回滚。
@@ -33,9 +33,8 @@ pub enum RenameCommand {
         /// 待重命名的文件
         #[arg(value_name = "FILE", num_args = 1..)]
         files: Vec<PathBuf>,
-        /// 只预览，不实际改名
-        #[arg(long)]
-        preview: bool,
+        #[command(flatten)]
+        preview: PreviewArgs,
     },
     /// 在文件名主干指定位置插入文本
     Insert {
@@ -47,9 +46,8 @@ pub enum RenameCommand {
         /// 插入位置（0 开头；负数从末尾计算；超出范围自动截断）
         #[arg(long, default_value_t = 0)]
         position: i64,
-        /// 只预览，不实际改名
-        #[arg(long)]
-        preview: bool,
+        #[command(flatten)]
+        preview: PreviewArgs,
     },
     /// 转换文件名主干大小写
     Case {
@@ -58,10 +56,18 @@ pub enum RenameCommand {
         /// 待重命名的文件
         #[arg(value_name = "FILE", num_args = 1..)]
         files: Vec<PathBuf>,
-        /// 只预览，不实际改名
-        #[arg(long)]
-        preview: bool,
+        #[command(flatten)]
+        preview: PreviewArgs,
     },
+}
+
+/// 三个子命令共用的预览开关：主名 `--dry-run`，`--preview` 只作兼容别名
+/// （[ADR 0019](../../../../docs/adr/0019-dry-run-apply-convention.md) D6）。
+#[derive(Debug, Clone, Copy, Args)]
+pub struct PreviewArgs {
+    /// 只打印计划，不实际改名
+    #[arg(long, visible_alias = "preview")]
+    pub dry_run: bool,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -110,7 +116,7 @@ pub fn run(ctx: &Ctx, args: &RenameArgs) -> ToolResult {
             Job {
                 action: "replace",
                 files,
-                preview: *preview,
+                preview: preview.dry_run,
                 compute: Box::new(move |path| {
                     let stem = stem_of(path);
                     Ok(regex.replace_all(&stem, replacement.as_str()).to_string())
@@ -128,7 +134,7 @@ pub fn run(ctx: &Ctx, args: &RenameArgs) -> ToolResult {
             Job {
                 action: "insert",
                 files,
-                preview: *preview,
+                preview: preview.dry_run,
                 compute: Box::new(move |path| Ok(insert_text(&stem_of(path), &text, position))),
             }
         }
@@ -141,7 +147,7 @@ pub fn run(ctx: &Ctx, args: &RenameArgs) -> ToolResult {
             Job {
                 action: "case",
                 files,
-                preview: *preview,
+                preview: preview.dry_run,
                 compute: Box::new(move |path| Ok(change_case(&stem_of(path), mode))),
             }
         }
@@ -513,6 +519,26 @@ mod tests {
         let path = Path::new("a.tar.gz");
         assert_eq!(stem_of(path), "a.tar");
         assert_eq!(path.extension().unwrap(), "gz");
+    }
+
+    #[test]
+    fn preview_plan_has_no_ops_and_keeps_files() {
+        let dir = std::env::temp_dir().join(format!("fcmd-rename-plan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("alpha.txt");
+        fs::write(&file, "a").unwrap();
+
+        // `--dry-run` 与 `--preview` 都只把 preview 传成 true，计划必须一致且不产生 op。
+        let compute = |path: &Path| Ok(format!("{}-x", stem_of(path)));
+        let (outcomes, ops) = build_outcomes(std::slice::from_ref(&file), true, &compute).unwrap();
+
+        assert!(ops.is_empty(), "预览不应产生改名操作");
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].status, "preview");
+        assert_eq!(outcomes[0].to, Some(dir.join("alpha-x.txt")));
+        assert!(file.exists(), "预览不得动文件");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

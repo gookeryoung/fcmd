@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-15
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -82,6 +82,30 @@ fcmd [全局开关] <工具> [工具参数]
 | `--color` | 颜色策略：`auto` / `always` / `never` | `auto`（可被配置文件覆盖） |
 
 `auto` 的完整判定见上一节（`NO_COLOR` / `CLICOLOR_FORCE` / `TERM` / 终端）；`always` 忽略这些条件（`--quiet` 仍然不输出装饰）。`--color` 也作用于 clap 生成的帮助与用法错误。
+
+## 变更类工具开关
+
+会改文件 / 仓库状态的工具只用两个词（[ADR 0019](../adr/0019-dry-run-apply-convention.md)）：
+
+| 开关 | 含义 |
+| --- | --- |
+| `--dry-run` | 只打印计划：不写盘、不联网、不改仓库状态 |
+| `--apply` | 从预演转入执行；只给默认预演的工具（`release`） |
+| `--preview` | `--dry-run` 的兼容别名，只保留在 `rename`；新工具不再新增别名 |
+
+| 工具 | 默认 | 预览 | 执行 |
+| --- | --- | --- | --- |
+| `rename` | 执行 | `--dry-run`（别名 `--preview`） | 默认 |
+| `bump` | 执行 | `--dry-run` | 默认 |
+| `release` | 预演 | 默认即预演；`--publish --dry-run` 预览补发 | `--apply` |
+| `git clean` | 执行 | `--dry-run` | 默认 |
+
+- 一义一名：`--dry-run` 不得表示执行，`--apply` 只表示从预演转入执行；
+  `--force` 不承担确认语义（`bump --force` 仍是「允许同版本 / 降级」）。
+- 预览零副作用：`--dry-run` 下 `data` 必须给出将改动的路径或步骤（`files` / `paths` /
+  `steps` / `changes` 至少一项，或明确「无改动」）；`--json` 与 `--dry-run` 同时给只出一个成功信封。
+- 新增写盘工具若既无 `--dry-run` 也无「默认预演 + `--apply`」，契约评审不通过（H11）；
+  新工具在 S0004 / S0005 的小节里写明自己属于哪一类。
 
 ## 退出码
 

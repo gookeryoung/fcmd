@@ -72,14 +72,16 @@
 
 子命令：`replace <PATTERN> <REPLACEMENT> <FILE...>` / `insert <TEXT> <FILE...> [--position N]` /
 `case <lower|upper|title> <FILE...>`。`replace` 使用与 `regex` 相同的 `regex-lite` 子集；
-只改文件名主干，保留最后一个扩展名；默认执行，`--preview` 只打印计划。
+只改文件名主干，保留最后一个扩展名；默认执行，`--dry-run` 只打印计划。
+`--preview` 是 `--dry-run` 的兼容别名，两者等价、同时给不报错（开关口径见
+[S0001](0001-cli-contract.md) 的「变更类工具开关」）。
 
 ```json
 {"action":"replace","preview":false,"changes":[{"from":"a.txt","to":"b.txt","status":"renamed","detail":null}],"renamed":1,"skipped":0,"missing":0,"failed":0}
 ```
 
 - 目标已存在且不是同一个文件时跳过，不覆盖；`status` 取 `renamed` / `preview` / `skipped` /
-  `missing` / `failed`；
+  `missing` / `failed`；`--dry-run` 下 `preview=true`、`changes[].status="preview"`、文件不动；
 - 替换串同样兼容 `$1` / `$name` 与旧版 `\1` / `\g<name>`；
 - 实际执行采用两阶段改名：先把源文件移到同目录临时名，再落到目标名；失败时尽力回滚；
 - 新名称为空、为 `.` / `..` 或包含 `/`、`\` 时跳过；重复文件、非普通文件跳过；
@@ -115,6 +117,7 @@ fcmd git [--root DIR] <init|commit|subrepos|clean|push|pull> [参数]
 - `init` / `commit` 都先 `git add .`，默认排除办公文档临时产物（`~$*`、`.~lock.*#`、`*.tmp`），排除不等于删除；暂存区没有内容时提交标 `skipped`、退出 0；
 - `commit` / `clean` / `push` / `pull` 要求当前目录已在仓库内（子目录也算），否则退出 3、`error.kind="precondition"`；
 - `clean` 默认执行 `git clean -xfd` 并保留 `.vscode` / `.idea` / `.editorconfig` / `.trae` / `.qoder` / `.venv` / `.ruff_cache` / `.tox` / `node_modules`；`--all` 连这些目录一起清。清理后的 `git status --porcelain` 进 `changes[]`；
+- `clean --dry-run` 用 `git clean -ndx` 预览，排除列表与执行路径同源（`--all` 时不加排除），不删任何文件；`data.dry_run=true` 只在预览时出现，`data.removed` 是本次删除（预览时为将删除）的路径数，`steps[0].detail` 说「将删除 N 个未跟踪路径」，`changes[]` 仍是当前 `git status --porcelain`（不预演删除后的状态）；
 - `subrepos` 跳过以 `.` 开头的目录与已是仓库的子目录；某个子目录失败不中断其余目录，成功的照常打印，整体退出 1、`error.kind="failure"`，`error.details[]` 每项 `{"path","status","detail"}`；
 - `push` / `pull` 失败（没有远端、没有 upstream、网络或凭据问题）退出 1，`error.message` 带 git 的最后一行；分支取自 `symbolic-ref --short HEAD`，detached 时 `branch` 缺省；
 - `summary` 与 `steps`（`subrepos` 时为 `repos`）逐项对得上；`skipped` 表示已在仓库、没有可提交内容或没有可初始化的子目录；

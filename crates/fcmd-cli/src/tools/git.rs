@@ -5,7 +5,8 @@
 //! 只有 `push` / `pull` 会联网，网络与凭据都交给 git 自己处理。
 //!
 //! `--json` 的 `data` 固定含 `action` / `root` / `steps` / `summary`；`subrepos` 另给
-//! `repos[]`，`clean` 另给 `changes[]`（清理后的 `git status --porcelain`）。
+//! `repos[]`，`clean` 另给 `removed` / `changes[]`（清理后的 `git status --porcelain`）与
+//! 仅 `--dry-run` 出现的 `dry_run: true`。
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -89,6 +90,9 @@ pub struct CleanArgs {
     /// 连 .venv / node_modules 这类排除目录一起清理
     #[arg(long)]
     pub all: bool,
+    /// 只打印将删除的路径，不实际删除
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 pub fn run(ctx: &Ctx, args: &GitArgs) -> ToolResult {
@@ -229,22 +233,14 @@ fn run_clean(root: &Path, args: &CleanArgs) -> Result<Report, FcmdError> {
     require_repo(root)?;
     let mut report = Report::new("clean", root);
     report.branch = branch(root)?;
+    report.dry_run = args.dry_run.then_some(true);
 
-    let mut clean_args = vec!["clean".to_string(), "-xfd".to_string()];
-    if args.all {
-        clean_args.push(".".to_string());
-    } else {
-        for name in CLEAN_EXCLUDES {
-            clean_args.push("-e".to_string());
-            clean_args.push(name.to_string());
-        }
-    }
-
-    let output = run_git(root, &clean_args)?;
+    let output = run_git(root, clean_args(args.all, args.dry_run))?;
     if !output.status.success() {
         return Err(git_failure("git clean", &output));
     }
     let removed = lines(&output.stdout).len();
+    report.removed = Some(removed);
 
     let status = run_git(root, ["status", "--porcelain"])?;
     if !status.status.success() {
@@ -257,6 +253,8 @@ fn run_clean(root: &Path, args: &CleanArgs) -> Result<Report, FcmdError> {
             "clean",
             if removed == 0 {
                 "没有未跟踪文件".to_string()
+            } else if args.dry_run {
+                format!("将删除 {removed} 个未跟踪路径")
             } else {
                 format!("删除 {removed} 个未跟踪路径")
             },
@@ -265,6 +263,9 @@ fn run_clean(root: &Path, args: &CleanArgs) -> Result<Report, FcmdError> {
             "status",
             if changes.is_empty() {
                 "工作区干净".to_string()
+            } else if args.dry_run {
+                // 预览下 changes 是当前状态，包含还没删的未跟踪路径。
+                format!("当前 {} 项更改", changes.len())
             } else {
                 format!("剩余 {} 项更改", changes.len())
             },
@@ -273,6 +274,24 @@ fn run_clean(root: &Path, args: &CleanArgs) -> Result<Report, FcmdError> {
     report.changes = changes;
     report.summarize();
     Ok(report)
+}
+
+/// `git clean` 的参数：预览用 git 自带的 `-n`，排除列表与执行路径同源，
+/// 否则「预览保留 .venv、执行却删掉」这种偏差没人挡得住。
+fn clean_args(all: bool, dry_run: bool) -> Vec<String> {
+    let mut args = vec![
+        "clean".to_string(),
+        if dry_run { "-ndx" } else { "-xfd" }.to_string(),
+    ];
+    if all {
+        args.push(".".to_string());
+    } else {
+        for name in CLEAN_EXCLUDES {
+            args.push("-e".to_string());
+            args.push(name.to_string());
+        }
+    }
+    args
 }
 
 fn run_remote(root: &Path, action: &'static str) -> Result<Report, FcmdError> {
@@ -545,6 +564,12 @@ struct Report {
     branch: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
+    /// 只在 `git clean --dry-run` 时出现，避免非预览的输出多一个字段。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dry_run: Option<bool>,
+    /// `clean` 的删除路径数；`--dry-run` 下是「将删除」的数量。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    removed: Option<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     steps: Vec<Step>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -561,6 +586,8 @@ impl Report {
             root: root.display().to_string(),
             branch: None,
             message: None,
+            dry_run: None,
+            removed: None,
             steps: Vec::new(),
             repos: Vec::new(),
             changes: Vec::new(),
@@ -714,13 +741,75 @@ mod tests {
         write(&dir.join(".venv"), "keep.txt", "x");
         write(&dir, "debris.txt", "x");
 
-        let report = execute(&dir, &GitCommand::Clean(CleanArgs { all: false })).unwrap();
+        let report = execute(
+            &dir,
+            &GitCommand::Clean(CleanArgs {
+                all: false,
+                dry_run: false,
+            }),
+        )
+        .unwrap();
         assert!(!dir.join("debris.txt").exists());
         assert!(dir.join(".venv/keep.txt").exists());
         assert!(report.changes.iter().any(|line| line.contains(".venv")));
 
-        execute(&dir, &GitCommand::Clean(CleanArgs { all: true })).unwrap();
+        execute(
+            &dir,
+            &GitCommand::Clean(CleanArgs {
+                all: true,
+                dry_run: false,
+            }),
+        )
+        .unwrap();
         assert!(!dir.join(".venv").exists());
+    }
+
+    #[test]
+    fn clean_args_preview_mirrors_execute() {
+        let execute_args = clean_args(false, false);
+        assert_eq!(execute_args[0], "clean");
+        assert_eq!(execute_args[1], "-xfd");
+        let preview_args = clean_args(false, true);
+        assert_eq!(preview_args[1], "-ndx");
+        assert_eq!(
+            preview_args[2..],
+            execute_args[2..],
+            "预览与执行的排除列表必须逐项一致"
+        );
+        assert!(preview_args.windows(2).any(|pair| pair == ["-e", ".venv"]));
+
+        let all_args = clean_args(true, true);
+        assert_eq!(all_args, ["clean", "-ndx", "."], "--all 时不带排除列表");
+    }
+
+    #[test]
+    fn clean_dry_run_lists_but_keeps_untracked() {
+        let dir = temp("clean-preview");
+        init_repo(&dir);
+        write(&dir, "tracked.txt", "x");
+        assert!(execute(&dir, &GitCommand::Commit(message("one"))).is_ok());
+        write(&dir, "debris.txt", "x");
+
+        let report = execute(
+            &dir,
+            &GitCommand::Clean(CleanArgs {
+                all: false,
+                dry_run: true,
+            }),
+        )
+        .unwrap();
+        assert_eq!(report.dry_run, Some(true));
+        assert_eq!(report.removed, Some(1));
+        assert!(dir.join("debris.txt").exists(), "预览不得删除文件");
+        assert!(report.steps[0].detail.contains("将删除 1 个"));
+        assert!(
+            report
+                .changes
+                .iter()
+                .any(|line| line.contains("debris.txt")),
+            "预览要把将删除的路径给出来：{:?}",
+            report.changes
+        );
     }
 
     #[test]

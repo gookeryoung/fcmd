@@ -48,7 +48,7 @@ sh install.sh
 | `fcmd toml` | TOML 取值、顶层键、JSON 格式化与语法校验 |
 | `fcmd path` | 路径拼接、规范化、相对化、拆分与差异比较 |
 | `fcmd search` | 按文件名 glob 或内容正则递归搜索，默认跳过常见缓存目录 |
-| `fcmd rename` | 批量重命名文件名主干：正则替换、插入、大小写；`--preview` 可预演 |
+| `fcmd rename` | 批量重命名文件名主干：正则替换、插入、大小写；`--dry-run`（别名 `--preview`）可预演 |
 | `fcmd csv` | CSV 预览、JSON 双向转换、列筛选与多文件合并（对标旧版 `csvtool`） |
 | `fcmd diff` | 文本文件 unified diff 与目录差异比较（对标旧版 `textdiff`） |
 | `fcmd id` | UUID v1/v4、UTC 时间戳与随机字母数字串（对标旧版 `idtool`） |
