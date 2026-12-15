@@ -103,6 +103,16 @@ maturin 通过 `PYO3_PYTHON` 找解释器；`scripts/ci/build-wheel.sh` 会优�
 | `cargo test` 链接失败（Windows） | 目标二进制正在运行 | 关掉占用 `fcmd.exe` 的进程后重试 |
 | `uv run` 在仓库里创建 `.venv` | 项目被当成 Python 项目同步 | 正常现象；`.venv/` 已在 `.gitignore` |
 | CI 绿、本机红 | 工具链或解释器版本不同 | 先跑 `make doctor` 对齐版本 |
+| `uv tool upgrade fcmd` 报 `Distribution not found at: file:///…/dist/fcmd-*.whl` | 工具是用本地 wheel 装的，receipt 记的是那条 wheel 的绝对路径，`dist` 重建后旧文件已被删；本地 wheel 源本身也没有「新版本」可升级 | 重装而不是 upgrade，见本节末「本地 wheel 装出来的工具」 |
+
+本地 wheel 装出来的工具：`uv tool install --from dist/fcmd-<ver>-cp310-abi3-<platform>.whl fcmd`
+会把 wheel 路径写进 receipt，`uv tool upgrade` 只照着同一个文件重装，不会去 `dist/` 找新版，
+文件被删就报上面那条错。发版后显式重装；想省掉记版本号，把源指向仓库目录，之后 upgrade 会从当前源码重建：
+
+```bash
+uv tool install --force --from dist/fcmd-<ver>-cp310-abi3-<platform>.whl fcmd
+uv tool install --force --from . fcmd   # 在仓库根执行，之后 uv tool upgrade fcmd 重新构建
+```
 
 ## 8. 环境变量
 
