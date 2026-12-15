@@ -193,7 +193,8 @@ x-py_paths: &py_paths
         sh scripts/ci/governance.sh
         echo "governance 耗时 $(( $(date +%s) - start ))s"
 
-# ADR 落地校验：`fcmd adr check` 是规则的唯一实现（ADR 0015），不在 Python 治理里重复。
+# ADR 落地校验：`fcmd adr check` 是规则的唯一实现（ADR 0015）。`fcmd check` 也包含这项，
+# 这条流水线只跑 ADR，改动范围更窄时定位更快。
 # 2 核：单条 cargo run，冷启动编译占大头，加核换来的墙钟收益有限；target 卷让后续只增量。
 .pipeline_adr: &pipeline_adr
   name: ci-adr

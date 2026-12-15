@@ -2537,6 +2537,8 @@ const CHECK_LEDGER: &str = "# 硬约束台账\n\n| # | 约束 | 校验 | 来源 
 
 const CHECK_MAKE: &str = "case \"$CMD\" in\n  check) cmd_check ;;\n  *) exit 2 ;;\nesac\n";
 
+const CHECK_ADR: &str = "# ADR 0001: 示例决策\n\nStatus: Accepted\n\n## 落地状态\n\n| 期 | 状态 | 代码落点 | 测试 | 提交 |\n| --- | --- | --- | --- | --- |\n| P0 | 未开始 | `README.md` | — | — |\n\n## 交接\n\n- 当前阶段：P0\n- 下一步：实现\n";
+
 fn check_root(name: &str, readme: &str, files: &[(&str, &str)]) -> PathBuf {
     let root = temp_work(&format!("check-{name}"));
     std::fs::write(root.join("README.md"), readme).expect("写 README");
@@ -2558,6 +2560,7 @@ fn check_passes_on_clean_docs_and_ledger() {
         &[
             ("docs/CONSTRAINTS.md", CHECK_LEDGER),
             ("scripts/make.sh", CHECK_MAKE),
+            ("docs/adr/0001-demo.md", CHECK_ADR),
         ],
     );
 
@@ -2567,16 +2570,18 @@ fn check_passes_on_clean_docs_and_ledger() {
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
     assert_eq!(value["tool"], "check");
     assert_eq!(value["data"]["problems"].as_array().map(Vec::len), Some(0));
+    assert_eq!(value["data"]["warnings"].as_array().map(Vec::len), Some(0));
 
     let checks = value["data"]["checks"].as_array().expect("checks 不是数组");
     let ids: Vec<&str> = checks
         .iter()
         .map(|check| check["id"].as_str().unwrap_or_default())
         .collect();
-    assert_eq!(ids, ["docs", "constraints"]);
-    // README.md + docs/CONSTRAINTS.md
-    assert_eq!(checks[0]["checked"], 2);
+    assert_eq!(ids, ["docs", "constraints", "adr"]);
+    // README.md + docs/CONSTRAINTS.md + docs/adr/0001-demo.md
+    assert_eq!(checks[0]["checked"], 3);
     assert_eq!(checks[1]["checked"], 1);
+    assert_eq!(checks[2]["checked"], 1);
 }
 
 #[test]
@@ -2646,6 +2651,38 @@ fn check_constraints_rejects_unknown_make_target() {
             .unwrap_or_default()
             .contains("no-such")
     );
+}
+
+#[test]
+fn check_adr_reuses_adr_rules_and_reports_details() {
+    let broken = "# ADR 0001: 示例决策\n\n## 交接\n\n- 当前阶段：P0\n- 下一步：实现\n";
+    let root = check_root(
+        "adr-broken",
+        "# 示例\n",
+        &[("docs/adr/0001-demo.md", broken)],
+    );
+
+    let (code, stdout, stderr) = run(&["check", "adr", "--root", root.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 5, "ADR 不合规是 5；stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "check_failed");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert_eq!(details[0]["check"], "adr");
+    assert_eq!(details[0]["rule"], "status-missing");
+    assert_eq!(details[0]["file"], "docs/adr/0001-demo.md");
+}
+
+#[test]
+fn check_adr_without_directory_is_precondition() {
+    let root = check_root("adr-missing", "# 示例\n", &[]);
+
+    let (code, stdout, _) = run(&["check", "adr", "--root", root.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 3, "没有 docs/adr 是前置条件不满足");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "precondition");
 }
 
 #[test]

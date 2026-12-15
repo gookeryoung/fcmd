@@ -59,7 +59,7 @@ sh install.sh
 | `fcmd math` | 安全表达式求值、平方根、幂与阶乘（对标旧版 `mathtool`） |
 | `fcmd which` | 跨平台查找可执行命令路径，一次可查多个 |
 | `fcmd adr` | ADR 一览、落地校验与起草（任何有 `docs/adr` 的仓库；`--json` 给 agent） |
-| `fcmd check` | 仓库治理门禁：文档链接 / 锚点 / 表格 / 引用 + 硬约束台账（默认两项都跑） |
+| `fcmd check` | 仓库治理门禁：文档链接 / 锚点 / 表格 / 引用、硬约束台账、ADR 落地表（默认三项都跑） |
 | `fcmd bump` | 同步版本号：workspace 版本与 `Cargo.lock`，默认 patch+1 |
 | `fcmd release` | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 |
 | `fcmd git` | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉（对标旧版 `gittool`） |
@@ -96,7 +96,7 @@ else:
 
 ```bash
 make preflight       # 开工体检
-make check-fast      # 内环门禁：文档 / 台账 + ADR + fmt + clippy
+make check-fast      # 内环门禁：文档 / 台账 / ADR + fmt + clippy
 make check           # 完整门禁：加 cargo test
 make adr             # ADR 未落地项一览（只读；由 fcmd adr 提供）
 make feature-matrix  # full / 最小 / 零工具 / 单工具四种构建

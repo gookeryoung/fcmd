@@ -72,11 +72,11 @@ fcmd 任务入口（make <目标>）
 
 开发
   make preflight          开工体检：工具链 + 脏工作区 + 快速门禁
-  make check-fast         内环门禁：文档 / 台账 + ADR + fmt + clippy（不含测试）
+  make check-fast         内环门禁：文档 / 台账 / ADR + fmt + clippy（不含测试）
   make check              完整门禁：check-fast + cargo test
   make doc-lint           文档门禁：链接 / 锚点 / 表格列数 / 引用 / 体积（fcmd check docs）
   make adr                ADR 一览：只列未落地的期（fcmd adr，首次会编译）
-  make adr-check          ADR 落地校验：Status、代码落点、提交号（fcmd adr check）
+  make adr-check          ADR 落地校验：Status、代码落点、提交号（fcmd adr check；fcmd check adr 等价）
   make constraint-check   硬约束台账校验（fcmd check constraints）
   make fmt                格式化（cargo fmt --all）
   make clippy             单独跑 clippy（-D warnings）
@@ -102,7 +102,8 @@ fcmd 任务入口（make <目标>）
   make bump V=0.2.0 DRY=1 预演，不写盘
 
 说明
-  治理门禁只有一份实现：文档 + 台账是 `fcmd check`（ADR 0020），ADR 是 `fcmd adr check`；
+  治理门禁只有一份实现：文档 / 台账 / ADR 都由 `fcmd check` 跑（ADR 0020）；
+  ADR 规则仍住在 tools/adr.rs，`fcmd adr check` 是同一份实现的单入口。
   make 目标与 CI 的治理阶段都只做转发，首次调用会编译 fcmd。
   发布流程见 docs/releasing.md；发版由人工执行，agent 不代跑。
 EOF
@@ -168,7 +169,6 @@ cmd_check_fast() {
   require cargo || return 1
 
   _gate_step "check" cargo run --quiet -p fcmd-cli -- check || rc=1
-  _gate_step "adr" cargo run --quiet -p fcmd-cli -- adr check || rc=1
   _gate_step "fmt" cargo fmt --all -- --check || rc=1
   _gate_step "clippy" cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings || rc=1
 

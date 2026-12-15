@@ -250,10 +250,10 @@ struct ViewReport {
 }
 
 #[derive(Debug, Default, Serialize)]
-struct Checked {
-    adrs: usize,
-    phases: usize,
-    landed: usize,
+pub(crate) struct Checked {
+    pub(crate) adrs: usize,
+    pub(crate) phases: usize,
+    pub(crate) landed: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -283,19 +283,41 @@ struct NewReport {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Level {
+pub(crate) enum Level {
     Error,
     Warn,
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct Finding {
-    level: Level,
-    rule: &'static str,
-    file: String,
+pub(crate) struct Finding {
+    pub(crate) level: Level,
+    pub(crate) rule: &'static str,
+    pub(crate) file: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    phase: Option<String>,
-    message: String,
+    pub(crate) phase: Option<String>,
+    pub(crate) message: String,
+}
+
+/// 一次 ADR 校验的结果：`fcmd adr check` 与 `fcmd check adr` 共用。
+/// 只在 `tool-check` 打开时才有第二个消费者，否则是死代码（feature 矩阵会报警告）。
+#[cfg(feature = "tool-check")]
+pub(crate) struct Audit {
+    pub(crate) checked: Checked,
+    pub(crate) problems: Vec<Finding>,
+    pub(crate) warnings: Vec<Finding>,
+}
+
+/// 只读校验 ADR 目录：规则与 `fcmd adr check` 完全同一份，出口各自渲染。
+#[cfg(feature = "tool-check")]
+pub(crate) fn audit(root: &Path, dir: Option<&Path>) -> Result<Audit, FcmdError> {
+    let dir = resolve_dir(root, dir);
+    let sources = load(&dir)?;
+    let (problems, warnings, checked) = check_sources(root, &dir, &sources);
+    Ok(Audit {
+        checked,
+        problems,
+        warnings,
+    })
 }
 
 impl Finding {

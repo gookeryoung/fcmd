@@ -1,8 +1,9 @@
-//! `fcmd check`：仓库治理门禁——文档质量与硬约束台账。
+//! `fcmd check`：仓库治理门禁——文档质量、硬约束台账与 ADR 落地校验。
 //!
-//! 这两项检查原来是 `scripts/check_docs.py` 与 `scripts/check_constraints.py`，
+//! 前两项原来是 `scripts/check_docs.py` 与 `scripts/check_constraints.py`，
 //! 现在规则只有这一份实现（ADR 0020）：`make doc-lint` / `make constraint-check`
-//! 与 CI 的治理阶段都转发到这里。
+//! 与 CI 的治理阶段都转发到这里；ADR 校验的规则仍在 `tools/adr.rs`，这里只做聚合，
+//! 出口形状与另外两项统一。
 //!
 //! **只报不改**：不提供 `--fix`。自动改写会让文档漂移变成「门禁帮我改的」，
 //! 改动来源消失后没人再对内容负责；问题交给人与 agent 显式处理。
@@ -17,6 +18,9 @@
 //!
 //! 台账规则：分组表列头、编号唯一、「校验」列可执行、「来源」列的文件存在、
 //! 正文引用的 `H<n>` 都有定义。
+//!
+//! ADR 规则见 `tools/adr.rs`：`rule` 与 `fcmd adr check` 同一套；`phase` 字段
+//! 只在 ADR 明细上出现。
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -47,6 +51,8 @@ pub enum Scope {
     Docs,
     /// 硬约束台账：列头、编号唯一、校验命令、来源
     Constraints,
+    /// ADR 落地表：Status、代码落点、提交号、交接（与 `fcmd adr check` 同一套规则）
+    Adr,
 }
 
 impl Scope {
@@ -55,14 +61,16 @@ impl Scope {
         match self {
             Self::Docs => "docs",
             Self::Constraints => "constraints",
+            Self::Adr => "adr",
         }
     }
 
-    /// 人读标题。
-    fn title(self) -> &'static str {
+    /// 人读标题：中英之间留空格（`ADR 门禁`）。
+    fn headline(self) -> &'static str {
         match self {
-            Self::Docs => "文档",
-            Self::Constraints => "台账",
+            Self::Docs => "文档门禁",
+            Self::Constraints => "台账门禁",
+            Self::Adr => "ADR 门禁",
         }
     }
 
@@ -71,9 +79,13 @@ impl Scope {
         match self {
             Self::Docs => "个文件",
             Self::Constraints => "条约束",
+            Self::Adr => "份 ADR",
         }
     }
 }
+
+/// 缺省顺序：文档 → 台账 → ADR，先查最便宜的。
+const ALL: [Scope; 3] = [Scope::Docs, Scope::Constraints, Scope::Adr];
 
 #[derive(Debug, Args)]
 pub struct CheckArgs {
@@ -89,9 +101,9 @@ pub struct CheckArgs {
 /// 一处可定位的问题。`rule` 是稳定 id，`message` 允许改文案。
 #[derive(Debug, Clone, Serialize)]
 pub struct Problem {
-    /// 哪项检查报的：`docs` / `constraints`
+    /// 哪项检查报的：`docs` / `constraints` / `adr`
     pub check: &'static str,
-    /// 目前只有 `error`；保留该字段是为了与 `adr check` 的 `details` 同形。
+    /// `error` 计入不通过；`warn` 只提示（目前只有 ADR 会产生警告）。
     pub level: &'static str,
     pub rule: &'static str,
     /// 相对仓库根的路径（POSIX 分隔）。
@@ -99,6 +111,9 @@ pub struct Problem {
     /// 行号（1 起）；规则拿不到行时省略。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<usize>,
+    /// ADR 的期号（如 `P1`）；其他检查不出现。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
     pub message: String,
 }
 
@@ -115,6 +130,7 @@ impl Problem {
             rule,
             file: file.into(),
             line: None,
+            phase: None,
             message: message.into(),
         }
     }
@@ -124,20 +140,38 @@ impl Problem {
         self
     }
 
+    fn phase(mut self, phase: impl Into<String>) -> Self {
+        self.phase = Some(phase.into());
+        self
+    }
+
+    fn warn(mut self) -> Self {
+        self.level = "warn";
+        self
+    }
+
     fn render(&self) -> String {
-        match self.line {
-            Some(line) => format!("{}:{line}  [{}] {}", self.file, self.rule, self.message),
-            None => format!("{}  [{}] {}", self.file, self.rule, self.message),
-        }
+        let head = match self.line {
+            Some(line) => format!("{}:{line}", self.file),
+            None => self.file.clone(),
+        };
+        let phase = match &self.phase {
+            Some(phase) => format!(" {phase}"),
+            None => String::new(),
+        };
+        format!("{head}{phase}  [{}] {}", self.rule, self.message)
     }
 }
 
+#[derive(Debug)]
 struct Outcome {
     scope: Scope,
     checked: usize,
     /// 人读摘要（只出现在文本模式）。
     detail: String,
     problems: Vec<Problem>,
+    /// 不阻断的提示；只有 ADR 检查会产生。
+    warnings: Vec<Problem>,
 }
 
 #[derive(Debug, Serialize)]
@@ -153,6 +187,8 @@ struct Report {
     root: String,
     checks: Vec<CheckSummary>,
     problems: Vec<Problem>,
+    /// 只有 ADR 检查会产出警告；通过也可能带警告。
+    warnings: Vec<Problem>,
 }
 
 pub fn run(ctx: &Ctx, args: &CheckArgs) -> ToolResult {
@@ -165,18 +201,24 @@ pub fn run(ctx: &Ctx, args: &CheckArgs) -> ToolResult {
     }
 
     let mut outcomes = Vec::new();
-    for scope in [Scope::Docs, Scope::Constraints] {
-        if args.scope.is_none() || args.scope == Some(scope) {
-            outcomes.push(match scope {
-                Scope::Docs => docs::check(&args.root)?,
-                Scope::Constraints => constraints::check(&args.root)?,
-            });
+    for scope in ALL {
+        if args.scope.is_some() && args.scope != Some(scope) {
+            continue;
         }
+        outcomes.push(match scope {
+            Scope::Docs => docs::check(&args.root)?,
+            Scope::Constraints => constraints::check(&args.root)?,
+            Scope::Adr => adr_scope(&args.root)?,
+        });
     }
 
     let problems: Vec<Problem> = outcomes
         .iter()
         .flat_map(|outcome| outcome.problems.iter().cloned())
+        .collect();
+    let warnings: Vec<Problem> = outcomes
+        .iter()
+        .flat_map(|outcome| outcome.warnings.iter().cloned())
         .collect();
 
     if printer.is_json() {
@@ -192,10 +234,14 @@ pub fn run(ctx: &Ctx, args: &CheckArgs) -> ToolResult {
                     })
                     .collect(),
                 problems,
+                warnings,
             });
             return Ok(());
         }
-        let details = serde_json::to_value(&problems)
+        // 失败明细与 `adr check` 同构：先问题、后警告。
+        let mut details = problems.clone();
+        details.extend(warnings);
+        let details = serde_json::to_value(&details)
             .map_err(|err| FcmdError::internal(format!("序列化明细失败：{err}")))?;
         return Err(FcmdError::check_failed_with_details(
             failure_message(&outcomes),
@@ -206,17 +252,20 @@ pub fn run(ctx: &Ctx, args: &CheckArgs) -> ToolResult {
     for problem in &problems {
         printer.fail(problem.render());
     }
+    for warning in &warnings {
+        printer.line(format!("! {}", warning.render()));
+    }
     for outcome in &outcomes {
         if outcome.problems.is_empty() {
             printer.ok(format!(
-                "{}门禁通过：{}",
-                outcome.scope.title(),
+                "{}通过：{}",
+                outcome.scope.headline(),
                 outcome.detail
             ));
         } else {
             printer.line(format!(
-                "{}门禁：{} {}，{} 处问题",
-                outcome.scope.title(),
+                "{}：{} {}，{} 处问题",
+                outcome.scope.headline(),
                 outcome.checked,
                 outcome.scope.unit(),
                 outcome.problems.len()
@@ -235,12 +284,50 @@ fn failure_message(outcomes: &[Outcome]) -> String {
     let parts: Vec<String> = outcomes
         .iter()
         .filter(|outcome| !outcome.problems.is_empty())
-        .map(|outcome| format!("{} {} 处", outcome.scope.title(), outcome.problems.len()))
+        .map(|outcome| format!("{} {} 处", outcome.scope.headline(), outcome.problems.len()))
         .collect();
     format!(
         "治理门禁未通过：共 {total} 处问题（{}）；只报不改，请显式修改后重跑",
         parts.join("、")
     )
+}
+
+/// ADR 落地校验：规则仍是 `fcmd adr check` 那一份（ADR 0020 P1），
+/// 这里只把结果映射成统一的明细形状，警告不阻断。
+fn adr_scope(root: &Path) -> Result<Outcome, FcmdError> {
+    let audit = crate::tools::adr::audit(root, None)?;
+    let detail = format!(
+        "{} 份 · {} 期（已落地 {}）· 警告 {}",
+        audit.checked.adrs,
+        audit.checked.phases,
+        audit.checked.landed,
+        audit.warnings.len()
+    );
+    Ok(Outcome {
+        scope: Scope::Adr,
+        checked: audit.checked.adrs,
+        detail,
+        problems: audit.problems.iter().map(adr_problem).collect(),
+        warnings: audit.warnings.iter().map(adr_problem).collect(),
+    })
+}
+
+/// `adr check` 的 `Finding` → `check` 的统一明细：`phase` 原样带过去，`warn` 只降级不丢。
+fn adr_problem(finding: &crate::tools::adr::Finding) -> Problem {
+    let problem = Problem::new(
+        "adr",
+        finding.rule,
+        finding.file.clone(),
+        finding.message.clone(),
+    );
+    let problem = match &finding.phase {
+        Some(phase) => problem.phase(phase.clone()),
+        None => problem,
+    };
+    match finding.level {
+        crate::tools::adr::Level::Warn => problem.warn(),
+        crate::tools::adr::Level::Error => problem,
+    }
 }
 
 // ---------------------------------------------------------------- 共用小工具
@@ -402,6 +489,7 @@ mod docs {
                 files.len()
             ),
             problems,
+            warnings: Vec::new(),
         })
     }
 
@@ -1070,6 +1158,7 @@ mod constraints {
                 defined.len()
             ),
             problems,
+            warnings: Vec::new(),
         })
     }
 
@@ -1363,5 +1452,78 @@ mod tests {
 
         let problem = Problem::new("docs", "table", "docs/a.md", "有 3 列").at(7);
         assert_eq!(render(&[problem]), ["docs/a.md:7  [table] 有 3 列"]);
+    }
+
+    #[test]
+    fn adr_findings_keep_rule_phase_and_level() {
+        let warning = adr_problem(&crate::tools::adr::Finding {
+            level: crate::tools::adr::Level::Warn,
+            rule: "commit-empty",
+            file: "docs/adr/0010-x.md".to_string(),
+            phase: Some("P1".to_string()),
+            message: "已落地但提交列是空".to_string(),
+        });
+        assert_eq!(warning.check, "adr");
+        assert_eq!(warning.level, "warn");
+        assert_eq!(warning.phase.as_deref(), Some("P1"));
+        assert_eq!(
+            warning.render(),
+            "docs/adr/0010-x.md P1  [commit-empty] 已落地但提交列是空"
+        );
+
+        let error = adr_problem(&crate::tools::adr::Finding {
+            level: crate::tools::adr::Level::Error,
+            rule: "status-missing",
+            file: "docs/adr/0011-y.md".to_string(),
+            phase: None,
+            message: "缺少 `Status:` 行".to_string(),
+        });
+        assert_eq!(error.level, "error");
+        assert!(error.phase.is_none());
+    }
+
+    #[test]
+    fn adr_scope_reports_problems_from_the_shared_rules() {
+        let root = temp_root("adr-broken");
+        fs::create_dir_all(root.join("docs/adr")).expect("建 ADR 目录");
+        fs::write(
+            root.join("docs/adr/0001-demo.md"),
+            "# ADR 0001: demo\n\n## 背景\n",
+        )
+        .expect("写 ADR");
+
+        let outcome = adr_scope(&root).expect("ADR 目录存在，不该是前置条件失败");
+        assert_eq!(outcome.scope.id(), "adr");
+        assert_eq!(outcome.checked, 1);
+        assert!(
+            outcome
+                .problems
+                .iter()
+                .any(|problem| problem.rule == "status-missing"),
+            "缺 Status 要报 status-missing：{:?}",
+            render(&outcome.problems)
+        );
+        assert!(
+            outcome
+                .problems
+                .iter()
+                .all(|problem| problem.check == "adr")
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn adr_scope_without_directory_is_a_precondition() {
+        let root = temp_root("adr-missing");
+        fs::create_dir_all(&root).expect("建临时目录");
+        let error = adr_scope(&root).expect_err("没有 docs/adr 应当是前置条件失败");
+        assert_eq!(error.kind(), "precondition");
+        assert!(error.to_string().contains("docs/adr"), "{error}");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// 每个用例独占的临时根目录：名字带 pid，避免并发测试互相踩。
+    fn temp_root(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("fcmd-check-{name}-{}", std::process::id()))
     }
 }

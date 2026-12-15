@@ -49,7 +49,7 @@ ADR 0015 已经把 ADR 规则搬进 `fcmd adr check`，ADR 0018 补了「检查�
 
 ```text
 fcmd check [--root DIR] [CHECK]
-CHECK: docs | constraints（缺省：两项都跑）
+CHECK: docs | constraints | adr（缺省：三项都跑）
 ```
 
 - `--root` 默认 `.`，必须是目录，否则退出 3。
@@ -57,8 +57,11 @@ CHECK: docs | constraints（缺省：两项都跑）
   `docs/benchmarks/**`、`tests/fixtures/**` 只判 `table` / `size`。
 - `constraints`：读 `docs/CONSTRAINTS.md` 与 `scripts/make.sh`；后者用于核对「校验」列
   引用的 make 目标真实存在。
-- 文本模式：通过时打 `✓ 文档门禁通过：…` / `✓ 台账门禁通过：…`；不通过时明细走 stderr、
-  摘要走 stdout，`--quiet` 仍能看到明细。
+- `adr`：调 `tools/adr.rs` 的同一份规则（P1），把 `Finding` 映射成统一明细；
+  警告降级为 `level="warn"`，不阻断。ADR 目录固定 `<root>/docs/adr`，非默认布局用
+  `fcmd adr check --dir`。
+- 文本模式：通过时打 `✓ 文档门禁通过：…` / `✓ 台账门禁通过：…` / `✓ ADR 门禁通过：…`；
+  警告以 `!` 开头单独一行；不通过时明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细。
 - 分类：登记为 `Category::Repo`，与 `adr` / `bump` / `release` 同组。
 
 ### 输出契约
@@ -66,16 +69,17 @@ CHECK: docs | constraints（缺省：两项都跑）
 成功：
 
 ```json
-{"ok":true,"tool":"check","version":"0.4.4","data":{"root":".","checks":[{"id":"docs","checked":41,"problems":0},{"id":"constraints","checked":12,"problems":0}],"problems":[]}}
+{"ok":true,"tool":"check","version":"0.5.0","data":{"root":".","checks":[{"id":"docs","checked":43,"problems":0},{"id":"constraints","checked":12,"problems":0},{"id":"adr","checked":20,"problems":0}],"problems":[],"warnings":[]}}
 ```
 
 不通过：
 
 ```json
-{"ok":false,"tool":"check","version":"0.4.4","error":{"kind":"check_failed","message":"治理门禁未通过：共 1 处问题（文档 1 处）；只报不改，请显式修改后重跑","details":[{"check":"docs","level":"error","rule":"link","file":"README.md","line":12,"message":"链接目标不存在：docs/missing.md"}]}}
+{"ok":false,"tool":"check","version":"0.5.0","error":{"kind":"check_failed","message":"治理门禁未通过：共 1 处问题（文档门禁 1 处）；只报不改，请显式修改后重跑","details":[{"check":"docs","level":"error","rule":"link","file":"README.md","line":12,"message":"链接目标不存在：docs/missing.md"}]}}
 ```
 
-`checked` 是该检查处理的对象数：`docs` 是文件数，`constraints` 是约束条目数。
+`checked` 是该检查处理的对象数：`docs` 是文件数，`constraints` 是约束条目数，`adr` 是 ADR 份数。
+失败时 `details` 先列问题、后列警告；ADR 明细另带 `phase`。
 
 ### 规则
 
@@ -92,6 +96,7 @@ CHECK: docs | constraints（缺省：两项都跑）
 | constraints | `table` / `rows` | 至少一个分组表、至少一条约束 |
 | constraints | `duplicate` | `H<n>` 全表唯一 |
 | constraints | `ref` | 正文引用的 `H<n>` 必须已定义 |
+| adr | 与 `fcmd adr check` 相同 | Status / 落地表 / 代码落点 / 提交号 / 交接，规则名单见 S0005；`warn` 不阻断 |
 
 ### 兼容与迁移
 
@@ -113,8 +118,8 @@ CHECK: docs | constraints（缺省：两项都跑）
 
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
-| 单元 | 锚点 slugify、围栏代码块、表格列数、链接抽取、`H#` / `ADR` / `S` 引用边界、规格编号、台账列头 / 重复编号 / make 目标 / 来源路径 | `crates/fcmd-cli/src/tools/check.rs` |
-| CLI E2E | 通过 0 与 `checks[]`；坏链接 5 且 `details[].rule` 正确；缺台账 3；坏 make 目标 5；非法 scope 2 | `crates/fcmd-cli/tests/cli_e2e.rs` |
+| 单元 | 锚点 slugify、围栏代码块、表格列数、链接抽取、`H#` / `ADR` / `S` 引用边界、规格编号、台账列头 / 重复编号 / make 目标 / 来源路径；ADR 明细映射（`rule` / `phase` / `level`）、缺 ADR 目录的前置条件 | `crates/fcmd-cli/src/tools/check.rs` |
+| CLI E2E | 通过 0 与 `checks[]`（三项）；坏链接 5 且 `details[].rule` 正确；缺台账 3；坏 make 目标 5；ADR 不合规 5 且 `details[].check="adr"`；缺 `docs/adr` 3；非法 scope 2 | `crates/fcmd-cli/tests/cli_e2e.rs` |
 | 仓库自检 | 本仓库 `fcmd check` 必须通过 | `crates/fcmd-cli/tests/check_repo.rs` |
 | 对拍 | 同一份坏样本（坏链接 / 锚点 / 表格 / 引用 / 体积 / 规格编号 + 台账四类问题）在旧脚本与新命令下问题集合一致 | 手动（迁移当轮） |
 
@@ -123,7 +128,7 @@ CHECK: docs | constraints（缺省：两项都跑）
 | 期 | 内容 | 风险 |
 | --- | --- | --- |
 | **P0** | Rust 实现两项检查与全部规则；注册命令与 feature；单测 / E2E / 自检；删脚本；make / 钩子 / CI 同步；S0001 / S0005 / 指南同轮更新 | 中：docs-only 门禁变慢，CI 配置要一起改 |
-| **P1** | 观察一个版本后评估把 `adr check` 也收进 `fcmd check`（`fcmd check adr`），统一治理入口 | 低：不改变现有命令 |
+| **P1** | 把 `adr check` 收进 `fcmd check`（`fcmd check adr`），规则仍是 `tools/adr.rs` 那一份，只做聚合；`fcmd adr check` 保留为单入口 | 低：只加一个 scope，不改现有命令 |
 
 ## 后果
 
@@ -136,11 +141,11 @@ CHECK: docs | constraints（缺省：两项都跑）
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
 | P0 | 已落地 | `crates/fcmd-cli/src/tools/check.rs`、`scripts/make.sh`、`scripts/ci/governance.sh`、`.cnb.yml` | `crates/fcmd-cli/tests/cli_e2e.rs`、`crates/fcmd-cli/tests/check_repo.rs` | `d86e870` |
-| P1 | 未开始 | `crates/fcmd-cli/src/tools/check.rs` | — | — |
+| P1 | 进行中 | `crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`scripts/make.sh`、`scripts/ci/governance.sh` | `crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已落地，P1 待观察后评估
-- 已完成：两项检查的规则移植、命令注册、单测 / E2E / 仓库自检、删除两份脚本、make / pre-commit / CI 切换、S0001 / S0005 / README / development / CONSTRAINTS 同轮更新
-- 下一步：跟随一个版本的 CI 观察耗时与误报；若 `adr check` 的调用点继续增加，再评估 `fcmd check adr`（P1）
-- 已知坑：pre-commit 只剩 fmt（H8 口径不变）；`fcmd check` 默认两项都跑，缺台账会先退出 3、看不到 docs 的问题，单查用 `fcmd check docs`；代码块里的链接也会被检查；`rule` 是稳定 id，改判据时先改 S0005 与测试
+- 当前阶段：P0、P1 均已落地：`fcmd check` 默认跑文档 / 台账 / ADR 三项
+- 已完成：两项检查的规则移植、命令注册、单测 / E2E / 仓库自检、删除两份脚本、make / pre-commit / CI 切换、S0001 / S0005 / README / development / CONSTRAINTS 同轮更新；P1 把 ADR 校验聚合进 `check adr`，规则仍只有 `tools/adr.rs` 一份
+- 下一步：跟随一个版本观察 CI 耗时与误报；若治理再长出新项（如安装器清单），按 I1 继续挂到 `fcmd check`
+- 已知坑：pre-commit 只剩 fmt（H8 口径不变）；`fcmd check` 默认三项都跑，缺台账或 `docs/adr` 会先退出 3、看不到其他项的问题，单查用 `fcmd check docs`；代码块里的链接也会被检查；`rule` 是稳定 id，改判据时先改 S0005 与测试；ADR 的 `--dir` 不随 `check` 传递，非默认布局仍用 `fcmd adr check --dir`

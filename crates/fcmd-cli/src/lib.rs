@@ -119,7 +119,7 @@ pub enum Commands {
     Rename(tools::rename::RenameArgs),
     /// ADR 一览、落地校验与起草（docs/adr）
     Adr(tools::adr::AdrArgs),
-    /// 仓库治理门禁：文档链接 / 锚点 / 表格 / 引用，硬约束台账
+    /// 仓库治理门禁：文档链接 / 锚点 / 表格 / 引用，硬约束台账，ADR 落地表
     #[cfg(feature = "tool-check")]
     Check(tools::check::CheckArgs),
     /// 同步版本号：workspace 版本与 Cargo.lock（默认 patch+1）
