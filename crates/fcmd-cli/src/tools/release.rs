@@ -2386,6 +2386,29 @@ mod tests {
     }
 
     #[test]
+    fn publish_without_pypi_credentials_skips_collect_publish_and_verify() {
+        let mut steps = publish_steps_planned("v0.5.2");
+        skip_pypi_steps(&mut steps);
+        let status = |id: &str| {
+            steps
+                .iter()
+                .find(|step| step.id == id)
+                .map(|step| step.status)
+        };
+        // 没凭据 = 只补 Release 附件：三步都跳过，不能有一处谎称「PyPI 已核对」。
+        assert_eq!(status("collect"), Some(StepStatus::Skipped));
+        assert_eq!(status("pypi"), Some(StepStatus::Skipped));
+        assert_eq!(
+            status("verify"),
+            Some(StepStatus::Skipped),
+            "没上传过就不能把 verify 标成功"
+        );
+        // Release 侧不受影响：跳过 PyPI 不等于跳过发版。
+        assert_eq!(status("windows-wheel"), Some(StepStatus::Planned));
+        assert_eq!(status("release-assets"), Some(StepStatus::Planned));
+    }
+
+    #[test]
     fn checksum_verification_catches_tampering() {
         let root = temp("checksum-verify");
         let dist = root.join("dist");
@@ -2802,35 +2825,27 @@ fn publish(
     // PyPI 只在这里写一次：三条 tag 流水线只把产物挂到 Release，本机等它们齐了再
     // 一次性上传。任何一条流水线没跑完，PyPI 上就一个文件都不会有——不会留下
     // 「半个版本」（0.5.0 / 0.5.1 就是这么来的）。
-    if pypi_ready {
-        let files = collect_remote_artifacts(root, &cnb, tag, version, printer)?;
-        set_step(
-            &mut report.steps,
-            "collect",
-            StepStatus::Done,
-            format!("{} 个文件已取回并校验", files.len()),
-        );
-        publish_files_to_pypi(root, &files, pypi_token.as_deref())?;
-        set_step(
-            &mut report.steps,
-            "pypi",
-            StepStatus::Done,
-            format!("{} 个文件一次性上传", files.len()),
-        );
-    } else {
-        set_step(
-            &mut report.steps,
-            "collect",
-            StepStatus::Skipped,
-            "未配置 PyPI 凭据".to_string(),
-        );
-        set_step(
-            &mut report.steps,
-            "pypi",
-            StepStatus::Skipped,
-            "未配置 PyPI 凭据".to_string(),
-        );
+    if !pypi_ready {
+        // 没有凭据就只补 Release 附件：不取回、不上传，也不去轮询一个注定不会出现的
+        // PyPI 版本——否则命令会在末尾白等 15 分钟再报错，与「跳过」的承诺相反。
+        skip_pypi_steps(&mut report.steps);
+        return Ok(());
     }
+
+    let files = collect_remote_artifacts(root, &cnb, tag, version, printer)?;
+    set_step(
+        &mut report.steps,
+        "collect",
+        StepStatus::Done,
+        format!("{} 个文件已取回并校验", files.len()),
+    );
+    publish_files_to_pypi(root, &files, pypi_token.as_deref())?;
+    set_step(
+        &mut report.steps,
+        "pypi",
+        StepStatus::Done,
+        format!("{} 个文件一次性上传", files.len()),
+    );
 
     wait_pypi_complete(root, version, 900, printer)?;
     set_step(
@@ -2840,6 +2855,23 @@ fn publish(
         "PyPI 5 个文件 + Release 附件".to_string(),
     );
     Ok(())
+}
+
+/// 没有 PyPI 凭据时的三步：取回、上传、PyPI 回查一起标 `Skipped`。
+///
+/// `verify` 不能漏：它标着 `Done` 就等于宣称「PyPI 5 个文件齐了」，而这条路根本没上传过
+/// （ADR 0021「边界与例外」：只补 Release 附件，命令仍然成功）。
+fn skip_pypi_steps(steps: &mut [Step]) {
+    for (id, detail) in [
+        ("collect", "未配置 PyPI 凭据"),
+        ("pypi", "未配置 PyPI 凭据"),
+        (
+            "verify",
+            "Release 附件已核对；未配置 PyPI 凭据，跳过 PyPI 回查",
+        ),
+    ] {
+        set_step(steps, id, StepStatus::Skipped, detail.to_string());
+    }
 }
 
 fn expected_windows_assets(version: &Version) -> Vec<String> {

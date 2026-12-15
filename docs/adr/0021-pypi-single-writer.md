@@ -55,14 +55,16 @@ tag push ─┬─ release-linux      → wheel(x86_64) + sdist + binary + sums 
 
 ### 边界与例外
 
-- 本机没有 PyPI 凭据时，`--publish` 只补 Release 附件、跳过取回与上传（`collect` / `pypi` 两步标 `Skipped`）。
+- 本机没有 PyPI 凭据时，`--publish` 只补 Release 附件、跳过取回与上传：`collect` / `pypi` / `verify`
+  三步都标 `Skipped`，也不轮询 PyPI——不去等一个注定不会出现的版本，命令照常成功结束。
 - 等附件齐最多 30 分钟；超时不重试，直接报出还缺哪些文件——这说明某条流水线红了，重跑流水线比在本机等更有用。
 
 ## 测试清单
 
-- 单元：`checksum_verification_catches_tampering`、`checksum_parse_ignores_noise`、`status_rows_mark_three_places_independently`、`status_table_lists_every_expected_artifact`。
-- CLI 端到端（手动，真实 Release）：`fcmd release --ci collect` 对 `v0.5.2` 取回 13 个文件、四份校验和全部通过。
-- 手动：`fcmd release --status` 对齐全版本退 0，对缺 musl 的 `v0.5.1` 退 5 并点名缺口。
+- 单元：`checksum_verification_catches_tampering`、`checksum_parse_ignores_noise`、`status_rows_mark_three_places_independently`、`status_table_lists_every_expected_artifact`、`publish_plan_waits_for_release_before_touching_pypi`、`publish_without_pypi_credentials_skips_collect_publish_and_verify`。
+- CLI 端到端（2026-12-15，真实 Release `v0.5.2`）：`fcmd release --ci collect` 取回 13 个文件，四份 `SHA256SUMS*.txt` 逐条校验通过（含 302 跳转后不带令牌的下载路径）。
+- 手动（同日）：`fcmd release --status` 对 `v0.5.2` 退 0（15 个附件 × 三处齐全）；对半发布的 `v0.5.1` 退 5，
+  并把缺口点到名字（`fcmd-0.5.1-...musllinux_1_2_x86_64.whl`、`SHA256SUMS-musllinux.txt`）。
 
 ## 分期
 
@@ -83,12 +85,18 @@ tag push ─┬─ release-linux      → wheel(x86_64) + sdist + binary + sums 
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/src/tools/release.rs` 的 `mod tests` | 见 git log |
+| P0 | 已落地 | `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`docs/releasing.md` | `crates/fcmd-cli/src/tools/release.rs` 的 `mod tests`；真跑记录见「测试清单」 | 见 git log |
 | P1 | 未开始 | `docs/releasing.md` §0、`.cnb.yml` | — | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0
-- 已完成：三条流水线只出 Release 附件；`--publish` 取回并校验后一次性发布 5 个文件；`--status` 自查
-- 下一步：用下一个 tag 实跑验证 I1；P1 拆密钥文件
-- 已知坑：下载端点会 302 到对象存储，不能开 `curl -L`（令牌会被带过去）
+- 当前阶段：P0 已收口；P1 卡在外部前置——密钥仓库只能 CNB Web 编辑，仓库里没有可写的接口。
+- 已完成：三条 tag 流水线只出 Release 附件；`--publish` 等 15 个附件齐 → 取回 13 个 → 四份校验和通过 →
+  一次性发 5 个文件；`--status` 三处自查；无 PyPI 凭据时 `collect` / `pypi` / `verify` 三步标 `Skipped`
+  且不再空等 PyPI。
+- 下一步（P1，顺序不能反）：
+  1. CNB Web 端在密钥仓库 `gkzhou/secrets` 新建 `minisign.yml`，内容只有 `MINISIGN_SECRET_KEY`；
+     同轮确认 `pypi.yml` 里已经没有 `PYPI_TOKEN`（`release-linux` 取的就是这个文件）。
+  2. 改 `.cnb.yml` 的 `imports` 指向 `minisign.yml`，同轮改 `docs/releasing.md` §0 的两处文件名。
+  3. 下一个 tag 验证：`imports` 读不到会让 tag 流水线**在解析配置阶段**变红，所以第 1 步必须先做完。
+- 已知坑：下载端点会 302 到对象存储，不能开 `curl -L`（令牌会被带过去）。

@@ -172,7 +172,7 @@ Release 四个附件 → 等 Release 上 15 个附件齐（最多 30 分钟）�
 
 预检会拒绝：工作区不干净、tag 不指向 HEAD、版本未同步、缺 minisign、缺 `CNB_TOKEN`（需要 `repo-release:rw`）。
 PyPI 凭据缺失时不阻断：优先 `PYPI_TOKEN`，否则读 `~/.pypirc`；两者都没有就跳过取回与上传，
-只补 CNB Release 附件（`collect` / `pypi` 两步标 `Skipped`）。
+只补 CNB Release 附件（`collect` / `pypi` / `verify` 三步标 `Skipped`，也不去轮询 PyPI）。
 
 失败时按阶段单独重试（`--ci` 是隐藏参数，供流水线与排障使用）：
 
