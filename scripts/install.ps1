@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   fcmd 独立二进制安装器（Windows x64，ADR 0014 P0）。
 

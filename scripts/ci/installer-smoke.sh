@@ -54,6 +54,11 @@ grep -q "^MINISIGN_PUBKEY=\"$prod_pub\"$" scripts/install.sh ||
 grep -q "$prod_pub" scripts/install.ps1 ||
   fail "install.ps1 内置公钥与 scripts/minisign.pub 不一致"
 
+# Windows PowerShell 5.1 只有看到 UTF-8 BOM 才按 UTF-8 解析；install.ps1 含中文，
+# 缺 BOM 时在中文系统会按 ANSI 解码并报语法错误（v0.5.5 真机验证发现）。
+[ "$(head -c 3 scripts/install.ps1 | od -An -tx1 | tr -d ' \n')" = "efbbbf" ] ||
+  fail "scripts/install.ps1 缺少 UTF-8 BOM（Windows PowerShell 5.1 会解析失败）"
+
 # 临时密钥：2.x 需要 -E 才能生成 Ed25519；0.11 没有 -E，只有 Ed25519。
 gen_flags=""
 if minisign -h 2>&1 | grep -q -- "-E"; then
