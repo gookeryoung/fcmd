@@ -16,6 +16,8 @@ pub mod bump;
 pub mod case;
 #[cfg(feature = "tool-check")]
 pub mod check;
+#[cfg(feature = "tool-cmd")]
+pub mod cmd;
 #[cfg(feature = "tool-code")]
 pub mod code;
 #[cfg(feature = "tool-color")]

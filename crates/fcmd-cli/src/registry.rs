@@ -55,6 +55,13 @@ const CATEGORIES: &[ToolMeta] = &[
         read_only: false,
         examples: &["fcmd config set output json"],
     },
+    #[cfg(feature = "tool-cmd")]
+    ToolMeta {
+        name: "cmd",
+        category: Category::Builtin,
+        read_only: false,
+        examples: &["fcmd cmd list", "fcmd cmd path"],
+    },
     #[cfg(feature = "tool-completions")]
     ToolMeta {
         name: "completions",

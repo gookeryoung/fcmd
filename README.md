@@ -76,6 +76,7 @@ sh install.sh
 | `fcmd wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
 | `fcmd stat` | 均值、中位数、百分位、样本方差与标准差（文件或标准输入） |
 | `fcmd config` | 读写 `$FCMD_HOME/config.toml`（`output` / `color` / `quiet`） |
+| `fcmd cmd` | 持久化用户命令库：管理并执行 `$FCMD_HOME/commands.yaml` 与 `commands/<name>.yaml` 里的内置工具预设（`path` / `list` / `show` / `validate` / `run`） |
 | `fcmd completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
 | `fcmd info` | 全部工具及一句话说明，可按分类筛选（`repo` / `file` / `data` / `calc` / `text` / `builtin`）；`--brief` 只留名称，`--json` 带读写属性、用法与示例 |
 | `fcmd tools` | 工具名称索引：一个分类一行，`--category <id>` 只看一类；`--json` 给脚本 |
@@ -104,6 +105,29 @@ if result.ok:
 else:
     print(result.error.kind, result.error.message)
 ```
+
+## 自定义命令
+
+常用 fcmd 参数组合可以保存成命名预设，之后用 `fcmd cmd run <名字>` 复用。命令库存放在 `$FCMD_HOME`（缺省 `~/.fcmd`）：
+
+- 单文件 `$FCMD_HOME/commands.yaml`：顶层 `commands:` 下按命令名列出 `description`（可选）与 `fcmd`（内置工具及其固定参数）；
+- 目录 `$FCMD_HOME/commands/<名字>.yaml`：一命令一文件，文件正文同样是 `description` / `fcmd` 两个字段；
+- 命令名只能是小写字母、数字、`_`、`-`（以字母开头，最长 32 字符），不能与内置工具、别名或 `help` 重名；两处同名会报错而不是覆盖；
+- `fcmd` 第 1 项是内置工具名或可见别名（不能是 `cmd`），整元素 `{args}` 会替换成 `--` 后的全部参数；P0 不执行 shell 或外部程序。
+
+```bash
+# ~/.fcmd/commands/json.yaml 或 commands.yaml 里 commands.json 的值
+# description: 格式化 JSON 文件
+# fcmd: [json, --indent, "2", "{args}"]
+
+uvx fcmd cmd list
+uvx fcmd cmd validate
+uvx fcmd cmd run json -- data.json     # 等价于 fcmd json --indent 2 data.json
+uvx fcmd cmd run json --dry-run -- data.json
+```
+
+`fcmd cmd` 只读命令库，`cmd run` 在进程内转派，输出、JSON 信封与退出码和直接执行展开后的命令一致；
+命令库损坏不影响其它工具（`cmd path` 仍可用）。完整契约见 `docs/specs/0005-tool-contracts-governance.md` 与 ADR 0031。
 
 ## WSL 与 `uvx fcmd` 配置
 

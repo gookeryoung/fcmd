@@ -50,6 +50,9 @@ pub struct FcmdError {
     details: Option<serde_json::Value>,
     code: Option<String>,
     hint: Option<String>,
+    /// `cmd run` 进程内转派内层工具失败时，内层已按自己的 `tool` 名输出；
+    /// 外层入口只透传退出码，不再二次打印。仅由 CLI 入口识别。
+    reported_exit: Option<ExitCode>,
 }
 
 impl FcmdError {
@@ -60,6 +63,7 @@ impl FcmdError {
             details: None,
             code: None,
             hint: None,
+            reported_exit: None,
         }
     }
 
@@ -127,7 +131,22 @@ impl FcmdError {
         self
     }
 
+    /// 构造「已由内层工具输出、只需透传退出码」的哨兵错误（`cmd run` 转派用）。
+    pub fn already_reported(exit_code: ExitCode) -> Self {
+        let mut error = Self::new(ErrorKind::Failure, "");
+        error.reported_exit = Some(exit_code);
+        error
+    }
+
+    /// 若错误已由内层工具输出，返回应透传的退出码；普通错误返回 `None`。
+    pub fn reported_exit(&self) -> Option<ExitCode> {
+        self.reported_exit
+    }
+
     pub fn exit_code(&self) -> ExitCode {
+        if let Some(code) = self.reported_exit {
+            return code;
+        }
         match self.kind {
             ErrorKind::Failure => ExitCode::Failure,
             ErrorKind::Precondition => ExitCode::Precondition,
@@ -263,6 +282,14 @@ mod tests {
         assert_eq!(annotated.code(), Some("yaml.invalid-syntax"));
         assert_eq!(annotated.hint(), Some("检查 YAML 缩进后重试"));
         assert_eq!(annotated.to_string(), "x");
+    }
+
+    #[test]
+    fn reported_error_passes_through_exit_code() {
+        let err = FcmdError::already_reported(ExitCode::Usage);
+        assert_eq!(err.reported_exit(), Some(ExitCode::Usage));
+        assert_eq!(err.exit_code(), ExitCode::Usage);
+        assert!(err.reported_exit().is_some());
     }
 
     #[test]

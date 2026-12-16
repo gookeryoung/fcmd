@@ -190,6 +190,43 @@ scope = "build"
 - `doctor` / `config` 自身不读配置默认值（否则坏配置会让修复入口也起不来），需要 JSON 时显式 `--json`；
 - 错误码：`config.invalid-value`（`set` 取值非法）、`config.invalid-toml`（配置文件语法错误）、`config.unknown-key`（配置文件出现未知键）、`config.key-unset`（`get` 的键未设置）、`config.read-failed`（读配置失败）、`config.write-failed`（写配置失败）。
 
+### `cmd`
+
+`cmd` 管理并执行 `$FCMD_HOME` 下的持久化用户命令库（[ADR 0031](../adr/0031-user-command-library.md)），子命令：
+`path` / `list` / `show <NAME>` / `validate` / `run <NAME> [--dry-run] [-- <ARG>...]`。默认构建包含，独立二进制用 feature `tool-cmd` 裁剪；
+命令库只由 `cmd` 按需加载，损坏不影响其它工具；`cmd` 只读，不提供写命令库的子命令，也不启动 shell 或外部程序。
+
+存储两种等价形态（可并存）：
+
+- `$FCMD_HOME/commands.yaml`：顶层只允许 `commands:` 映射，键为命令名、值为命令体；
+- `$FCMD_HOME/commands/<name>.yaml`：只扫描直接子级、非隐藏（不以 `.` 开头）、扩展名大小写不敏感为 `.yaml` 的普通文件（跟随符号链接）；
+  文件名主干即命令名，文件正文即命令体；子目录与其它扩展名忽略，非 UTF-8 文件名记 `invalid-name`。
+
+命令体严格两字段（未知字段、缺字段、类型错均为 `invalid-schema`）：`description` 可选单行字符串（trim 后为空视为缺省，含换行拒绝）；
+`fcmd` 必填非空字符串数组，第 1 项为当前构建已编译的内置工具名或可见别名（不能是 `cmd` 自身），其余为固定参数。
+YAML 为单文档 UTF-8（可带 BOM / CRLF）。命令名匹配 `^[a-z][a-z0-9_-]{0,31}$`，不得与内置工具名、可见别名或 `help` 重名；
+同一命令名在单文件重复键、目录内或跨来源重复一律报错，不覆盖。整元素等于 `{args}` 的参数在 `run` 时展开为 `--` 后的全部附加参数。
+
+```json
+{"action":"run","name":"pretty","source":"commands.yaml","dry_run":true,"fcmd":["json","--indent","2","data.json"]}
+```
+
+- `path`：不解析命令库，`data` 为 `{"home":"…","file":{"path":"…","exists":false},"dir":{"path":"…","exists":false}}`；文本模式输出两行路径；
+- `list`：按 `name` 升序，`data.commands[]` 每项 `{name, description, source, fcmd}`（`description` 缺省为 `null`，`source` 相对 `$FCMD_HOME`）；
+  空库返回空数组，文本模式打印「无自定义命令」；文本行格式 `name  说明  [source]`（无说明省略说明）；
+- `show <NAME>`：`data` 为单个 `{name, description, source, fcmd}`；未知命令 `cmd.unknown-command`（退出 4）；
+- `validate`：成功 `data` 为 `{"valid":true,"count":N}`；发现问题时退出 4，错误码 `cmd.validate-failed`，
+  `error.details[]` 每项 `{file, name?, rule, message}`，`rule` 取 `invalid-utf8` / `invalid-yaml` / `invalid-schema` /
+  `invalid-name` / `reserved-name` / `unknown-tool` / `duplicate-name`；文本模式逐条把问题打印到 stderr；
+- `run <NAME>`：成功校验并展开后，经同一棵 clap 命令树与工具实现**进程内转派**；输出、JSON 信封的 `tool` 字段与退出码
+  与直接执行展开后的 `fcmd <tool> <args...>` 一致，外层不二次包装；内层用法错误保留退出 2；内层错误已由被调工具输出，不再重复打印；
+  `--dry-run` 不调用任何工具，`data` 为 `action:"run"` / `name` / `source` / `dry_run:true` / `fcmd:[…]`，文本模式打印 `fcmd <展开后的参数>`；
+  `--` 后的附加参数遇到没有 `{args}` 的命令报 `cmd.unexpected-args`（退出 4）；
+- `list` / `show` / `run` 遇坏命令库时返回首个问题对应的错误码 `cmd.<rule>`（退出 4，`kind:"data"`）；
+- 错误码：上述 `cmd.<rule>`、`cmd.unknown-command`、`cmd.unexpected-args`、`cmd.validate-failed`（退出 4，`kind:"data"`）；
+  `cmd.read-failed`（读取失败，退出 1，`kind:"failure"`）；`cmd.invalid-path`（`commands.yaml` 不是普通文件或 `commands` 不是目录，退出 3，`kind:"precondition"`）；
+- 全部路径基于 `ctx.home`；JSON 路径字段用 `/`；错误带 `code` 与单句 `hint`（ADR 0028）。
+
 ### `completions`
 
 ```json

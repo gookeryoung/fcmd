@@ -185,6 +185,9 @@ pub enum Commands {
     /// 读写 $FCMD_HOME/config.toml
     #[cfg(feature = "tool-config")]
     Config(tools::config::ConfigArgs),
+    /// 持久化用户命令库：列出、校验与运行命令预设（commands.yaml / commands/）
+    #[cfg(feature = "tool-cmd")]
+    Cmd(tools::cmd::CmdArgs),
     /// 生成 bash / zsh / fish / PowerShell 补全脚本
     #[cfg(feature = "tool-completions")]
     Completions(tools::completions::CompletionsArgs),
@@ -274,6 +277,8 @@ impl Commands {
             Self::Which(_) => tools::which::NAME,
             #[cfg(feature = "tool-config")]
             Self::Config(_) => tools::config::NAME,
+            #[cfg(feature = "tool-cmd")]
+            Self::Cmd(_) => tools::cmd::NAME,
             #[cfg(feature = "tool-env")]
             Self::Env(_) => tools::env::NAME,
             #[cfg(feature = "tool-filetime")]
@@ -419,89 +424,169 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         }
     };
 
-    let result = match subcommand {
-        #[cfg(feature = "tool-doctor")]
-        Commands::Doctor(args) => tools::doctor::run(&ctx, args, cli.verbose),
-        #[cfg(feature = "tool-hash")]
-        Commands::Hash(args) => tools::hash::run(&ctx, args, cli.verbose),
-        #[cfg(feature = "tool-json")]
-        Commands::Json(args) => tools::json::run(&ctx, args),
-        #[cfg(feature = "tool-code")]
-        Commands::Code(args) => tools::code::run(&ctx, args),
-        #[cfg(feature = "tool-csv")]
-        Commands::Csv(args) => tools::csv::run(&ctx, args),
-        #[cfg(feature = "tool-diff")]
-        Commands::Diff(args) => tools::diff::run(&ctx, args),
-        #[cfg(feature = "tool-id")]
-        Commands::Id(args) => tools::id::run(&ctx, args),
-        #[cfg(feature = "tool-ini")]
-        Commands::Ini(args) => tools::ini::run(&ctx, args),
-        #[cfg(feature = "tool-ip")]
-        Commands::Ip(args) => tools::ip::run(&ctx, args),
-        #[cfg(feature = "tool-rand")]
-        Commands::Rand(args) => tools::rand::run(&ctx, args),
-        #[cfg(feature = "tool-date")]
-        Commands::Date(args) => tools::date::run(&ctx, args),
-        #[cfg(feature = "tool-conv")]
-        Commands::Conv(args) => tools::conv::run(&ctx, args),
-        #[cfg(feature = "tool-color")]
-        Commands::Color(args) => tools::color::run(&ctx, args),
-        #[cfg(feature = "tool-case")]
-        Commands::Case(args) => tools::case::run(&ctx, args),
-        #[cfg(feature = "tool-text")]
-        Commands::Text(args) => tools::text::run(&ctx, args),
-        #[cfg(feature = "tool-math")]
-        Commands::Math(args) => tools::math::run(&ctx, args),
-        #[cfg(feature = "tool-toml")]
-        Commands::Toml(args) => tools::toml::run(&ctx, args),
-        #[cfg(feature = "tool-yaml")]
-        Commands::Yaml(args) => tools::yaml::run(&ctx, args),
-        #[cfg(feature = "tool-url")]
-        Commands::Url(args) => tools::url::run(&ctx, args),
-        #[cfg(feature = "tool-xml")]
-        Commands::Xml(args) => tools::xml::run(&ctx, args),
-        #[cfg(feature = "tool-regex")]
-        Commands::Regex(args) => tools::regex::run(&ctx, args),
-        #[cfg(feature = "tool-search")]
-        Commands::Search(args) => tools::search::run(&ctx, args),
-        #[cfg(feature = "tool-rename")]
-        Commands::Rename(args) => tools::rename::run(&ctx, args),
-        Commands::Adr(args) => tools::adr::run(&ctx, args),
-        #[cfg(feature = "tool-check")]
-        Commands::Check(args) => tools::check::run(&ctx, args),
-        Commands::Bump(args) => tools::bump::run(&ctx, args),
-        #[cfg(feature = "tool-toolchain")]
-        Commands::Toolchain(args) => tools::toolchain::run(&ctx, args, cli.verbose),
-        #[cfg(feature = "tool-git")]
-        Commands::Git(args) => tools::git::run(&ctx, args),
-        Commands::Release(args) => tools::release::run(&ctx, args),
-        #[cfg(feature = "tool-wc")]
-        Commands::Wc(args) => tools::wc::run(&ctx, args),
-        #[cfg(feature = "tool-stat")]
-        Commands::Stat(args) => tools::stat::run(&ctx, args),
-        #[cfg(feature = "tool-path")]
-        Commands::Path(args) => tools::path::run(&ctx, args),
-        #[cfg(feature = "tool-which")]
-        Commands::Which(args) => tools::which::run(&ctx, args),
-        #[cfg(feature = "tool-config")]
-        Commands::Config(args) => tools::config::run(&ctx, args),
-        #[cfg(feature = "tool-env")]
-        Commands::Env(args) => tools::env::run(&ctx, args),
-        #[cfg(feature = "tool-filetime")]
-        Commands::Filetime(args) => tools::filetime::run(&ctx, args),
-        #[cfg(feature = "tool-completions")]
-        Commands::Completions(args) => tools::completions::run(&ctx, args),
-        Commands::Info(args) => tools::info::run(&ctx, args),
-        Commands::Tools(args) => tools::list::run(&ctx, args),
-        Commands::Schema(args) => tools::schema::run(&ctx, args),
-    };
+    let result = dispatch(&ctx, subcommand);
 
     match result {
         Ok(()) => ExitCode::Ok.as_i32(),
         Err(err) => {
+            if let Some(code) = err.reported_exit() {
+                return code.as_i32();
+            }
             Printer::new(&ctx, tool).error(&err);
             err.exit_code().as_i32()
         }
+    }
+}
+
+/// 把已解析的子命令分发到工具实现；`cmd run` 的进程内转派也走这里。
+fn dispatch(ctx: &Ctx, subcommand: &Commands) -> fcmd_core::ToolResult {
+    match subcommand {
+        #[cfg(feature = "tool-doctor")]
+        Commands::Doctor(args) => tools::doctor::run(ctx, args, ctx.verbosity),
+        #[cfg(feature = "tool-hash")]
+        Commands::Hash(args) => tools::hash::run(ctx, args, ctx.verbosity),
+        #[cfg(feature = "tool-json")]
+        Commands::Json(args) => tools::json::run(ctx, args),
+        #[cfg(feature = "tool-code")]
+        Commands::Code(args) => tools::code::run(ctx, args),
+        #[cfg(feature = "tool-csv")]
+        Commands::Csv(args) => tools::csv::run(ctx, args),
+        #[cfg(feature = "tool-diff")]
+        Commands::Diff(args) => tools::diff::run(ctx, args),
+        #[cfg(feature = "tool-id")]
+        Commands::Id(args) => tools::id::run(ctx, args),
+        #[cfg(feature = "tool-ini")]
+        Commands::Ini(args) => tools::ini::run(ctx, args),
+        #[cfg(feature = "tool-ip")]
+        Commands::Ip(args) => tools::ip::run(ctx, args),
+        #[cfg(feature = "tool-rand")]
+        Commands::Rand(args) => tools::rand::run(ctx, args),
+        #[cfg(feature = "tool-date")]
+        Commands::Date(args) => tools::date::run(ctx, args),
+        #[cfg(feature = "tool-conv")]
+        Commands::Conv(args) => tools::conv::run(ctx, args),
+        #[cfg(feature = "tool-color")]
+        Commands::Color(args) => tools::color::run(ctx, args),
+        #[cfg(feature = "tool-case")]
+        Commands::Case(args) => tools::case::run(ctx, args),
+        #[cfg(feature = "tool-text")]
+        Commands::Text(args) => tools::text::run(ctx, args),
+        #[cfg(feature = "tool-math")]
+        Commands::Math(args) => tools::math::run(ctx, args),
+        #[cfg(feature = "tool-toml")]
+        Commands::Toml(args) => tools::toml::run(ctx, args),
+        #[cfg(feature = "tool-yaml")]
+        Commands::Yaml(args) => tools::yaml::run(ctx, args),
+        #[cfg(feature = "tool-url")]
+        Commands::Url(args) => tools::url::run(ctx, args),
+        #[cfg(feature = "tool-xml")]
+        Commands::Xml(args) => tools::xml::run(ctx, args),
+        #[cfg(feature = "tool-regex")]
+        Commands::Regex(args) => tools::regex::run(ctx, args),
+        #[cfg(feature = "tool-search")]
+        Commands::Search(args) => tools::search::run(ctx, args),
+        #[cfg(feature = "tool-rename")]
+        Commands::Rename(args) => tools::rename::run(ctx, args),
+        Commands::Adr(args) => tools::adr::run(ctx, args),
+        #[cfg(feature = "tool-check")]
+        Commands::Check(args) => tools::check::run(ctx, args),
+        Commands::Bump(args) => tools::bump::run(ctx, args),
+        #[cfg(feature = "tool-toolchain")]
+        Commands::Toolchain(args) => tools::toolchain::run(ctx, args, ctx.verbosity),
+        #[cfg(feature = "tool-git")]
+        Commands::Git(args) => tools::git::run(ctx, args),
+        Commands::Release(args) => tools::release::run(ctx, args),
+        #[cfg(feature = "tool-wc")]
+        Commands::Wc(args) => tools::wc::run(ctx, args),
+        #[cfg(feature = "tool-stat")]
+        Commands::Stat(args) => tools::stat::run(ctx, args),
+        #[cfg(feature = "tool-path")]
+        Commands::Path(args) => tools::path::run(ctx, args),
+        #[cfg(feature = "tool-which")]
+        Commands::Which(args) => tools::which::run(ctx, args),
+        #[cfg(feature = "tool-config")]
+        Commands::Config(args) => tools::config::run(ctx, args),
+        #[cfg(feature = "tool-cmd")]
+        Commands::Cmd(args) => tools::cmd::run(ctx, args),
+        #[cfg(feature = "tool-env")]
+        Commands::Env(args) => tools::env::run(ctx, args),
+        #[cfg(feature = "tool-filetime")]
+        Commands::Filetime(args) => tools::filetime::run(ctx, args),
+        #[cfg(feature = "tool-completions")]
+        Commands::Completions(args) => tools::completions::run(ctx, args),
+        Commands::Info(args) => tools::info::run(ctx, args),
+        Commands::Tools(args) => tools::list::run(ctx, args),
+        Commands::Schema(args) => tools::schema::run(ctx, args),
+    }
+}
+
+/// 供 `cmd run` 进程内转派：按 `argv` 解析内置工具并执行，
+/// 保持被调工具的 `tool` 字段、输出与退出码；调用方不再二次包装错误。
+#[cfg(feature = "tool-cmd")]
+pub(crate) fn run_embedded(parent: &Ctx, argv: &[String]) -> fcmd_core::ToolResult {
+    let mut full: Vec<OsString> = Vec::with_capacity(argv.len() + 1);
+    full.push(OsString::from("fcmd"));
+    full.extend(argv.iter().map(OsString::from));
+    let color = if parent.color {
+        ColorChoice::Always
+    } else {
+        ColorChoice::Never
+    };
+
+    let matches = match command().color(color).try_get_matches_from(full) {
+        Ok(matches) => matches,
+        Err(err) => return reported_clap_error(err),
+    };
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(cli) => cli,
+        Err(err) => return reported_clap_error(err),
+    };
+    let Some(subcommand) = cli.command.as_ref() else {
+        return Err(fcmd_core::FcmdError::internal(
+            "cmd run 转派时缺少内置工具子命令",
+        ));
+    };
+
+    let inner_ctx = embedded_ctx(parent, &cli);
+    let tool = subcommand.name();
+    match dispatch(&inner_ctx, subcommand) {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            Printer::new(&inner_ctx, tool).error(&err);
+            Err(fcmd_core::FcmdError::already_reported(err.exit_code()))
+        }
+    }
+}
+
+#[cfg(feature = "tool-cmd")]
+fn reported_clap_error(err: clap::Error) -> fcmd_core::ToolResult {
+    let code = err.exit_code();
+    let _ = err.print();
+    if code == ExitCode::Ok.as_i32() {
+        Ok(())
+    } else {
+        Err(fcmd_core::FcmdError::already_reported(ExitCode::Usage))
+    }
+}
+
+/// 转派后的内层上下文：继承外层全局开关，再合并命令预设里附带的全局开关。
+#[cfg(feature = "tool-cmd")]
+fn embedded_ctx(parent: &Ctx, cli: &Cli) -> Ctx {
+    let quiet = parent.quiet || cli.quiet;
+    let json = parent.json || cli.json;
+    let verbosity = parent.verbosity.saturating_add(cli.verbose);
+    let color = !quiet
+        && match cli.color {
+            Some(ColorWhen::Always) => true,
+            Some(ColorWhen::Never) => false,
+            Some(ColorWhen::Auto) | None => parent.color,
+        };
+    Ctx {
+        home: parent.home.clone(),
+        json,
+        quiet,
+        verbosity,
+        color,
     }
 }
 

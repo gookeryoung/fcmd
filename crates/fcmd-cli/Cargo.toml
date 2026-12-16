@@ -21,6 +21,7 @@ default = ["full"]
 full = [
   "tool-case",
   "tool-check",
+  "tool-cmd",
   "tool-code",
   "tool-color",
   "tool-completions",
@@ -59,6 +60,7 @@ full = [
 # `tool-tools` 只是对称写法：`tools` 命令始终编译，索引不能为空（ADR 0014 I4）。
 tool-case = []
 tool-check = []
+tool-cmd = ["dep:serde_yaml_ng"]
 tool-code = ["dep:base64"]
 tool-color = []
 tool-completions = ["dep:clap_complete"]

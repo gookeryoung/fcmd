@@ -122,6 +122,7 @@ fn help_lists_every_tool() {
         "git",
         "wc",
         "config",
+        "cmd",
         "completions",
         "info",
         "tools",
@@ -5142,4 +5143,278 @@ fn new_tools_are_registered_with_expected_categories() {
         .find(|tool| tool["name"] == "filetime")
         .expect("缺少 filetime");
     assert_eq!(filetime["read_only"], false);
+    let cmd = tools
+        .iter()
+        .find(|tool| tool["name"] == "cmd")
+        .expect("缺少 cmd");
+    assert_eq!(cmd["category"], "builtin");
+    assert_eq!(cmd["read_only"], false);
+}
+
+#[test]
+fn cmd_path_and_empty_library_contract() {
+    let home = temp_home("cmd-empty");
+    let (code, stdout, stderr) = run_in(&home, &["cmd", "path", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["data"]["home"], forward_slash(&home));
+    assert_eq!(
+        value["data"]["file"]["path"],
+        forward_slash(&home.join("commands.yaml"))
+    );
+    assert_eq!(value["data"]["file"]["exists"], false);
+    assert_eq!(
+        value["data"]["dir"]["path"],
+        forward_slash(&home.join("commands"))
+    );
+    assert_eq!(value["data"]["dir"]["exists"], false);
+
+    let (code, stdout, _) = run_in(&home, &["cmd", "path"]);
+    assert_eq!(code, 0);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "path 文本应输出两行：{stdout}");
+    assert!(lines[0].ends_with("commands.yaml"), "{stdout}");
+    assert!(lines[1].ends_with("commands"), "{stdout}");
+
+    let (code, stdout, _) = run_in(&home, &["cmd", "list", "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        parse_json(&stdout)["data"]["commands"],
+        serde_json::json!([])
+    );
+    let (code, stdout, _) = run_in(&home, &["cmd", "list"]);
+    assert_eq!(code, 0);
+    assert_eq!(stdout, "无自定义命令\n");
+
+    let (code, stdout, _) = run_in(&home, &["cmd", "validate", "--json"]);
+    assert_eq!(code, 0);
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["valid"], true);
+    assert_eq!(value["data"]["count"], 0);
+
+    let (code, stdout, _) = run_in(&home, &["cmd", "run", "missing", "--json"]);
+    assert_eq!(code, 4);
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "cmd.unknown-command");
+    assert!(
+        value["error"]["hint"]
+            .as_str()
+            .is_some_and(|hint| !hint.is_empty())
+    );
+}
+
+#[test]
+fn cmd_lists_and_shows_both_storage_layouts() {
+    let home = temp_home("cmd-list");
+    std::fs::create_dir_all(home.join("commands")).expect("建 commands 目录");
+    std::fs::write(
+        home.join("commands.yaml"),
+        "commands:\n  zeta:\n    description: 最后\n    fcmd: [hash, README.md]\n  todo:\n    fcmd: [search, content, \".\", \"TODO\"]\n",
+    )
+    .expect("写 commands.yaml");
+    std::fs::write(
+        home.join("commands/alpha.yaml"),
+        "description: 最前\nfcmd: [check]\n",
+    )
+    .expect("写 alpha.yaml");
+
+    let (code, stdout, stderr) = run_in(&home, &["cmd", "list", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "cmd");
+    let commands = value["data"]["commands"]
+        .as_array()
+        .expect("commands 不是数组");
+    let names: Vec<&str> = commands
+        .iter()
+        .map(|item| item["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, ["alpha", "todo", "zeta"]);
+    assert_eq!(commands[0]["description"], "最前");
+    assert_eq!(commands[0]["source"], "commands/alpha.yaml");
+    assert_eq!(commands[0]["fcmd"], serde_json::json!(["check"]));
+    assert_eq!(commands[1]["description"], serde_json::Value::Null);
+    assert_eq!(commands[1]["source"], "commands.yaml");
+    assert_eq!(
+        commands[2]["fcmd"],
+        serde_json::json!(["hash", "README.md"])
+    );
+
+    let (code, stdout, _) = run_in(&home, &["cmd", "list"]);
+    assert_eq!(code, 0);
+    assert!(
+        stdout.contains("alpha  最前  [commands/alpha.yaml]"),
+        "文本列表格式不对：{stdout}"
+    );
+    assert!(
+        stdout.contains("todo  [commands.yaml]"),
+        "无说明时省略说明：{stdout}"
+    );
+
+    let (code, stdout, stderr) = run_in(&home, &["cmd", "show", "todo", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(
+        value["data"],
+        serde_json::json!({
+            "name": "todo",
+            "description": null,
+            "source": "commands.yaml",
+            "fcmd": ["search", "content", ".", "TODO"]
+        })
+    );
+
+    let (code, stdout, _) = run_in(&home, &["cmd", "show", "alpha"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains("命令：alpha"), "{stdout}");
+    assert!(stdout.contains("来源：commands/alpha.yaml"), "{stdout}");
+    assert!(stdout.contains("调用：fcmd check"), "{stdout}");
+
+    let (code, stdout, _) = run_in(&home, &["cmd", "show", "missing", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "cmd.unknown-command");
+}
+
+#[test]
+fn cmd_run_dispatches_in_process_and_matches_direct_calls() {
+    let home = temp_home("cmd-run");
+    let work = temp_work("cmd-run");
+    std::fs::write(
+        home.join("commands.yaml"),
+        "commands:\n  pretty:\n    description: 格式化 JSON\n    fcmd: [json, --indent, \"2\", \"{args}\"]\n  fixed:\n    fcmd: [hash, README.md]\n",
+    )
+    .expect("写命令库");
+    let good = work.join("data.json");
+    let bad = work.join("bad.json");
+    std::fs::write(&good, "{\"a\":1}\n").expect("写合法 JSON");
+    std::fs::write(&bad, "{bad\n").expect("写坏 JSON");
+    let good = good.to_str().expect("路径");
+    let bad = bad.to_str().expect("路径");
+
+    let (direct_code, direct_out, direct_err) = run_in(&home, &["--json", "json", good]);
+    assert_eq!(direct_code, 0, "stderr：{direct_err}");
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "pretty", "--", good]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert_eq!(stdout, direct_out, "成功输出应与直接调用逐字节一致");
+    assert_eq!(parse_json(&stdout)["tool"], "json");
+
+    let (direct_code, direct_out, _) = run_in(&home, &["--json", "json", bad]);
+    assert_eq!(direct_code, 4);
+    let (code, stdout, _) = run_in(&home, &["--json", "cmd", "run", "pretty", "--", bad]);
+    assert_eq!(code, 4);
+    assert_eq!(stdout, direct_out, "失败信封应与直接调用逐字节一致");
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "json");
+    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "json.invalid-syntax");
+
+    let (code, stdout, stderr) = run_in(&home, &["cmd", "run", "pretty", "--", "--no-such-flag"]);
+    assert_eq!(code, 2, "内层用法错误应保留退出码 2");
+    assert!(stdout.is_empty(), "用法错误只走 stderr：{stdout}");
+    assert!(stderr.contains("Usage: fcmd json"), "stderr：{stderr}");
+
+    let (code, stdout, stderr) = run_in(
+        &home,
+        &["--json", "cmd", "run", "pretty", "--dry-run", "--", good],
+    );
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["data"]["action"], "run");
+    assert_eq!(value["data"]["name"], "pretty");
+    assert_eq!(value["data"]["source"], "commands.yaml");
+    assert_eq!(value["data"]["dry_run"], true);
+    assert_eq!(
+        value["data"]["fcmd"],
+        serde_json::json!(["json", "--indent", "2", good])
+    );
+    let (code, stdout, _) = run_in(&home, &["cmd", "run", "pretty", "--dry-run", "--", good]);
+    assert_eq!(code, 0);
+    assert_eq!(stdout, format!("fcmd json --indent 2 {good}\n"));
+
+    let (code, stdout, _) = run_in(&home, &["--json", "cmd", "run", "fixed", "--", "extra"]);
+    assert_eq!(code, 4);
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["error"]["code"], "cmd.unexpected-args");
+}
+
+#[test]
+fn cmd_validate_collects_problems_and_broken_library_is_isolated() {
+    let home = temp_home("cmd-validate");
+    std::fs::create_dir_all(home.join("commands")).expect("建 commands 目录");
+    std::fs::write(
+        home.join("commands.yaml"),
+        "commands:\n  good:\n    fcmd: [hash]\n  bad-target:\n    fcmd: [no-such-tool]\n  BadName:\n    fcmd: [hash]\n  dup:\n    fcmd: [hash]\n  dup:\n    fcmd: [wc]\n",
+    )
+    .expect("写坏命令库");
+    std::fs::write(
+        home.join("commands/extra.yaml"),
+        "description: 多字段\nfcmd: [hash, README.md]\ncolor: red\n",
+    )
+    .expect("写坏命令文件");
+
+    let (code, stdout, _) = run_in(&home, &["cmd", "validate", "--json"]);
+    assert_eq!(code, 4);
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "cmd.validate-failed");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    let rules: Vec<&str> = details
+        .iter()
+        .map(|item| item["rule"].as_str().expect("rule"))
+        .collect();
+    assert!(rules.contains(&"duplicate-name"), "实际：{rules:?}");
+    assert!(rules.contains(&"invalid-schema"), "实际：{rules:?}");
+    assert!(
+        details
+            .iter()
+            .any(|item| item["file"] == "commands/extra.yaml"),
+        "明细应指出来源文件：{stdout}"
+    );
+    assert!(
+        details
+            .iter()
+            .all(|item| item["message"].as_str().is_some_and(|m| !m.is_empty())),
+        "明细应带 message：{stdout}"
+    );
+
+    let (code, stdout, stderr) = run_in(&home, &["cmd", "validate"]);
+    assert_eq!(code, 4);
+    assert!(stdout.is_empty(), "文本明细走 stderr：{stdout}");
+    assert!(stderr.contains("commands/extra.yaml"), "stderr：{stderr}");
+
+    std::fs::remove_file(home.join("commands/extra.yaml")).expect("删文件");
+    std::fs::write(
+        home.join("commands.yaml"),
+        "commands:\n  good:\n    fcmd: [hash]\n",
+    )
+    .expect("写合法命令库");
+    let (code, stdout, stderr) = run_in(&home, &["cmd", "validate", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["valid"], true);
+    assert_eq!(value["data"]["count"], 1);
+
+    std::fs::write(home.join("commands.yaml"), "commands: [unclosed\n").expect("写坏 YAML");
+    let (code, stdout, _) = run_in(&home, &["cmd", "list", "--json"]);
+    assert_eq!(code, 4);
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["error"]["code"], "cmd.invalid-yaml");
+
+    let (code, stdout, _) = run_in(&home, &["cmd", "path", "--json"]);
+    assert_eq!(code, 0, "path 不解析命令库");
+    assert_eq!(parse_json(&stdout)["tool"], "cmd");
+
+    let (code, stdout, stderr) = run_in(&home, &["config", "path", "--json"]);
+    assert_eq!(code, 0, "坏命令库不影响其它工具：{stderr}");
+    assert_eq!(parse_json(&stdout)["tool"], "config");
 }

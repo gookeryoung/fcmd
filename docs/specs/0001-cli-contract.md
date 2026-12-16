@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0031](../adr/0031-user-command-library.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -51,6 +51,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `regex` | 文本 | 正则匹配、查找、替换与分割 | P1 |
 | `text` | 文本 | 文本文件行排序、去重与大小写转换 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
+| `cmd` | 内置 | 持久化用户命令库：`$FCMD_HOME/commands.yaml` 与 `commands/` 的 path / list / show / validate / run（进程内转派） | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
 | `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
@@ -105,6 +106,7 @@ fcmd [全局开关] <工具> [工具参数]
   不翻译 `/mnt/<盘>` 与 `C:\` 路径；权限复制与 `0600` 在 DrvFs 上尽力而为，不提供跨系统文件锁。
 - CLI 调用的外部命令（git、curl、tar、构建工具等）统一经 `fcmd_core::process`：
   stdin 固定关闭，默认 300 秒超时，超时即终止并返回可读的失败说明，不等待交互输入。
+- `cmd` 只读、不写命令库，也不启动 shell 或外部程序；`cmd run` 把用户命令预设展开后在进程内转派给已编译的内置工具。
 
 ## 变更类工具开关
 
@@ -125,6 +127,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `env set` / `env unset` | 执行 | `--dry-run` | 默认 |
 | `ini set` | 执行 | `--dry-run` | 默认 |
 | `filetime set` | 执行 | `--dry-run` | 默认 |
+| `cmd run` | 执行 | `--dry-run`（只打印展开后的 `fcmd <工具> ...`，不转派） | 默认 |
 
 - 一义一名：`--dry-run` 不得表示执行，`--apply` 只表示从预演转入执行；
   `--force` 不承担确认语义（`bump --force` 仍是「允许同版本 / 降级」）。
@@ -181,7 +184,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `error.message` | string | 允许改文案，不保证稳定 |
 | `error.code` | string | 可选；稳定机器码，格式 `<tool>.<reason>`（`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`），只增不改、不改义；未设置时省略 |
 | `error.hint` | string | 可选；单句中文可执行提示，回答「下一步怎么做」，不承诺文案稳定；未设置时省略 |
-| `error.details` | array | 可选；结构化明细，目前 `adr check`、`release` 与 `git subrepos` 使用，元素字段见各工具小节 |
+| `error.details` | array | 可选；结构化明细，目前 `adr check`、`release`、`git subrepos` 与 `cmd validate` 使用，元素字段见各工具小节 |
 
 `error.code` 与 `error.hint` 是兼容扩展（[ADR 0028](../adr/0028-error-self-correction.md)）：两者都挂在 `error` 对象内、均可选，缺省不输出对应键；出现时字段顺序固定为 `kind`、`message`、`code`、`hint`、`details`。不带它们的错误信封与旧版逐字节一致，顶层仍是 `ok` / `tool` / `version` / `error`。clap 用法错误（退出 2）不注入这两个字段；`hint` 不含密钥、完整文件内容或个人目录路径。各工具已发布的 code 列在对应工具规格里。
 
@@ -210,7 +213,7 @@ fcmd [全局开关] <工具> [工具参数]
 | --- | --- | --- |
 | [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`url`、`xml`、`regex`、`toml`、`yaml`、`env`、`ini`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`rand`、`date`、`conv`、`color`、`case`、`text`、`math`、`ip` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具 | `hash`、`json`、`filetime`、`which`、`search`、`rename`、`git` |
-| [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`check`、`bump`、`release`、`toolchain`、`config`、`completions`、`info`、`tools`、`schema` |
+| [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`check`、`bump`、`release`、`toolchain`、`config`、`cmd`、`completions`、`info`、`tools`、`schema` |
 
 新增工具时：在「命令树」表加一行，并把该工具的 `data` / 错误 / 退出码写进对应规格；
 信封字段与退出码本身仍以本文件为准。
