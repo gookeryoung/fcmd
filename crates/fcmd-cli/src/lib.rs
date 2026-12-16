@@ -105,6 +105,10 @@ pub enum Commands {
     #[cfg(feature = "tool-toml")]
     #[command(visible_aliases = ["tomltool"])]
     Toml(tools::toml::TomlArgs),
+    /// YAML 取值、顶层键、JSON 转换与语法校验
+    #[cfg(feature = "tool-yaml")]
+    #[command(visible_aliases = ["yamltool"])]
+    Yaml(tools::yaml::YamlArgs),
     /// 正则匹配、查找、替换与分割
     #[cfg(feature = "tool-regex")]
     #[command(visible_aliases = ["regextool"])]
@@ -201,6 +205,8 @@ impl Commands {
             Self::Math(_) => tools::math::NAME,
             #[cfg(feature = "tool-toml")]
             Self::Toml(_) => tools::toml::NAME,
+            #[cfg(feature = "tool-yaml")]
+            Self::Yaml(_) => tools::yaml::NAME,
             #[cfg(feature = "tool-regex")]
             Self::Regex(_) => tools::regex::NAME,
             #[cfg(feature = "tool-search")]
@@ -394,6 +400,8 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Math(args) => tools::math::run(&ctx, args),
         #[cfg(feature = "tool-toml")]
         Commands::Toml(args) => tools::toml::run(&ctx, args),
+        #[cfg(feature = "tool-yaml")]
+        Commands::Yaml(args) => tools::yaml::run(&ctx, args),
         #[cfg(feature = "tool-regex")]
         Commands::Regex(args) => tools::regex::run(&ctx, args),
         #[cfg(feature = "tool-search")]

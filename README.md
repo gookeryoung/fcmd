@@ -46,6 +46,7 @@ sh install.sh
 | `fcmd code` | Base64 / Hex / URL / HTML / ROT13 编解码（文本或标准输入） |
 | `fcmd regex` | 正则匹配、查找、替换与分割（文本或标准输入） |
 | `fcmd toml` | TOML 取值、顶层键、JSON 格式化与语法校验 |
+| `fcmd yaml` | YAML 取值、顶层键、JSON 转换与语法校验 |
 | `fcmd path` | 路径拼接、规范化、相对化、拆分与差异比较 |
 | `fcmd search` | 按文件名 glob 或内容正则递归搜索，默认跳过常见缓存目录 |
 | `fcmd rename` | 批量重命名文件名主干：正则替换、插入、大小写；`--dry-run`（别名 `--preview`）可预演 |

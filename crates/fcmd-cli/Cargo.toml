@@ -44,6 +44,7 @@ full = [
   "tool-toolchain",
   "tool-wc",
   "tool-which",
+  "tool-yaml",
   "tool-tools",
 ]
 # 一个工具一个开关，名称与 clap 子命令一致。
@@ -74,6 +75,7 @@ tool-toolchain = []
 tool-tools = []
 tool-wc = []
 tool-which = []
+tool-yaml = ["dep:serde_yaml_ng"]
 
 [dependencies]
 base64 = { workspace = true, optional = true }
@@ -84,5 +86,6 @@ getrandom = { workspace = true, optional = true }
 regex-lite = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+serde_yaml_ng = { workspace = true, optional = true }
 sha2.workspace = true
 toml.workspace = true

@@ -196,6 +196,13 @@ const CATEGORIES: &[ToolMeta] = &[
         read_only: true,
         examples: &["fcmd toml get Cargo.toml package.version"],
     },
+    #[cfg(feature = "tool-yaml")]
+    ToolMeta {
+        name: "yaml",
+        category: Category::Data,
+        read_only: true,
+        examples: &["fcmd yaml get deploy.yaml spec.replicas"],
+    },
     #[cfg(feature = "tool-conv")]
     ToolMeta {
         name: "conv",

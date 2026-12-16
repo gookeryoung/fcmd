@@ -1,8 +1,8 @@
 # S0003 文本与数据工具契约
 
 规格编号：S0003
-来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`
-最后核对：2026-12-15
+来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`
+最后核对：2026-12-16
 相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)
 相关约束：H5、H6、H7
 
@@ -55,6 +55,24 @@
 - TOML 日期时间在 JSON 中输出为字符串（如 `1979-05-27T07:32:00Z`），不暴露库内部结构；
 - `validate` 只校验语法，成功时 `valid:true`；
 - 文件读不到退出 1，TOML 语法错误退出 4。
+
+### `yaml`
+
+子命令：`get <FILE> <PATH>` / `keys <FILE>` / `to-json <FILE>` / `validate <FILE>`；
+`FILE` 为 `-` 时读标准输入。
+
+```json
+{"action":"get","file":"deploy.yaml","key":"spec.replicas","value":3}
+```
+
+- 只解析单个 UTF-8 YAML 文档（剥离开头 BOM）；空文档解析为 `null`；
+- `get` 按点路径进入映射，数字段在数组上作 0 起下标；映射键先按字符串精确匹配，
+  再按标量键的字符串形式匹配；路径为空、含空段、下标越界或中途不是映射 / 数组退出 4；
+- 映射的标量键（字符串 / 数字 / 布尔 / null）在 JSON 中转为字符串键；转换后冲突或键不是标量退出 4；
+- 标签（`!Tag`）保留底层值，不在 JSON 中体现标签；非有限数字（`.nan` / `.inf`）无法表示为 JSON，退出 4；
+- `keys` 按文档顺序返回顶层映射键；顶层为 `null` 时为空数组，顶层不是映射退出 4；
+- `to-json` 文本模式输出缩进的 JSON；`get` 文本模式对标量输出原值，对数组 / 对象输出缩进 JSON；
+- `validate` 只校验语法，成功时 `valid:true`；文件读不到退出 1，YAML 语法错误或多文档输入退出 4。
 
 ### `path`
 

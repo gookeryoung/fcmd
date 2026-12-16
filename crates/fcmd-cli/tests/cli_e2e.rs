@@ -2062,6 +2062,89 @@ fn toml_invalid_file_is_data_error() {
 }
 
 #[test]
+fn yaml_get_keys_to_json_and_validate() {
+    let home = temp_home("yaml-tool");
+    let file = home.join("deploy.yaml");
+    std::fs::write(
+        &file,
+        "name: demo\nspec:\n  replicas: 3\n  ports:\n    - 80\n    - 443\nitems:\n  - id: 1\n    8080: http\n",
+    )
+    .expect("写 YAML");
+    let file_text = file.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) = run_in(
+        &home,
+        &["yaml", "get", file_text, "spec.replicas", "--json"],
+    );
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["action"], "get");
+    assert_eq!(value["data"]["value"], 3);
+
+    let (code, stdout, stderr) =
+        run_in(&home, &["yaml", "get", file_text, "items.0.8080", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["value"], "http");
+
+    let (code, stdout, stderr) = run_in(&home, &["yaml", "keys", file_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    let keys = value["data"]["keys"].as_array().expect("keys 不是数组");
+    assert_eq!(
+        keys,
+        &[
+            serde_json::json!("name"),
+            serde_json::json!("spec"),
+            serde_json::json!("items")
+        ]
+    );
+
+    let (code, stdout, stderr) = run_in(&home, &["yaml", "to-json", file_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["action"], "to-json");
+    assert_eq!(value["data"]["value"]["spec"]["ports"][1], 443);
+    assert_eq!(value["data"]["value"]["items"][0]["8080"], "http");
+
+    let (code, stdout, stderr) = run_in(&home, &["yaml", "validate", file_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["valid"], true);
+}
+
+#[test]
+fn yaml_invalid_file_and_missing_key_are_data_errors() {
+    let home = temp_home("yaml-bad");
+    let file = home.join("bad-data.yaml");
+    std::fs::write(&file, "spec: [1,\n").expect("写坏 YAML");
+    let file_text = file.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, _) = run_in(&home, &["yaml", "validate", file_text, "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+
+    let (code, stdout, _) = run_in(&home, &["yaml", "get", file_text, "spec.x", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn yaml_to_json_reads_stdin() {
+    let (code, stdout, stderr) = run_with_stdin(
+        &["yaml", "to-json", "-", "--json"],
+        b"name: demo\nlist: [1, 2]\n",
+    );
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["file"], "-");
+    assert_eq!(value["data"]["value"]["name"], "demo");
+    assert_eq!(value["data"]["value"]["list"][1], 2);
+}
+
+#[test]
 fn regex_match_find_replace_and_split() {
     let (code, stdout, stderr) = run(&[
         "regex",
