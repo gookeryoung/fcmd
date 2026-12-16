@@ -100,7 +100,19 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/route.sh
+        echo "事件=${CNB_EVENT:-未知} 分支=${CNB_BRANCH:-未知} 提交=${CNB_SHA:-未知}"
+        base="${CNB_BEFORE_SHA:-}"
+        if [ -z "$base" ]; then
+          base=$(git rev-parse HEAD~1 2>/dev/null || true)
+        fi
+        echo "区间=${base:-无}..HEAD"
+        if [ -z "$base" ] || ! git rev-parse "$base" > /dev/null 2>&1; then
+          git show --pretty=format: --name-only HEAD 2>/dev/null | head -n 60 || true
+        else
+          git diff --name-only "$base" HEAD 2>/dev/null | head -n 60 || true
+          count=$(git diff --name-only "$base" HEAD 2>/dev/null | wc -l | tr -d ' ')
+          echo "改动文件数 ${count:-未知}（清单最多打印 60 行）"
+        fi
         echo "route 耗时 $(( $(date +%s) - start ))s"
     # 治理门禁紧随其后：文档/台账漂移先报出来，失败时省下后面的机时。
     # 规则住在 CLI 里（ADR 0020），这一阶段要编译 fcmd；target 卷让后续只增量。
@@ -153,7 +165,7 @@ x-py_paths: &py_paths
       script: |
         set -eu
         start=$(date +%s)
-        sh scripts/ci/test.sh
+        cargo test -p fcmd-core -p fcmd-cli
         echo "test 耗时 $(( $(date +%s) - start ))s"
 
 # 分发门禁：装编译器、建 wheel、四路冒烟。这条流水线是本项目独有的 L3 门禁。

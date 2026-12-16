@@ -15,6 +15,8 @@ set -eu
 
 cd "$(dirname "$0")/../.."
 
+. scripts/ci/smoke-cases.sh
+
 fail() { echo "[失败] $*" >&2; exit 1; }
 
 WHEEL=$(ls -t dist/*win_amd64.whl 2>/dev/null | head -n 1 || true)
@@ -79,10 +81,7 @@ unzip -q "$TMP/python-embed.zip" -d "$TMP/py"
 [ -f "$TMP/py/python.exe" ] || fail "embeddable Python 解压后缺少 python.exe"
 echo "== 2/6 Windows embeddable Python 就绪"
 
-printf 'alpha\nbeta\n' > "$TMP/work/sample.txt"
-printf 'name,age\nAlice,30\n' > "$TMP/work/sample.csv"
-printf 'a\nb\n' > "$TMP/work/old.txt"
-printf 'a\nc\n' > "$TMP/work/new.txt"
+smoke_make_fixtures "$TMP/work"
 
 run_py() {
   (cd "$TMP/work" && "$WINE" "$TMP/py/python.exe" "$@")
@@ -127,8 +126,8 @@ SDK
 run_py "$TMP/work/sdk_check.py"
 echo "== 5/6 fcmd.api SDK 通过"
 
-# 4) binary 与 wheel 同源对照（H3）。
-compare() {
+# 4) binary 与 wheel 同源对照（H3）；用例清单与 wheel-smoke 共用。
+smoke_compare() {
   label=$1
   shift
   set +e
@@ -152,23 +151,7 @@ compare() {
   echo "  ok  $label（退出 $wheel_code）"
 }
 
-compare "--version" --version
-compare "tools（文本）" tools
-compare "tools --json" tools --json
-compare "hash（文本）" hash sample.txt
-compare "hash --json" hash sample.txt --json
-compare "wc（文本）" wc sample.txt
-compare "wc --json" wc sample.txt --json
-compare "csv show --json" csv show sample.csv --json
-compare "csv to-json" csv to-json sample.csv
-compare "diff file --json" diff file old.txt new.txt --json
-compare "date add --json" date add 2026-01-15 30 --json
-compare "conv datasize --json" conv datasize 1 GB MB --json
-compare "case snake --json" case snake HTTPServer --json
-compare "text sort --json" text sort sample.txt --json
-compare "math eval --json" math eval "1 + 2 * 3" --json
-compare "completions bash" completions bash
-compare "缺文件 --json" hash missing.txt --json
+smoke_compare_cases
 
 echo "== 6/6 同源对照通过"
 echo "Windows 产物冒烟通过。"

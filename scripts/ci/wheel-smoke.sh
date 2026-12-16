@@ -7,10 +7,14 @@
 set -eu
 
 cd "$(dirname "$0")/../.."
+ROOT=$(pwd)
+
+. scripts/ci/smoke-cases.sh
 
 WHL=$(ls -t dist/*.whl 2>/dev/null | head -n 1 || true)
 [ -n "$WHL" ] || { echo "dist/ 里没有 wheel，先跑 make wheel" >&2; exit 1; }
 WHL="./$WHL"
+WHEEL_FILE="$ROOT/$WHL"
 
 command -v uv >/dev/null 2>&1 || { echo "缺少 uv，无法验证 uvx 路径" >&2; exit 1; }
 
@@ -55,51 +59,33 @@ uv run --no-project --with "$WHL" python -m unittest discover -s python/tests -v
 echo "== 6/6 同源对照（binary vs wheel）"
 cargo build --quiet --release -p fcmd-cli
 
-# 用相对路径，保证 Git Bash 与 Linux 下原生二进制和 wheel 看到同一个目录。
+# 样例文件与用例清单在 scripts/ci/smoke-cases.sh，与 Windows 产物冒烟共用。
+TMP_ABS="$ROOT/$TMP"
 mkdir -p "$TMP/home"
-printf 'alpha\nbeta\n' > "$TMP/sample.txt"
-printf 'name,age\nAlice,30\n' > "$TMP/sample.csv"
-printf 'a\nb\n' > "$TMP/old.txt"
-printf 'a\nc\n' > "$TMP/new.txt"
+smoke_make_fixtures "$TMP/work"
 
-compare() {
+smoke_compare() {
   label=$1
   shift
   set +e
-  FCMD_HOME="$TMP/home" uvx --from "$WHL" fcmd "$@" >"$TMP/wheel.out" 2>"$TMP/wheel.err"
+  (cd "$TMP_ABS/work" && FCMD_HOME="$TMP_ABS/home" uvx --from "$WHEEL_FILE" fcmd "$@") >"$TMP_ABS/wheel.out" 2>"$TMP_ABS/wheel.err"
   wheel_code=$?
-  FCMD_HOME="$TMP/home" cargo run --quiet --release -p fcmd-cli --bin fcmd -- "$@" >"$TMP/bin.out" 2>"$TMP/bin.err"
+  (cd "$TMP_ABS/work" && FCMD_HOME="$TMP_ABS/home" cargo run --quiet --release --manifest-path "$ROOT/Cargo.toml" -p fcmd-cli --bin fcmd -- "$@") >"$TMP_ABS/bin.out" 2>"$TMP_ABS/bin.err"
   bin_code=$?
   set -e
 
   if [ "$wheel_code" -ne "$bin_code" ]; then
     echo "  [失败] $label：退出码 wheel=$wheel_code binary=$bin_code" >&2
-    cat "$TMP/wheel.err" "$TMP/bin.err" >&2
+    cat "$TMP_ABS/wheel.err" "$TMP_ABS/bin.err" >&2
     exit 1
   fi
-  if ! diff -u "$TMP/wheel.out" "$TMP/bin.out" >&2; then
+  if ! diff -u "$TMP_ABS/wheel.out" "$TMP_ABS/bin.out" >&2; then
     echo "  [失败] $label：stdout 不一致" >&2
     exit 1
   fi
   echo "  ok  $label（退出 $wheel_code）"
 }
 
-compare "--version" --version
-compare "tools（文本）" tools
-compare "tools --json" tools --json
-compare "hash（文本）" hash "$TMP/sample.txt"
-compare "hash --json" hash "$TMP/sample.txt" --json
-compare "wc（文本）" wc "$TMP/sample.txt"
-compare "wc --json" wc "$TMP/sample.txt" --json
-compare "csv show --json" csv show "$TMP/sample.csv" --json
-compare "csv to-json" csv to-json "$TMP/sample.csv"
-compare "diff file --json" diff file "$TMP/old.txt" "$TMP/new.txt" --json
-compare "date add --json" date add 2026-01-15 30 --json
-compare "conv datasize --json" conv datasize 1 GB MB --json
-compare "case snake --json" case snake HTTPServer --json
-compare "text sort --json" text sort "$TMP/sample.txt" --json
-compare "math eval --json" math eval "1 + 2 * 3" --json
-compare "completions bash" completions bash
-compare "缺文件 --json" hash "$TMP/missing.txt" --json
+smoke_compare_cases
 
 echo "wheel 冒烟通过。"
