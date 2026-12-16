@@ -140,6 +140,7 @@ fn help_lists_every_tool() {
         "path",
         "stat",
         "toml",
+        "url",
         "which",
         "regex",
         "search",
@@ -4561,4 +4562,99 @@ fn ini_contract_covers_read_write_dry_run_and_alias() {
 
     let (code, _, stderr) = run(&["ini", "set", "-", "server", "k", "v"]);
     assert_eq!(code, 2, "set 不接受 - 应是用法错误：{stderr}");
+}
+
+#[test]
+fn url_contract_covers_parse_query_addquery_baseurl_and_alias() {
+    let (code, stdout, stderr) = run(&[
+        "url",
+        "parse",
+        "HTTPS://Example.COM:8443/a/../b?x=1&y=two#top",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "url");
+    assert_eq!(
+        value["data"],
+        serde_json::json!({
+            "action": "parse",
+            "scheme": "https",
+            "netloc": "Example.COM:8443",
+            "path": "/a/../b",
+            "query": "x=1&y=two",
+            "fragment": "top"
+        })
+    );
+
+    let (code, stdout, stderr) = run(&["url", "parse", "https://example.com/a?x=1"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert_eq!(
+        stdout,
+        "scheme: https\nnetloc: example.com\npath: /a\nquery: x=1\nfragment: \n"
+    );
+
+    let (code, stdout, stderr) = run(&[
+        "urltool",
+        "query",
+        "https://example.com/p?b=hello+world&b=second",
+        "b",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "query");
+    assert_eq!(value["data"]["key"], "b");
+    assert_eq!(value["data"]["result"], "hello world");
+
+    let (code, stdout, _) = run(&[
+        "url",
+        "query",
+        "https://example.com/p?a=1",
+        "missing",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert!(parse_json(&stdout)["data"]["result"].is_null());
+
+    let (code, stdout, _) = run(&["url", "query", "https://example.com/p?a=1", "missing"]);
+    assert_eq!(code, 0);
+    assert_eq!(stdout, "参数不存在: missing\n");
+
+    let (code, stdout, stderr) = run(&[
+        "url",
+        "addquery",
+        "https://example.com/path?a=1#frag",
+        "b",
+        "hello world",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "addquery");
+    assert_eq!(value["data"]["key"], "b");
+    assert_eq!(
+        value["data"]["result"],
+        "https://example.com/path?a=1&b=hello+world#frag"
+    );
+
+    let (code, stdout, stderr) = run(&["url", "baseurl", "https://example.com:8443/a?x=1"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert_eq!(stdout, "https://example.com:8443\n");
+
+    let (code, stdout, _) = run(&["url", "parse", "", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "url.invalid-url");
+
+    let (code, stdout, _) = run(&["url", "query", "https://example.com/?a=%ZZ", "a", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "url.invalid-encoding");
+
+    let (code, stdout, _) = run(&["url", "baseurl", "example.com/a", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "url.missing-scheme");
+
+    let (code, stdout, _) = run(&["url", "baseurl", "https:/path", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "url.missing-netloc");
 }

@@ -1,7 +1,7 @@
 # S0003 文本与数据工具契约
 
 规格编号：S0003
-来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/env.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`
+来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/env.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`、`crates/fcmd-cli/src/tools/color.rs`、`crates/fcmd-cli/src/tools/ini.rs`、`crates/fcmd-cli/src/tools/rand.rs`、`crates/fcmd-cli/src/tools/url.rs`
 最后核对：2026-12-16
 相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)
 相关约束：H5、H6、H7
@@ -24,6 +24,30 @@
 - URL 只做百分号编解码（`+` 不转空格）；HTML 处理常见实体与数字实体；
 - ROT13 只转换 ASCII 字母；
 - 非法编码退出 4，标准输入读取失败退出 1。
+
+### `url`
+
+子命令：`parse <URL>` / `query <URL> <KEY>` / `addquery <URL> <KEY> <VALUE>` / `baseurl <URL>`。
+旧版别名 `urltool` 仍可用。零依赖严格子集：按 RFC 3986 组分切分并保留原始拼写，
+不做 WHATWG 规范化、不解析点段；scheme 统一输出小写。
+
+```json
+{"action":"parse","scheme":"https","netloc":"example.com","path":"/a","query":"x=1","fragment":"top"}
+{"action":"query","key":"x","result":"1"}
+{"action":"addquery","key":"y","value":"two","result":"https://example.com/a?x=1&y=two#top"}
+{"action":"baseurl","result":"https://example.com"}
+```
+
+- `parse`：文本依次输出 `scheme: ...` / `netloc: ...` / `path: ...` / `query: ...` / `fragment: ...` 五行；
+  空串或含换行、制表符、NUL 的 URL 退出 4（`url.invalid-url`）；
+- `query`：查询串按 `application/x-www-form-urlencoded` 解析（`+` 为空格，`%XX` 按 UTF-8 解码），
+  返回第一个同名参数的值；参数不存在时成功、文本输出 `参数不存在: KEY`、JSON `result:null`；
+  百分号编码不完整 / 非十六进制 / 解码后非 UTF-8 退出 4（`url.invalid-encoding`）；
+- `addquery`：保留原 URL 的 scheme/netloc/path/query/fragment 拼写，按原查询串追加编码后的
+  `KEY=VALUE`（重复键追加）；键值编码为 unreserved 字符不转义、空格转 `+`、其他字节转大写 `%XX`；
+- `baseurl`：要求 scheme 与 netloc 都存在，返回 `scheme://netloc`（scheme 小写，netloc 保留原大小写）；
+  缺 scheme / netloc 分别退出 4（`url.missing-scheme` / `url.missing-netloc`）；
+- `--json` 的 `data` 按动作包含 `action` 与上例字段；`parse` 不含 `result`，其余动作的结果在 `result`。
 
 ### `regex`
 

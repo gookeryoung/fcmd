@@ -73,6 +73,8 @@ pub mod text;
 pub mod toml;
 #[cfg(feature = "tool-toolchain")]
 pub mod toolchain;
+#[cfg(feature = "tool-url")]
+pub mod url;
 #[cfg(feature = "tool-wc")]
 pub mod wc;
 #[cfg(feature = "tool-which")]

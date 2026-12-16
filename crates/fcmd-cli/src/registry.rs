@@ -213,6 +213,16 @@ const CATEGORIES: &[ToolMeta] = &[
         read_only: true,
         examples: &["fcmd toml get Cargo.toml package.version"],
     },
+    #[cfg(feature = "tool-url")]
+    ToolMeta {
+        name: "url",
+        category: Category::Data,
+        read_only: true,
+        examples: &[
+            "fcmd url parse https://example.com/a?x=1",
+            "fcmd url query https://example.com/?a=1 a",
+        ],
+    },
     #[cfg(feature = "tool-yaml")]
     ToolMeta {
         name: "yaml",

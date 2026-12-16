@@ -121,6 +121,10 @@ pub enum Commands {
     #[cfg(feature = "tool-yaml")]
     #[command(visible_aliases = ["yamltool"])]
     Yaml(tools::yaml::YamlArgs),
+    /// URL 拆分、查询参数与基础 URL 提取
+    #[cfg(feature = "tool-url")]
+    #[command(visible_aliases = ["urltool"])]
+    Url(tools::url::UrlArgs),
     /// 正则匹配、查找、替换与分割
     #[cfg(feature = "tool-regex")]
     #[command(visible_aliases = ["regextool"])]
@@ -228,6 +232,8 @@ impl Commands {
             Self::Toml(_) => tools::toml::NAME,
             #[cfg(feature = "tool-yaml")]
             Self::Yaml(_) => tools::yaml::NAME,
+            #[cfg(feature = "tool-url")]
+            Self::Url(_) => tools::url::NAME,
             #[cfg(feature = "tool-regex")]
             Self::Regex(_) => tools::regex::NAME,
             #[cfg(feature = "tool-search")]
@@ -431,6 +437,8 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Toml(args) => tools::toml::run(&ctx, args),
         #[cfg(feature = "tool-yaml")]
         Commands::Yaml(args) => tools::yaml::run(&ctx, args),
+        #[cfg(feature = "tool-url")]
+        Commands::Url(args) => tools::url::run(&ctx, args),
         #[cfg(feature = "tool-regex")]
         Commands::Regex(args) => tools::regex::run(&ctx, args),
         #[cfg(feature = "tool-search")]
