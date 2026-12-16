@@ -99,7 +99,7 @@ CI 用 `scripts/ci/check-features.sh` 同时验证 full、最小、零工具与�
 - 发版 tag 形如 `v0.1.0`，与版本号严格一致。
 - 安装器按 `SHA256SUMS*.txt` 里的文件名选归档；归档、二进制与 wheel 来自同一个 tag，不引入第二条版本线（ADR 0014 D6）。
 
-`make version` 校验：每个 crate 都写 `version.workspace = true`，pyproject 没有静态版本。
+`make version`（转发到 `fcmd check version`）校验：每个 crate 都写 `version.workspace = true`，pyproject 没有静态版本。
 
 ## 构建
 

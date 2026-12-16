@@ -34,31 +34,6 @@ require() {
   done
 }
 
-# 解释器解析：优先系统 python3，其次 python，最后交给 uv。
-# Windows 上 python 常常不在 PATH，uv 是项目本来就要求的工具（uvx 分发）。
-# 注意：Windows 的 App Execution Alias 会放一个假 python3.exe 在 PATH 里，
-# 一跑就提示去 Microsoft Store 并返回非零——所以必须**实际执行一次**才算数。
-PYTHON_BIN=""
-python_usable() { "$@" -c "import sys; sys.exit(0)" >/dev/null 2>&1; }
-resolve_python() {
-  [ -n "$PYTHON_BIN" ] && return 0
-  if have python3 && python_usable python3; then
-    PYTHON_BIN=python3
-  elif have python && python_usable python; then
-    PYTHON_BIN=python
-  elif have uv; then
-    PYTHON_BIN="uv run --no-project python"
-  else
-    die "缺少可用的 Python 3.9+（或用 uv 提供一个）"
-  fi
-}
-
-run_py() {
-  resolve_python
-  # $PYTHON_BIN 可能含空格（uv run --no-project python），故意不加引号。
-  $PYTHON_BIN "$@"
-}
-
 # 列出本次改动涉及的路径（已跟踪 + 未跟踪），用于让门禁按路径跳过无判别力的步骤。
 changed_paths() {
   { git diff --name-only; git diff --cached --name-only; git ls-files --others --exclude-standard; } 2>/dev/null | sort -u
@@ -72,7 +47,7 @@ fcmd 任务入口（make <目标>）
 
 开发
   make preflight          开工体检：工具链 + 脏工作区 + 快速门禁
-  make check-fast         内环门禁：文档 / 台账 / ADR + fmt + clippy（不含测试）
+  make check-fast         内环门禁：文档 / 台账 / 版本 / ADR / 命令 + fmt + clippy（不含测试）
   make check              完整门禁：check-fast + cargo test
   make doc-lint           文档门禁：链接 / 锚点 / 表格列数 / 引用 / 体积（fcmd check docs）
   make adr                ADR 一览：只列未落地的期（fcmd adr，首次会编译）
@@ -96,7 +71,7 @@ fcmd 任务入口（make <目标>）
   make installer-smoke    安装器冒烟（Linux：正常安装 + 三种拒绝路径）
 
 版本
-  make version            校验版本只有一个源（Cargo.toml 的 [workspace.package]）
+  make version            校验版本只有一个源（Cargo.toml 的 [workspace.package]；即 fcmd check version）
   make bump               默认升 patch，同步 workspace 版本与 Cargo.lock
   make bump V=0.2.0       指定版本号
   make bump V=0.2.0 DRY=1 预演，不写盘
@@ -110,7 +85,8 @@ EOF
 }
 
 cmd_version() {
-  run_py scripts/verify_version.py
+  require cargo
+  cargo run --quiet -p fcmd-cli -- check version
 }
 
 cmd_bump() {
@@ -138,8 +114,19 @@ cmd_doctor() {
   else
     warn "缺少 uv：无法验证 uvx 分发路径（make wheel 会失败）"
   fi
-  resolve_python
-  printf '%s    %-6s %s%s\n' "$DIM" "python" "$($PYTHON_BIN --version 2>&1)"
+  local py=""
+  if have python3 && python3 -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
+    py=python3
+  elif have python && python -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
+    py=python
+  fi
+  if [ -n "$py" ]; then
+    printf '%s    %-6s %s%s\n' "$DIM" "python" "$($py --version 2>&1)" "$OFF"
+  elif have uv; then
+    printf '%s    %-6s %s%s\n' "$DIM" "python" "$(uv run --no-project python --version 2>&1)" "$OFF"
+  else
+    warn "缺少可用的 Python：PyO3 构建需要 3.10+（或用 uv 提供一个）"
+  fi
   [ "$missing" = 0 ] || return 3
   return 0
 }
@@ -264,38 +251,42 @@ _gate_record() {
 cmd_gate_report() {
   local f=".dev/gate-timings.jsonl"
   [ -f "$f" ] || { info "还没有记录（先跑一次 make check-fast）。"; return 0; }
-  run_py - "$f" <<'PY'
-import json
-import sys
-
-rows = []
-for line in open(sys.argv[1], encoding="utf-8"):
-    line = line.strip()
-    if not line:
-        continue
-    try:
-        rows.append(json.loads(line))
-    except json.JSONDecodeError:
-        continue
-
-if not rows:
-    print("没有可解析的记录")
-    raise SystemExit(0)
-
-times = sorted(row["total_ms"] for row in rows)
-
-
-def percentile(q: float) -> int:
-    return times[min(len(times) - 1, int(q * len(times)))]
-
-
-print(
-    f"运行 {len(rows)} 次  最近 {rows[-1]['total_ms']} ms  "
-    f"p50 {percentile(0.5)} ms  p90 {percentile(0.9)} ms  最慢 {times[-1]} ms"
-)
-for row in rows[-5:]:
-    print(f"  {row['at']}  {row['total_ms']:>6} ms  {row['steps']}")
-PY
+  # 纯 awk：不依赖 Python；解析失败的行直接跳过，行为与旧实现一致。
+  awk '
+    {
+      if (!match($0, /"at":"[^"]*"/)) next
+      at = substr($0, RSTART + 6, RLENGTH - 7)
+      if (!match($0, /"total_ms":[0-9]+/)) next
+      total = substr($0, RSTART + 11, RLENGTH - 11) + 0
+      if (match($0, /"steps":"[^"]*"/)) {
+        steps = substr($0, RSTART + 9, RLENGTH - 10)
+      } else {
+        steps = ""
+      }
+      n += 1
+      ats[n] = at
+      totals[n] = total
+      labels[n] = steps
+    }
+    END {
+      if (n == 0) {
+        print "没有可解析的记录"
+        exit 0
+      }
+      for (i = 1; i <= n; i++) sorted[i] = totals[i]
+      for (i = 1; i <= n; i++)
+        for (j = i + 1; j <= n; j++)
+          if (sorted[j] < sorted[i]) {
+            tmp = sorted[i]; sorted[i] = sorted[j]; sorted[j] = tmp
+          }
+      p50 = int(0.5 * n) + 1; if (p50 > n) p50 = n
+      p90 = int(0.9 * n) + 1; if (p90 > n) p90 = n
+      printf "运行 %d 次  最近 %d ms  p50 %d ms  p90 %d ms  最慢 %d ms\n", n, totals[n], sorted[p50], sorted[p90], sorted[n]
+      start = n - 4; if (start < 1) start = 1
+      for (i = start; i <= n; i++)
+        printf "  %s  %6d ms  %s\n", ats[i], totals[i], labels[i]
+    }
+  ' "$f"
 }
 
 cmd_wheel() {

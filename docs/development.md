@@ -20,7 +20,7 @@ Windows 上 `make` 必须能找到 Git for Windows 的 `bash.exe`；`Makefile` �
 
 ```bash
 make preflight      # 工具链 + 脏工作区 + 快速门禁，一条命令回答「能不能开工」
-make check-fast     # 内环：文档 / 台账 / ADR + fmt + clippy（首次编译约 2–4 分钟，之后增量）
+make check-fast     # 内环：文档 / 台账 / 版本 / ADR / 命令 + fmt + clippy（首次编译约 2–4 分钟，之后增量）
 make check          # 提交前：check-fast + cargo test
 make adr            # ADR 未落地项一览（只读，不参与门禁；由 fcmd adr 提供）
 fcmd release        # 发版预演（只读）；--apply 一次跑完全部步骤，见 docs/releasing.md

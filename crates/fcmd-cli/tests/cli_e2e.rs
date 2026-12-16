@@ -2869,6 +2869,12 @@ const CHECK_LEDGER: &str = "# 硬约束台账\n\n| # | 约束 | 校验 | 来源 
 
 const CHECK_MAKE: &str = "case \"$CMD\" in\n  check) cmd_check ;;\n  *) exit 2 ;;\nesac\n";
 
+const CHECK_CARGO: &str = "[workspace]\nmembers = []\n\n[workspace.package]\nversion = \"0.1.0\"\n";
+
+const CHECK_PYPROJECT: &str = "[project]\nname = \"fcmd\"\ndynamic = [\"version\"]\n";
+
+const CHECK_CRATE: &str = "[package]\nname = \"fcmd\"\nversion.workspace = true\n";
+
 const CHECK_ADR: &str = "# ADR 0001: 示例决策\n\nStatus: Accepted\n\n## 落地状态\n\n| 期 | 状态 | 代码落点 | 测试 | 提交 |\n| --- | --- | --- | --- | --- |\n| P0 | 未开始 | `README.md` | — | — |\n\n## 交接\n\n- 当前阶段：P0\n- 下一步：实现\n";
 
 fn check_root(name: &str, readme: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -2893,6 +2899,11 @@ fn check_passes_on_clean_docs_and_ledger() {
             ("docs/CONSTRAINTS.md", CHECK_LEDGER),
             ("scripts/make.sh", CHECK_MAKE),
             ("docs/adr/0001-demo.md", CHECK_ADR),
+            ("Cargo.toml", CHECK_CARGO),
+            ("crates/fcmd-core/Cargo.toml", CHECK_CRATE),
+            ("crates/fcmd-cli/Cargo.toml", CHECK_CRATE),
+            ("crates/fcmd-py/Cargo.toml", CHECK_CRATE),
+            ("pyproject.toml", CHECK_PYPROJECT),
         ],
     );
 
@@ -2909,13 +2920,70 @@ fn check_passes_on_clean_docs_and_ledger() {
         .iter()
         .map(|check| check["id"].as_str().unwrap_or_default())
         .collect();
-    assert_eq!(ids, ["docs", "constraints", "adr", "commands"]);
+    assert_eq!(ids, ["docs", "constraints", "version", "adr", "commands"]);
     // README.md + docs/CONSTRAINTS.md + docs/adr/0001-demo.md
     assert_eq!(checks[0]["checked"], 3);
     assert_eq!(checks[1]["checked"], 1);
-    assert_eq!(checks[2]["checked"], 1);
+    // Cargo.toml + 3 个 crate + pyproject.toml
+    assert_eq!(checks[2]["checked"], 5);
+    assert_eq!(checks[3]["checked"], 1);
     // README.md + docs/CONSTRAINTS.md 会被命令门禁扫描但无需解析出命令。
-    assert_eq!(checks[3]["checked"], 2);
+    assert_eq!(checks[4]["checked"], 2);
+}
+
+#[test]
+fn check_version_reports_manual_version() {
+    let root = check_root(
+        "version-broken",
+        "# 示例\n",
+        &[
+            ("Cargo.toml", CHECK_CARGO),
+            ("crates/fcmd-core/Cargo.toml", CHECK_CRATE),
+            (
+                "crates/fcmd-cli/Cargo.toml",
+                "[package]\nname = \"fcmd-cli\"\nversion = \"0.1.0\"\n",
+            ),
+            ("crates/fcmd-py/Cargo.toml", CHECK_CRATE),
+            ("pyproject.toml", CHECK_PYPROJECT),
+        ],
+    );
+
+    let (code, stdout, _) = run(&[
+        "check",
+        "version",
+        "--root",
+        root.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 5);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "check_failed");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert_eq!(details[0]["check"], "version");
+    assert_eq!(details[0]["rule"], "inherit");
+    assert_eq!(details[0]["file"], "crates/fcmd-cli/Cargo.toml");
+}
+
+#[test]
+fn check_version_without_pyproject_is_precondition() {
+    let root = check_root(
+        "version-no-pyproject",
+        "# 示例\n",
+        &[("Cargo.toml", CHECK_CARGO)],
+    );
+
+    let (code, stdout, _) = run(&[
+        "check",
+        "version",
+        "--root",
+        root.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 3, "缺 pyproject 是前置条件不满足");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "precondition");
 }
 
 #[test]
