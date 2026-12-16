@@ -53,7 +53,7 @@ P0 骨架完成后需要先把「怎么被使用、被谁使用、什么时候�
 | --- | --- | --- |
 | 元数据 | wheel 内 `License-Expression: MIT`、`License-File: LICENSE` | `make wheel-smoke` 后检查 `dist/*.whl` |
 | 构建 | Windows / Linux 矩阵不出现 macOS | `.github/workflows/release-wheels.yml` |
-| 行为 | `fcmd --version` 与 README 口径一致 | `crates/fcmd-cli/tests/cli_e2e.rs` |
+| 行为 | `fcmd --version` 与 README 口径一致 | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
 | 发布 | tag 触发后 PyPI 出现对应文件，PR / push 无发布动作 | 流水线记录（人工核对） |
 
 ## 分期

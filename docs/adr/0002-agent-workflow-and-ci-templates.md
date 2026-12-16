@@ -19,7 +19,7 @@ fcmd 从空目录起步，需要一套能约束人和 agent 的流程：怎么�
 |---|---|---|---|---|---|
 | D1 | 治理结构 | 沿用 AGENTS.md + `docs/adr/` + `docs/specs/` 三层，不另起一套 | speeda 已验证「规则 / 决策 / 现状」分开维护能防漂移 | 只写一份 README：规则、决策、现状混在一起，读者无法判断哪段可信 | `AGENTS.md`、`docs/adr/README.md` |
 | D2 | 角色协作 | 规划 / 实现 / 审查 / 环境 / 发布五张操作卡，一个任务只有一个写入者 | 并行改同一文件是最高频的协作事故 | 不设角色：agent 既写又自证审查，问题不会被发现 | `.agents/skills/*/SKILL.md` |
-| D3 | 门禁脚本语言 | 把 Node `.mjs` 改成 Python 标准库脚本 | CI 的 `python:3.13-slim` 直接能跑，不新增运行时；治理脚本无第三方包 | 保留 Node：多一个运行时、多一份依赖面；用 Rust 写治理脚本：每次门禁都要编译 | `scripts/check_constraints.py`、`scripts/check_docs.py`、`crates/fcmd-cli/src/tools/adr.rs` |
+| D3 | 门禁脚本语言 | 把 Node `.mjs` 改成 Python 标准库脚本 | CI 的 `python:3.13-slim` 直接能跑，不新增运行时；治理脚本无第三方包 | 保留 Node：多一个运行时、多一份依赖面；用 Rust 写治理脚本：每次门禁都要编译 | `scripts/check_constraints.py`、`scripts/check_docs.py`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs` |
 | D4 | 门禁分级 | 在 L0 文档 / L1 配置 / L2 代码之外增加 L3 分发 | wheel 打不出来、装不上，是 PyO3 项目最容易「本地绿、用户红」的环节 | 只保留 L0–L2：分发包坏了要到发版才发现 | `AGENTS.md` §3.2、`scripts/make.sh` |
 | D5 | CI 分工 | CNB 跑门禁、Linux wheel、sdist 与 PyPI 的 Linux 组；GitHub 只负责 Windows / 交叉 wheel、PyPI 的其余三类与审计 | 两个平台都跑全门禁会重复且慢；各管一段，边界清楚 | 两边都跑全量：成本翻倍；只用一个平台：拿不到另一平台的产物 | `.cnb.yml`、`.github/workflows/` |
 | D6 | 提交策略 | 门禁全绿后同一轮提交并推送；多步改动攒一次 push | 避免把五次微调推成五条 CI；提交是默认动作，不需要逐次请示 | 每改一个文件就推：CI 排队、历史噪音大 | `AGENTS.md` §6.2 |
@@ -95,7 +95,7 @@ pre-commit 只跑治理三件套与 `cargo fmt --check`，不跑全量测试，�
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `scripts/ci/governance.sh`、`crates/fcmd-cli/src/tools/check.rs`（文档 / 台账规则自 [ADR 0020](0020-check-command.md) 起下沉到 CLI，原两份 Python 脚本已删除；ADR 校验自 [ADR 0015](0015-adr-command-and-check.md) 起改为 `crates/fcmd-cli/src/tools/adr.rs`） | `scripts/ci/governance.sh`、`crates/fcmd-cli/tests/check_repo.rs` | `803b781` |
+| P0 | 已落地 | `scripts/ci/governance.sh`、`crates/fcmd-cli/src/tools/repo/check/mod.rs`（文档 / 台账规则自 [ADR 0020](0020-check-command.md) 起下沉到 CLI，原两份 Python 脚本已删除；ADR 校验自 [ADR 0015](0015-adr-command-and-check.md) 起改为 `crates/fcmd-cli/src/tools/repo/adr/mod.rs`） | `scripts/ci/governance.sh`、`crates/fcmd-cli/tests/check_repo.rs` | `803b781` |
 
 ## 交接（会话结束更新）
 

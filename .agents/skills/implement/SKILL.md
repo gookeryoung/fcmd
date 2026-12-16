@@ -15,9 +15,11 @@ description: Use when implementing a confirmed fcmd change. Follow existing patt
 
 1. **拆步**：S2 按 ADR 的分期（P0 → P1 → P2）推进，每期一个内聚改动。
 2. **沿用现有模式**：错误处理、模块划分、命名、测试位置都以邻近代码为准
-   （新工具照 `crates/fcmd-cli/src/tools/hash.rs` 抄）。
+   （新工具照同分类的 `crates/fcmd-cli/src/tools/<分类>/` 邻居抄，并在 `tools/mod.rs` 的
+   `tools!` 单表登记；跨工具助手放 `tools/` 根的共享模块）。
 3. **最小 diff**：只改与任务相关的行；不顺手重排、重命名或格式化无关代码。
-4. **测试同轮**：单元测试与代码同文件；CLI 行为加 `crates/fcmd-cli/tests/cli_e2e.rs`。
+4. **测试同轮**：单元测试与代码同文件；CLI 行为按领域加在
+   `crates/fcmd-cli/tests/cli_e2e/<domain>.rs`（共享助手在 `common/mod.rs`）。
    测试必须隔离 `FCMD_HOME`，不联网（H7）。
 5. **内环**：每改完跑 `make check-fast`；红了先修根因，不堆代码。
 6. **分发面**：动了 `pyproject.toml` / `crates/fcmd-py` / `python/` 时跑 `make wheel-smoke`

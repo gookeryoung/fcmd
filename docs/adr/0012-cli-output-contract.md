@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-14
-Related: `crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/tests/cli_e2e.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)
+Related: `crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)
 
 ## 背景
 
@@ -58,8 +58,8 @@ FcmdError → ExitCode（fcmd-core）→ fcmd_cli::run 返回 i32
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
 | 单元 | 退出码表、`FcmdError` 分类、信封序列化 | `crates/fcmd-core/src/error.rs`、`output.rs` |
-| E2E | 七个工具 `--json` 均为合法信封；未知子命令退出 2；缺文件退出 1；坏配置退出 3；非法 JSON 退出 4 | `crates/fcmd-cli/tests/cli_e2e.rs` |
-| E2E | 坏配置下 `fcmd tools --json` 的 `tool` 为 `tools` | `crates/fcmd-cli/tests/cli_e2e.rs` |
+| E2E | 七个工具 `--json` 均为合法信封；未知子命令退出 2；缺文件退出 1；坏配置退出 3；非法 JSON 退出 4 | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
+| E2E | 坏配置下 `fcmd tools --json` 的 `tool` 为 `tools` | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
 | wheel | 同一命令在 wheel 与二进制下信封字段一致 | `scripts/ci/wheel-smoke.sh` 的 binary/wheel 对照 |
 
 ## 分期
@@ -79,8 +79,8 @@ FcmdError → ExitCode（fcmd-core）→ fcmd_cli::run 返回 i32
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `36b6811` |
-| P1 | 已落地 | `crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `2634374` |
+| P0 | 已落地 | `crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/tests/cli_e2e/main.rs` | `36b6811` |
+| P1 | 已落地 | `crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/tests/cli_e2e/main.rs` | `2634374` |
 
 补充（2026-12-14）：`tools` 的 `data.tools[]` 新增稳定字段 `category`（`builtin` / `dev` / `text` / `image`），
 属于 I1 允许的兼容扩展；人读索引按分类着色，口径见 S0001「命令分类与颜色」。信封字段与退出码未变，

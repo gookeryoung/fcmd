@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-14
-Related: `crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-core/src/output.rs`、`scripts/make.sh`、`scripts/ci/governance.sh`、`.cnb.yml`、[S0001](../specs/0001-cli-contract.md)、[ADR 0012](0012-cli-output-contract.md)、[docs/adr/README.md](README.md)
+Related: `crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-core/src/output.rs`、`scripts/make.sh`、`scripts/ci/governance.sh`、`.cnb.yml`、[S0001](../specs/0001-cli-contract.md)、[ADR 0012](0012-cli-output-contract.md)、[docs/adr/README.md](README.md)
 
 ## 背景
 
@@ -18,10 +18,10 @@ fcmd 已经是「一个入口、一套退出码、每个工具都有 `--json`」
 
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 | --- | --- | --- | --- | --- | --- |
-| D1 | 规则载体 | 唯一实现放进 `fcmd adr`（Rust），仓库内不再保留 ADR 脚本 | 一套实现可跨项目复用；不依赖解释器；`--json` 天然可用（H5） | 保留 Python 脚本 + 另做 CLI：两套规则必然漂移；只做视图不做校验：其他项目仍要拷脚本 | `crates/fcmd-cli/src/tools/adr.rs` |
-| D2 | 命令面 | `fcmd adr` 是视图，`fcmd adr check` 是门禁，二者共用 `--root` / `--dir` | 视图永远成功、校验可失败，两种退出语义分开；子命令比开关好读 | 单命令加 `--check`：一个命令两种成败口径；`adr status` 子命令：默认动作多一层没收益 | `crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs` |
+| D1 | 规则载体 | 唯一实现放进 `fcmd adr`（Rust），仓库内不再保留 ADR 脚本 | 一套实现可跨项目复用；不依赖解释器；`--json` 天然可用（H5） | 保留 Python 脚本 + 另做 CLI：两套规则必然漂移；只做视图不做校验：其他项目仍要拷脚本 | `crates/fcmd-cli/src/tools/repo/adr/mod.rs` |
+| D2 | 命令面 | `fcmd adr` 是视图，`fcmd adr check` 是门禁，二者共用 `--root` / `--dir` | 视图永远成功、校验可失败，两种退出语义分开；子命令比开关好读 | 单命令加 `--check`：一个命令两种成败口径；`adr status` 子命令：默认动作多一层没收益 | `crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs` |
 | D3 | 失败载荷 | 校验不通过返回 `ok:false`、`kind:"data"`（退出 4），`error` 增可选 `details[]`（`level` / `rule` / `file` / `phase` / `message`） | `ok` 仍是唯一成败判据；明细可被 agent 直接消费；顶层信封字段不变（H5） | 明细拼进 `message`：不可解析；`problems` 放 `data` 但退出 4：`ok` 与退出码互相矛盾；新增退出码 5：改 ABI 收益为零（H6） | `crates/fcmd-core/src/output.rs`、S0001 |
-| D4 | 规则口径 | 合并 speeda 九项与 fcmd 八项，补文件名 / 编号 / 标题一致性；「已落地」要求落点存在且提交非空；不调 git | 两版取并集才叫同一套规则；不依赖 git 才能在任意快照与浅克隆里跑 | `git cat-file` 校验 sha：引入外部进程、浅克隆下会误判 | `crates/fcmd-cli/src/tools/adr.rs` |
+| D4 | 规则口径 | 合并 speeda 九项与 fcmd 八项，补文件名 / 编号 / 标题一致性；「已落地」要求落点存在且提交非空；不调 git | 两版取并集才叫同一套规则；不依赖 git 才能在任意快照与浅克隆里跑 | `git cat-file` 校验 sha：引入外部进程、浅克隆下会误判 | `crates/fcmd-cli/src/tools/repo/adr/mod.rs` |
 | D5 | 仓库自举 | `make adr` / `make adr-check` 改调 `cargo run`，删除两个脚本，ADR 移出 pre-commit，CI 新增独立 `ci-adr` 流水线 | docs-only 提交必须保持秒级；钩子必须在几秒内；ADR 校验需要 Rust 工具链 | 治理阶段换 rust 镜像：docs-only 从秒级变分钟级；保留 Python 作对照真源：等于两套实现 | `scripts/make.sh`、`scripts/ci/governance.sh`、`.cnb.yml` |
 | D6 | 兼容 | `error.details` 按兼容扩展处理，随下次发版升 minor；顶层字段与 `kind` 语义不变 | 老消费方忽略未知字段即可；不构成破坏性变更 | 升 major：没有破坏面，纯噪音 | S0001 |
 
@@ -128,8 +128,8 @@ fcmd adr new <slug> [--root DIR] [--dir DIR] [--title TEXT] [--date YYYY-MM-DD]
 
 ## 测试清单
 
-- 单元（`crates/fcmd-cli/src/tools/adr.rs`）：章节切分、表格解析、编号 / 标题一致性、状态机、路径提取与归一、BOM / CRLF、空表、缺表头；起草侧的 slug / 日期形状、编号分配、模板渲染（含无 `Date` 行）、模板与 `docs/adr/TEMPLATE.md` 逐字对齐。
-- CLI E2E（`crates/fcmd-cli/tests/cli_e2e.rs`）：`fcmd adr --json` 的 `summary` 与稳定 id；`adr check` 通过 0 / 失败 4 且 `details[].rule` 正确；`--dir` 不存在退 3；`--json` 输出不含 ANSI；`adr init` 幂等、`adr new` 编号递增、新草稿能过 `check`、非法 slug 退 4。
+- 单元（`crates/fcmd-cli/src/tools/repo/adr/mod.rs`）：章节切分、表格解析、编号 / 标题一致性、状态机、路径提取与归一、BOM / CRLF、空表、缺表头；起草侧的 slug / 日期形状、编号分配、模板渲染（含无 `Date` 行）、模板与 `docs/adr/TEMPLATE.md` 逐字对齐。
+- CLI E2E（`crates/fcmd-cli/tests/cli_e2e/main.rs`）：`fcmd adr --json` 的 `summary` 与稳定 id；`adr check` 通过 0 / 失败 4 且 `details[].rule` 正确；`--dir` 不存在退 3；`--json` 输出不含 ANSI；`adr init` 幂等、`adr new` 编号递增、新草稿能过 `check`、非法 slug 退 4。
 - 仓库自检（`crates/fcmd-cli/tests/adr_repo.rs`）：本仓库 `docs/adr` 校验通过。
 - L3（发版前手动）：`make wheel-smoke` 后 `uvx fcmd adr check`。
 - 手动：Windows PowerShell（无 bash）跑通视图、校验与起草。
@@ -152,9 +152,9 @@ fcmd adr new <slug> [--root DIR] [--dir DIR] [--title TEXT] [--date YYYY-MM-DD]
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 已落地 | `crates/fcmd-cli/src/tools/adr.rs` | `crates/fcmd-cli/tests/cli_e2e.rs`、`crates/fcmd-cli/tests/adr_repo.rs` | `b69eed5` |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/repo/adr/mod.rs` | `crates/fcmd-cli/tests/cli_e2e/main.rs`、`crates/fcmd-cli/tests/adr_repo.rs` | `b69eed5` |
 | P1 | 已落地 | `.cnb.yml` | `ci-adr 首跑全绿（cnb-d0u-1k9qiuohp）` | `a008d71` |
-| P2 | 已落地 | `crates/fcmd-cli/src/tools/adr.rs`、`docs/adr/TEMPLATE.md` | `crates/fcmd-cli/tests/cli_e2e.rs` | `8d50f3d` |
+| P2 | 已落地 | `crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`docs/adr/TEMPLATE.md` | `crates/fcmd-cli/tests/cli_e2e/main.rs` | `8d50f3d` |
 
 ## 交接（会话结束更新）
 

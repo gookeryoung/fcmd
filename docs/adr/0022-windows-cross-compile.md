@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-16
-Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build-windows.sh`、`scripts/ci/windows-smoke.sh`、[S0002](../specs/0002-distribution.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0021](0021-pypi-single-writer.md)
+Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`scripts/ci/build-windows.sh`、`scripts/ci/windows-smoke.sh`、[S0002](../specs/0002-distribution.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0021](0021-pypi-single-writer.md)
 
 ## 背景
 
@@ -24,7 +24,7 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 |---|---|---|---|---|---|
 | D1 | Windows 构建归属 | 新增 CNB `release-windows` 流水线：wheel 与二进制都在 `cnb:arch:amd64` 的 bookworm 节点交叉编译；本机 `--publish` 不再编译、签名或上传 Release 附件 | 用户明确要求避免本机编译；纯 Rust 依赖 + 交叉工具链已成熟 | 保留本机补发：每次发版仍需 Windows 机器，用户明确否决；继续 `windows-gnu`：产物不是 MSVC ABI，不能沿用 msvc 标签 | `.cnb.yml`、`scripts/ci/build-windows.sh` |
-| D2 | 交叉编译工具链 | `rust:1.100.0-bookworm` + apt `llvm` / `clang` / `lld` / `zip`（bookworm 的 `clang` 包没有 `clang-cl` 文件，脚本用同名 symlink 让 `clang` 以 MSVC 兼容模式运行）+ `rustup target add x86_64-pc-windows-msvc` + 固定版本 `cargo-xwin 0.25.0` + `uvx maturin>=1.9,<2.0`；交叉构建不注入宿主 `PYO3_PYTHON` | maturin 内置 xwin；pyo3 raw-dylib 不需导入库 | 自行拼 lld-link 与 SDK 路径：重复 cargo-xwin 的维护面；用本机 Visual Studio 工具链：违背避免本机编译 | `scripts/ci/build-windows.sh`、`crates/fcmd-cli/src/tools/release.rs` |
+| D2 | 交叉编译工具链 | `rust:1.100.0-bookworm` + apt `llvm` / `clang` / `lld` / `zip`（bookworm 的 `clang` 包没有 `clang-cl` 文件，脚本用同名 symlink 让 `clang` 以 MSVC 兼容模式运行）+ `rustup target add x86_64-pc-windows-msvc` + 固定版本 `cargo-xwin 0.25.0` + `uvx maturin>=1.9,<2.0`；交叉构建不注入宿主 `PYO3_PYTHON` | maturin 内置 xwin；pyo3 raw-dylib 不需导入库 | 自行拼 lld-link 与 SDK 路径：重复 cargo-xwin 的维护面；用本机 Visual Studio 工具链：违背避免本机编译 | `scripts/ci/build-windows.sh`、`crates/fcmd-cli/src/tools/repo/release/mod.rs` |
 | D3 | 产物标签与打包 | 目标三元组原样为 `x86_64-pc-windows-msvc`，wheel 标签 `win_amd64`；Linux 侧用 `zip -j` 把 `fcmd.exe` / `README.md` / `LICENSE` 平铺到归档根，布局与 Windows 上 `Compress-Archive` 一致 | 产物真为 MSVC ABI，不是改名冒充（ADR 0011 I2）；安装器按归档根找 `fcmd.exe` | 手工改 gnu 产物的文件名：违反 H11 / ADR 0011 I2；沿用 PowerShell 打包：Linux 节点没有 PowerShell | `release.rs` 的 `build_wheel` / `build_binary` |
 | D4 | 跨平台冒烟 | `release-windows` 增加 `smoke` stage（`debian:trixie` 的 Wine 10，bookworm 的 Wine 8 缺 `bcryptprimitives.dll`）：Wine + Windows embeddable Python 3.10.11，核对 PE32+ x86-64、wheel 标签、import、`python -m fcmd`、`tools --json` 全集、`fcmd.api`，并做 17 组 binary/wheel 同源对照；不过就不签名、不上传 | 交叉产物必须证明「装得上、跑得动、与二进制同源」（H3）；Python 3.10 是 abi3 最低版本；Rust 1.100 / getrandom 0.3 产物的静态导入需要 Windows 10+ 的 `bcryptprimitives.dll` | 只检查文件结构：挡不住缺 DLL 导入与运行期差异；只靠真实 Windows 人工：每版都要人、无法挡回归 | `scripts/ci/windows-smoke.sh`、`.cnb.yml` |
 | D5 | 本机 `--publish` | 只做 PyPI 单写者：等 15 个附件齐 → 取回 Release 上的 11 个文件 → 按四份 `SHA256SUMS*.txt` 校验 → 一次 `uv publish` 5 个文件 → 回查 PyPI；无 PyPI 凭据时只核对 Release 附件并跳过 `collect` / `pypi` / `verify`；不再要求 Windows 或 minisign | 保留 ADR 0021 的「半个版本不上 PyPI」；去掉本机构建依赖 | 让 CNB 直接写 PyPI：ADR 0021 已否决（多流水线竞态会把版本发成半个） | `release.rs` 的 `publish` / `publish_steps_planned` |
@@ -92,7 +92,7 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build
 
 ## 测试清单
 
-- 单元（`crates/fcmd-cli/src/tools/release.rs`）：`publish_plan_waits_for_release_before_touching_pypi`（三步顺序与
+- 单元（`crates/fcmd-cli/src/tools/repo/release/mod.rs`）：`publish_plan_waits_for_release_before_touching_pypi`（三步顺序与
   15 附件/5 文件文案）、`publish_without_pypi_credentials_skips_collect_publish_and_verify`、
   `cross_target_helpers_resolve_and_reject_unknown_triples`（`resolve_target` / `is_cross_compile` / `archive_spec`）。
 - 脚本语法：`bash -n scripts/ci/build-windows.sh scripts/ci/windows-smoke.sh`。
@@ -124,7 +124,7 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `.cnb.yml`、`scripts/ci/build-windows.sh`、`scripts/ci/windows-smoke.sh`、`crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/src/tools/release.rs` 的 `mod tests` | `b71c81c` |
+| P0 | 已落地 | `.cnb.yml`、`scripts/ci/build-windows.sh`、`scripts/ci/windows-smoke.sh`、`crates/fcmd-cli/src/tools/repo/release/mod.rs` | `crates/fcmd-cli/src/tools/repo/release/mod.rs` 的 `mod tests` | `b71c81c` |
 | P0 实跑修复 | 已落地 | `.cnb.yml`、`scripts/ci/build-windows.sh`、`scripts/ci/windows-smoke.sh` | v0.5.5 tag 实跑 + 真机 `make wheel-smoke` / `install.ps1` | `bb7e0e4` |
 
 ## 交接（会话结束更新）

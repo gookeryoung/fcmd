@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-16
-Related: `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/process.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、[S0001](../specs/0001-cli-contract.md)
+Related: `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/process.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/data/csv.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs`、[S0001](../specs/0001-cli-contract.md)
 
 ## 背景
 
@@ -15,9 +15,9 @@ Related: `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/process.rs`、
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 | --- | --- | --- | --- | --- | --- |
 | D1 | 原子写盘接口 | 在 `fcmd_core::fsutil` 提供 `write_atomic(path, content)`：同目录临时文件 `.name.fcmd-tmp-{pid}-{seq}`，写入后 `sync`；Unix 用 `rename` 原子替换并拷贝原权限；Windows 目标为普通文件时走「目标改备份名 → 临时文件落位 → 删备份」，目标为目录直接失败并清理临时文件 | 同目录 rename 保证同卷原子；临时文件加 pid/序号避免并发冲突；Windows 替换语义显式处理 | ①`fs::write` 直接覆盖：崩溃留半文件；②写到系统临时目录再 rename：跨卷时不是原子操作；③引入第三方原子写 crate：接口很小，无需新增依赖 | `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/lib.rs` |
-| D2 | 写盘迁移与格式保留 | 迁移 `config` 编辑、`csv` 写表、`adr` 的 init/new、`release` 的状态 / 说明写盘到 `write_atomic`；config 编辑保留 BOM 与 CRLF；CSV 目标已有 CRLF 时输出保留 CRLF | 这些是用户配置与生成产物，最怕半写坏文件；保留既有字节风格避免无意 diff；原子性由 core 一处实现 | ①只迁移 config：CSV / ADR / release 仍可能半写；②统一强制 LF：破坏 Windows 用户文件与既有 diff；③保留直接写盘作为兼容路径：两套行为长期漂移 | `crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs` |
+| D2 | 写盘迁移与格式保留 | 迁移 `config` 编辑、`csv` 写表、`adr` 的 init/new、`release` 的状态 / 说明写盘到 `write_atomic`；config 编辑保留 BOM 与 CRLF；CSV 目标已有 CRLF 时输出保留 CRLF | 这些是用户配置与生成产物，最怕半写坏文件；保留既有字节风格避免无意 diff；原子性由 core 一处实现 | ①只迁移 config：CSV / ADR / release 仍可能半写；②统一强制 LF：破坏 Windows 用户文件与既有 diff；③保留直接写盘作为兼容路径：两套行为长期漂移 | `crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/data/csv.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs` |
 | D3 | 外部命令进程层 | 在 `fcmd_core::process` 提供 `ProcessOutput`（`code` / `timed_out` / `stdout` / `stderr`）、`output` / `output_with_timeout` 与 `CommandOutputExt::fcmd_output`；stdin 固定关闭；stdout/stderr 各起线程 `read_to_end`；每 10ms `try_wait` 轮询；默认 300 秒超时，超时 `kill` + `wait` | 关闭 stdin 防交互挂起；双线程读管道防死锁；300 秒兼容慢机构建又避免永久挂起；trait 让现有链式 `Command` 调用最小 diff 迁移 | ①继续裸 `Command::output()`：无超时、无 stdin 关闭；②只加超时不读管道：大输出死锁；③引入 async 运行时：违反 P0 不引入异步运行时与启动预算 | `crates/fcmd-core/src/process.rs`、`crates/fcmd-core/src/lib.rs` |
-| D4 | 迁移范围与异常路径 | `git`、`release` 与 `toolchain` 的捕获输出调用迁移到进程层；`git` 失败时对 `timed_out` 给出明确提示并带超时秒数；`release` 的短时间内探针 `.status()` 与需要向 stdin 写入的 `git credential fill`（`spawn` + `wait_with_output`）保留原路径 | 捕获输出是高风险阻塞点；`.status()` 探针本身不读取输出且短命；credential fill 必须保留 stdin 管道，不能套用「stdin 关闭」的通用层 | ①为了统一强改 credential fill：会破坏凭据输入协议；②把所有 `.status()` 都包一层：收益低且可能改变交互命令行为；③只在 git 层加超时：release 的 curl/uv 仍会挂死 | `crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs` |
+| D4 | 迁移范围与异常路径 | `git`、`release` 与 `toolchain` 的捕获输出调用迁移到进程层；`git` 失败时对 `timed_out` 给出明确提示并带超时秒数；`release` 的短时间内探针 `.status()` 与需要向 stdin 写入的 `git credential fill`（`spawn` + `wait_with_output`）保留原路径 | 捕获输出是高风险阻塞点；`.status()` 探针本身不读取输出且短命；credential fill 必须保留 stdin 管道，不能套用「stdin 关闭」的通用层 | ①为了统一强改 credential fill：会破坏凭据输入协议；②把所有 `.status()` 都包一层：收益低且可能改变交互命令行为；③只在 git 层加超时：release 的 curl/uv 仍会挂死 | `crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs` |
 | D5 | 契约记录 | S0001 增加「写盘与外部命令」小节：整文件改写走同目录临时文件 + 同步落盘 + 原子替换，失败清理临时文件并保留权限 / BOM / 换行；外部命令统一 stdin 关闭、默认 300 秒超时、超时终止并返回可读失败说明 | 用户可观察的可靠性与超时语义属于 CLI 契约的一部分；同轮更新防止规格书漂移 | ①只在代码注释说明：用户与测试无法依赖；②把超时做成全局 CLI 参数：新增契约面且默认值仍需固定 | S0001、`crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/process.rs` |
 
 ## 不变量
@@ -78,8 +78,8 @@ pub struct ProcessOutput {
 
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
-| 单元 | `write_atomic` 新建 / 覆盖 / 失败清理 / 目标为目录；config BOM + CRLF 保留；CSV 覆盖已有 CRLF 保留；`ProcessOutput` 捕获、缺失程序、超时终止 | `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/process.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/csv.rs` |
-| 单元（迁移后） | git 14 个原有测试适配 `ProcessOutput`；release 30 个单元测试；toolchain 13 个单元测试 | `crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs` |
+| 单元 | `write_atomic` 新建 / 覆盖 / 失败清理 / 目标为目录；config BOM + CRLF 保留；CSV 覆盖已有 CRLF 保留；`ProcessOutput` 捕获、缺失程序、超时终止 | `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/process.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/data/csv.rs` |
+| 单元（迁移后） | git 14 个原有测试适配 `ProcessOutput`；release 30 个单元测试；toolchain 13 个单元测试 | `crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs` |
 | 回归 | `make check-fast`、`make test` 全绿 | 仓库门禁 |
 
 ## 分期
@@ -99,8 +99,8 @@ pub struct ProcessOutput {
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 已落地 | `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/csv.rs` | `8d403ec` |
-| P1 | 已落地 | `crates/fcmd-core/src/process.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs` | `crates/fcmd-core/src/process.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs` | `8d403ec` |
+| P0 | 已落地 | `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/data/csv.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs` | `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/data/csv.rs` | `8d403ec` |
+| P1 | 已落地 | `crates/fcmd-core/src/process.rs`、`crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs` | `crates/fcmd-core/src/process.rs`、`crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs` | `8d403ec` |
 
 ## 交接（会话结束更新）
 

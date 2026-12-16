@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-15
-Related: `crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/tests/cli_e2e.rs`、[S0001](../specs/0001-cli-contract.md)、[S0004](../specs/0004-tool-contracts-dev-files.md)、[S0005](../specs/0005-tool-contracts-governance.md)
+Related: `crates/fcmd-cli/src/tools/file/rename/mod.rs`、`crates/fcmd-cli/src/tools/repo/bump.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs`、[S0001](../specs/0001-cli-contract.md)、[S0004](../specs/0004-tool-contracts-dev-files.md)、[S0005](../specs/0005-tool-contracts-governance.md)
 
 ## 背景
 
@@ -10,10 +10,10 @@ Related: `crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/src/tools/bump
 
 | 工具 | 预览写法 | 默认行为 | 证据 |
 | --- | --- | --- | --- |
-| `rename` | `--preview`（三个子命令各一个） | 执行 | `crates/fcmd-cli/src/tools/rename.rs:38`、`:52`、`:63` |
-| `bump` | `--dry-run` | 执行 | `crates/fcmd-cli/src/tools/bump.rs:28` |
-| `release` | 默认预演；`--apply` 执行；`--publish --dry-run` 预览发布步骤 | 预演 | `crates/fcmd-cli/src/tools/release.rs:49`、`:65`、`:69` |
-| `git clean` | **没有** | 直接 `git clean -xfd` | `crates/fcmd-cli/src/tools/git.rs:228`、`:233` |
+| `rename` | `--preview`（三个子命令各一个） | 执行 | `crates/fcmd-cli/src/tools/file/rename/mod.rs:38`、`:52`、`:63` |
+| `bump` | `--dry-run` | 执行 | `crates/fcmd-cli/src/tools/repo/bump.rs:28` |
+| `release` | 默认预演；`--apply` 执行；`--publish --dry-run` 预览发布步骤 | 预演 | `crates/fcmd-cli/src/tools/repo/release/mod.rs:49`、`:65`、`:69` |
+| `git clean` | **没有** | 直接 `git clean -xfd` | `crates/fcmd-cli/src/tools/repo/git.rs:228`、`:233` |
 
 两个问题：
 
@@ -96,10 +96,10 @@ fcmd git clean [--all] [--dry-run]
 
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
-| 单元 | `rename` 三个子命令的 `--dry-run` 与 `--preview` 产生同一计划、零文件变更 | `crates/fcmd-cli/src/tools/rename.rs` |
-| 单元 | `git clean --dry-run` 构造 `-ndx` 参数、不调用删除；`--all` 时无 `-e` | `crates/fcmd-cli/src/tools/git.rs` |
-| E2E | 临时仓库：`git clean --dry-run` 列出未跟踪文件且文件仍在；不带 `--dry-run` 仍删除 | `crates/fcmd-cli/tests/cli_e2e.rs` |
-| E2E | `rename replace ... --dry-run --json` 的 `data.preview=true`、`status="preview"`、文件未改名 | `crates/fcmd-cli/tests/cli_e2e.rs` |
+| 单元 | `rename` 三个子命令的 `--dry-run` 与 `--preview` 产生同一计划、零文件变更 | `crates/fcmd-cli/src/tools/file/rename/mod.rs` |
+| 单元 | `git clean --dry-run` 构造 `-ndx` 参数、不调用删除；`--all` 时无 `-e` | `crates/fcmd-cli/src/tools/repo/git.rs` |
+| E2E | 临时仓库：`git clean --dry-run` 列出未跟踪文件且文件仍在；不带 `--dry-run` 仍删除 | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
+| E2E | `rename replace ... --dry-run --json` 的 `data.preview=true`、`status="preview"`、文件未改名 | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
 | 文档 | S0001 开关小节、S0004 两个小节更新 | `make doc-lint` / 人工 |
 
 ## 分期
@@ -121,8 +121,8 @@ fcmd git clean [--all] [--dry-run]
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 已落地 | `crates/fcmd-cli/src/tools/git.rs` | `crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `f2fa0a6` |
-| P1 | 已落地 | `crates/fcmd-cli/src/tools/rename.rs`、`docs/specs/0001-cli-contract.md` | `crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `f2fa0a6` |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/repo/git.rs` | `crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs` | `f2fa0a6` |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/file/rename/mod.rs`、`docs/specs/0001-cli-contract.md` | `crates/fcmd-cli/src/tools/file/rename/mod.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs` | `f2fa0a6` |
 
 ## 交接（会话结束更新）
 

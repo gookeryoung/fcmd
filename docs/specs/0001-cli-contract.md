@@ -1,7 +1,7 @@
 # S0001 CLI 契约
 
 规格编号：S0001
-来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
+来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`crates/fcmd-cli/src/tools/repo/check/mod.rs`、`crates/fcmd-cli/src/tools/repo/bump.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-16
 相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0031](../adr/0031-user-command-library.md)、[ADR 0032](../adr/0032-multi-step-commands.md)、[ADR 0033](../adr/0033-orchestration-data-conditions-retries-exec.md)
 相关约束：H1、H5、H6、H7

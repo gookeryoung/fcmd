@@ -27,7 +27,7 @@ Related: `Cargo.toml`、`pyproject.toml`、`crates/*`、[S0001](../specs/0001-cl
 | D2 | wheel 内如何装 Rust | PyO3 扩展（`fcmd._fcmd`）+ 极薄 Python shim，ruff 同款结构 | 一个 wheel 同时给 `fcmd`、`python -m fcmd`、`import fcmd`；逻辑只有一份 | `bindings = "bin"`：启动最快，但没有 Python API，且无法 `import`；纯 Python 运行时下载二进制：首跑要联网，供应链不可控；subprocess 包装：双倍启动、信号与退出码映射复杂 | `crates/fcmd-py/src/lib.rs`、`python/fcmd/` |
 | D3 | 发行名 | PyPI 名、console script、导入名统一为 `fcmd` | 用户只需记一个词；改名的来龙去脉见 [ADR 0008](0008-rename-project-to-fcmd.md) | 保留一个与命令名不同的发行名：`uvx` 每次都要 `--from`，多记一个容易忘的名字 | `pyproject.toml` |
 | D4 | Python 的职责 | 只做分发（wheel / console script）与编程接口（`import fcmd`）；工具实现全部在 Rust | 两套实现必然漂开；`doctor` 要能如实报告两种形态 | 部分子命令用 Python 实现：启动路径分叉、依赖不可控、打包体积上升 | `python/fcmd/__main__.py`、`crates/fcmd-py/src/lib.rs` |
-| D5 | 工具注册 | 编译期枚举 + 从 clap 命令树生成索引（`fcmd tools`） | 帮助、索引、E2E 三处不可能漂 | 动态插件加载：ABI 不稳、安全面变大；手工维护索引表：一定会漏 | `crates/fcmd-cli/src/tools/mod.rs`、`crates/fcmd-cli/src/tools/list.rs` |
+| D5 | 工具注册 | 编译期枚举 + 从 clap 命令树生成索引（`fcmd tools`） | 帮助、索引、E2E 三处不可能漂 | 动态插件加载：ABI 不稳、安全面变大；手工维护索引表：一定会漏 | `crates/fcmd-cli/src/tools/mod.rs`、`crates/fcmd-cli/src/tools/builtin/list.rs` |
 
 ## 不变量
 
@@ -95,8 +95,8 @@ fcmd/
 
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
-| 单元 | 哈希已知向量 | `crates/fcmd-cli/src/tools/hash.rs` |
-| CLI E2E | `--version` / `--help` / 未知子命令 / `tools --json` / stdin 哈希 / 缺文件 | `crates/fcmd-cli/tests/cli_e2e.rs` |
+| 单元 | 哈希已知向量 | `crates/fcmd-cli/src/tools/file/hash.rs` |
+| CLI E2E | `--version` / `--help` / 未知子命令 / `tools --json` / stdin 哈希 / 缺文件 | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
 | wheel E2E | 构建 → `uvx` 跑 → `python -m` 跑 → `import fcmd` | `scripts/ci/wheel-smoke.sh` |
 | 手动 | 干净机器（无 Rust）上 `uvx fcmd doctor` | `docs/releasing.md` 的发布检查单 |
 
@@ -122,7 +122,7 @@ fcmd/
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `crates/fcmd-core/src/lib.rs`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/__main__.py`、`scripts/make.sh`、`.cnb.yml` | `crates/fcmd-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | `803b781` |
+| P0 | 已落地 | `crates/fcmd-core/src/lib.rs`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/__main__.py`、`scripts/make.sh`、`.cnb.yml` | `crates/fcmd-cli/tests/cli_e2e/main.rs`、`scripts/ci/wheel-smoke.sh` | `803b781` |
 | P1 | 已落地 | `crates/fcmd-cli/src/tools/mod.rs` | 各工具单测与 `cli_e2e.rs` | `02948fd`、`c83b8af`、`83ea27a` |
 
 ## 交接（会话结束更新）

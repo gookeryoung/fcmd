@@ -1,7 +1,7 @@
 # S0005 治理与发布工具契约
 
 规格编号：S0005
-来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/tools/info.rs`、`crates/fcmd-cli/src/tools/schema.rs`
+来源代码：`crates/fcmd-cli/src/tools/{builtin,repo}`（doctor/config/completions/list/info/schema；adr/check/bump/release/toolchain）
 最后核对：2026-12-16
 相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)
 相关约束：H5、H6、H7

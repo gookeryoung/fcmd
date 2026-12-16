@@ -76,7 +76,7 @@ sdist 是新增文件，不替换 wheel，也不影响 `uvx fcmd`。0.1.0 / 0.1.
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P1a | 已落地 | `crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/src/tools/release.rs`、`docs/releases/v0.4.0.md` | `6da4eb4` |
+| P1a | 已落地 | `crates/fcmd-cli/src/tools/repo/release/mod.rs` | `crates/fcmd-cli/src/tools/repo/release/mod.rs`、`docs/releases/v0.4.0.md` | `6da4eb4` |
 
 ## 交接（会话结束更新）
 

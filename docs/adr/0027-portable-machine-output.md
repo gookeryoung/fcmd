@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-16
-Related: `crates/fcmd-core/src/output.rs`、`crates/fcmd-cli/src/tools/search.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/which.rs`、[S0001](../specs/0001-cli-contract.md)、[S0003](../specs/0003-tool-contracts-text-data.md)、[S0004](../specs/0004-tool-contracts-dev-files.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0012](0012-cli-output-contract.md)
+Related: `crates/fcmd-core/src/output.rs`、`crates/fcmd-cli/src/tools/file/search.rs`、`crates/fcmd-cli/src/tools/file/path.rs`、`crates/fcmd-cli/src/tools/file/which.rs`、[S0001](../specs/0001-cli-contract.md)、[S0003](../specs/0003-tool-contracts-text-data.md)、[S0004](../specs/0004-tool-contracts-dev-files.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0012](0012-cli-output-contract.md)
 
 ## 背景
 
@@ -19,8 +19,8 @@ Related: `crates/fcmd-core/src/output.rs`、`crates/fcmd-cli/src/tools/search.rs
 | D1 | 共享路径序列化 | 在 `fcmd_core` 增加唯一路径格式化函数 `machine_path(&Path) -> String`：分隔符统一为 `/`，剥掉相对路径前导 `./`，Windows 盘符保留为 `C:/...`，UNC 保留为 `//server/share/...`，不改变大小写、不做词法消解；所有工具 JSON 中的路径字段统一调用它 | 一处规则避免各工具继续复制 `path_key` / `replace('\\', "/")`；统一输出才能做跨平台快照与脚本；保留 Windows 盘符与 UNC 语义 | ①只在 `search` 规范化：其他工具 JSON 仍不可移植；②直接把文件系统路径改成 `/` 参与计算：会改变 Windows 路径比较语义；③在输出层按正则全局替换：会误伤自由文本与 JSON 转义内容 | `crates/fcmd-core/src/paths.rs`、`crates/fcmd-core/src/lib.rs` |
 | D2 | 适用范围：哪些字段算路径 | 规则只看「语义上是路径的 JSON 字符串字段」：输入回显的 `file` / `source` / `root` / `input` / `output`、生成的 `files[]` / `matches[]` / `changes[].from` / `changes[].to` / `checks[].file` / `error.details[].file`、以及 `which[].path` 与 `path` 工具的输出字段；自由文本 `message` / `detail` / `why` / `hint` 不强制改写；文本模式保持各工具现有展示（`search` 已用 `/`） | 路径字段是机器解析对象；自由文本包含 prose 与示例，强改会破坏可读性甚至误改文案；文本模式面向 Windows 人读习惯，保留原生分隔符 | ①连 `message` / `detail` 一起替换：会破坏错误文案与示例；②JSON 与文本都强制 `/`：Windows 用户复制文本路径体验变差；③只改新工具：存量不一致长期存在 | 各 `crates/fcmd-cli/src/tools/*.rs`、S0003 / S0004 / S0005 |
 | D3 | 兼容性与版本 | 路径字段变化只影响 Windows 下的 JSON 值，信封结构与字段名不变；随下个 minor 版本发布，发布说明列出「Windows JSON 路径分隔符统一为 `/`」；同轮更新 S0001 与三份工具规格示例 | 半兼容变更需要显式告知；信封 ABI 未变（H5 / H6），不需要新退出码；跨平台消费者获得稳定输入 | ①保留反斜杠并新增 `path_posix` 字段：既有字段继续不可移植且双字段膨胀；②直接在大版本前静默改：Windows 脚本字符串比较会意外失效；③永远不统一：跨平台机器输出目标无法达成 | S0001、S0003、S0004、S0005、README |
-| D4 | Windows 控制台编码 | 不修改控制台代码页，不引入 WinAPI / `windows-sys` 直接 FFI（第一方代码保持零 unsafe，避免启动期副作用）；契约只承诺：`--json` 与重定向到管道 / 文件的输出始终是纯 UTF-8 字节，人读文本的终端显示遵循终端自身的 UTF-8 设置；文档建议 Windows 用户使用 Windows Terminal 或在旧控制台先 `chcp 65001` | 机器输出由字节契约保证，跨平台消费方主要走管道 / JSON；`SetConsoleOutputCP` 需要在第一方 crate 写 unsafe 或引入 FFI 薄层，代价大于收益且改全局控制台状态 | ①第一方写 unsafe 调 `SetConsoleOutputCP`：违反 `AGENTS.md` §5.2 零 unsafe 约束，需要单独破例提案；②每次启动 `cmd /c chcp 65001`：多进程启动开销且污染控制台状态；③依赖 `anstream` 解决：其 Wincon 只处理 ANSI 颜色，不负责代码页转码 | `docs/development.md`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` |
-| D5 | 验证方式 | 路径规则做纯单元测试（Windows 风格字符串、`./`、盘符、UNC、中文路径）；E2E 在 Windows 上断言关键工具 `--json` 路径字段不含反斜杠；编码断言写入管道后的字节是合法 UTF-8 且无 BOM | 路径规则是纯函数可覆盖边界；E2E 锁住真正对外输出；字节级断言避免依赖终端模拟器 | ①只测 Linux：Windows 反斜杠回归发现不了；②用 Windows 控制台截图验证：不可自动化且不稳定 | `crates/fcmd-core/src/paths.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` |
+| D4 | Windows 控制台编码 | 不修改控制台代码页，不引入 WinAPI / `windows-sys` 直接 FFI（第一方代码保持零 unsafe，避免启动期副作用）；契约只承诺：`--json` 与重定向到管道 / 文件的输出始终是纯 UTF-8 字节，人读文本的终端显示遵循终端自身的 UTF-8 设置；文档建议 Windows 用户使用 Windows Terminal 或在旧控制台先 `chcp 65001` | 机器输出由字节契约保证，跨平台消费方主要走管道 / JSON；`SetConsoleOutputCP` 需要在第一方 crate 写 unsafe 或引入 FFI 薄层，代价大于收益且改全局控制台状态 | ①第一方写 unsafe 调 `SetConsoleOutputCP`：违反 `AGENTS.md` §5.2 零 unsafe 约束，需要单独破例提案；②每次启动 `cmd /c chcp 65001`：多进程启动开销且污染控制台状态；③依赖 `anstream` 解决：其 Wincon 只处理 ANSI 颜色，不负责代码页转码 | `docs/development.md`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs` |
+| D5 | 验证方式 | 路径规则做纯单元测试（Windows 风格字符串、`./`、盘符、UNC、中文路径）；E2E 在 Windows 上断言关键工具 `--json` 路径字段不含反斜杠；编码断言写入管道后的字节是合法 UTF-8 且无 BOM | 路径规则是纯函数可覆盖边界；E2E 锁住真正对外输出；字节级断言避免依赖终端模拟器 | ①只测 Linux：Windows 反斜杠回归发现不了；②用 Windows 控制台截图验证：不可自动化且不稳定 | `crates/fcmd-core/src/paths.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs` |
 
 ## 不变量
 
@@ -75,7 +75,7 @@ Related: `crates/fcmd-core/src/output.rs`、`crates/fcmd-cli/src/tools/search.rs
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
 | 单元 | `machine_path` 的分隔符、`./`、盘符、UNC、中文、幂等与空路径边界 | `crates/fcmd-core/src/paths.rs` |
-| CLI E2E | Windows 下关键工具 `--json` 的路径字段不含反斜杠；文本输出与旧断言兼容；管道输出为合法 UTF-8 | `crates/fcmd-cli/tests/cli_e2e.rs` |
+| CLI E2E | Windows 下关键工具 `--json` 的路径字段不含反斜杠；文本输出与旧断言兼容；管道输出为合法 UTF-8 | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
 | 文档 | S0001 / S0003 / S0004 / S0005 JSON 示例全部体现 `/` 与说明 | `make doc-lint`、`make check-fast` |
 
 ## 分期
@@ -95,8 +95,8 @@ Related: `crates/fcmd-core/src/output.rs`、`crates/fcmd-cli/src/tools/search.rs
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 已落地 | `crates/fcmd-core/src/paths.rs`、`crates/fcmd-core/src/lib.rs`、`crates/fcmd-cli/src/tools/`（hash / wc / json / text / toml / yaml / which / search / path / csv / rename / adr / check / toolchain / release / git / config）、`docs/specs/0001-cli-contract.md`、`docs/specs/0003-tool-contracts-text-data.md`、`docs/specs/0004-tool-contracts-dev-files.md`、`docs/specs/0005-tool-contracts-governance.md` | `crates/fcmd-core/src/paths.rs`（7 个单元测试）、`crates/fcmd-cli/tests/cli_e2e.rs`（机器路径 3 个 E2E） | `dca95ce` |
-| P1 | 已落地 | `docs/specs/0001-cli-contract.md`、`docs/development.md`、`README.md` | `crates/fcmd-cli/tests/cli_e2e.rs`（`json_output_is_utf8_without_bom`） | `dca95ce` |
+| P0 | 已落地 | `crates/fcmd-core/src/paths.rs`、`crates/fcmd-core/src/lib.rs`、`crates/fcmd-cli/src/tools/`（hash / wc / json / text / toml / yaml / which / search / path / csv / rename / adr / check / toolchain / release / git / config）、`docs/specs/0001-cli-contract.md`、`docs/specs/0003-tool-contracts-text-data.md`、`docs/specs/0004-tool-contracts-dev-files.md`、`docs/specs/0005-tool-contracts-governance.md` | `crates/fcmd-core/src/paths.rs`（7 个单元测试）、`crates/fcmd-cli/tests/cli_e2e/main.rs`（机器路径 3 个 E2E） | `dca95ce` |
+| P1 | 已落地 | `docs/specs/0001-cli-contract.md`、`docs/development.md`、`README.md` | `crates/fcmd-cli/tests/cli_e2e/main.rs`（`json_output_is_utf8_without_bom`） | `dca95ce` |
 
 ## 交接（会话结束更新）
 

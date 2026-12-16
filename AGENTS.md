@@ -75,7 +75,7 @@ v0/P0 **不做**：GUI、常驻服务、网络请求类工具、动态插件加�
 | 路径 | 职责 | 约束 |
 | --- | --- | --- |
 | `crates/fcmd-core` | 上下文、输出信封、退出码、错误分类 | 不依赖 clap / pyo3；可单测 |
-| `crates/fcmd-cli` | clap 命令树、工具注册表、`tools/*` | 只做解析与分发，业务在各工具模块 |
+| `crates/fcmd-cli` | clap 命令树、`tools/mod.rs` 单表注册、按分类（`builtin` / `repo` / `file` / `data` / `calc` / `text`）组织的 `tools/` | 只做解析与分发，业务在各工具模块；跨工具助手放 `tools/*.rs` |
 | `crates/fcmd-py` | PyO3 薄壳（`fcmd._fcmd`） | 无业务分支（H4） |
 | `python/fcmd` | `__init__` 与 console script | 只转调 `_fcmd.main` |
 | `scripts/` | 治理门禁、CI 脚本、git 钩子 | 不削弱校验；脚本要能两边跑 |
@@ -118,7 +118,7 @@ v0/P0 **不做**：GUI、常驻服务、网络请求类工具、动态插件加�
 
 ### 5.5 测试
 
-- 单元测试与代码同文件；CLI 行为加 `crates/fcmd-cli/tests/cli_e2e.rs`。
+- 单元测试与代码同文件；CLI 行为按领域加在 `crates/fcmd-cli/tests/cli_e2e/<domain>.rs`（共享助手在 `common/mod.rs`）。
 - 测试隔离（H7）：`FCMD_HOME` 指向临时目录，不读写真实 `~/.fcmd`、不联网。
 - 不弱化断言、不加 `#[ignore]`（H8）；偶发失败须定位根因。
 

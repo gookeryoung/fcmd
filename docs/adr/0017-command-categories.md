@@ -2,12 +2,12 @@
 
 Status: Implemented
 Date: 2026-12-15
-Related: `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/tests/cli_e2e.rs`、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0012](0012-cli-output-contract.md)
+Related: `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/builtin/list.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs`、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0012](0012-cli-output-contract.md)
 
 ## 背景
 
 `fcmd` 不带子命令时打印分类索引（`crates/fcmd-cli/src/lib.rs:326`），`fcmd tools` 输出同一份
-（`crates/fcmd-cli/src/tools/list.rs:64`）；`--json` 的 `category` 是稳定字段（S0001 第 56 行），
+（`crates/fcmd-cli/src/tools/builtin/list.rs:64`）；`--json` 的 `category` 是稳定字段（S0001 第 56 行），
 下游按它过滤工具清单。
 
 现在只有四个分类，`dev` 一个装了 17 个工具（`crates/fcmd-cli/src/registry.rs:31`–`75`），
@@ -34,7 +34,7 @@ Related: `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/list.rs`
 | D3 | `dev` 怎么处理 | 直接退场：不再有 `dev` 这个 id，工具全量迁到新分类；`category` 字段的类型、位置与信封都不变 | 保留 `dev` 等于留一个「什么都装」的桶，半年后又会涨回来；分类集合是枚举而非自由字符串，留着没有兼容价值 | 保留 `dev` 作为「未分类」别名：一个工具两个分类，下游要写两套判断；`dev` 只留 1 个工具：为兼容留一个语义空洞 | `registry.rs` |
 | D4 | 展示顺序 | 仓库 → 文件 → 数据 → 计算 → 文本 → 图像 → 其他 → 内置 | 按「从项目到内容」走：先管仓库，再动文件，再转格式，再算数值，再处理文本；内置是元命令，沿用 ADR 0012 的口径垫底 | 按工具数量排：每加一个工具就换位置；按 id 字母序：中文标题下看不出规律；把「计算」放最前：最常用的是文件与文本 | `Category::ALL` |
 | D5 | 配色 | 仓库绿 32 / 文件蓝 34 / 数据黄 33 / 计算品红 35 / 文本青 36 / 图像亮品红 95 / 其他白 37 / 内置亮黑 90 | 仍是基础 16 色（`crates/fcmd-core/src/style.rs:34`），深浅主题都可读；八组要八个色，30–37 只剩六个可用（30 黑不可读、31 红留给错误），因此启用 90–97 段 | 256 色 / truecolor：SSH、CI、录屏不稳；两组复用同一色：分组靠颜色区分，复用等于没分 | `registry.rs` 的 `style()` |
-| D6 | 漏登记兜底 | `Category::of` 未命中时归 `other`，并新增测试断言「没有任何真实工具落在 `other`」 | 索引不能因为漏登记少一行；兜底放进空分类，漏登一眼可见，而不是藏进某个真实分类 | 继续回落 `dev`：`dev` 已退场；回落到 `file`：漏登记看起来完全正常，问题被吃掉；`expect` panic：非测试代码禁用 | `crates/fcmd-cli/src/tools/list.rs` 的 `entries()` |
+| D6 | 漏登记兜底 | `Category::of` 未命中时归 `other`，并新增测试断言「没有任何真实工具落在 `other`」 | 索引不能因为漏登记少一行；兜底放进空分类，漏登一眼可见，而不是藏进某个真实分类 | 继续回落 `dev`：`dev` 已退场；回落到 `file`：漏登记看起来完全正常，问题被吃掉；`expect` panic：非测试代码禁用 | `crates/fcmd-cli/src/tools/builtin/list.rs` 的 `entries()` |
 | D7 | 文档同步范围 | S0001 命令树表格 + 「命令分类与颜色」小节、S0005 的 `tools` 示例与顺序说明同轮改；ADR 0015 / 0016 正文里的 `Category::Dev` 不回改；ADR 0012 补一行指向本 ADR | 规格书记现状，必须与代码一致（H11）；ADR 记当时决策，回改会让「当时为什么这么定」失真 | 全仓替换历史 ADR 的旧分类名：追溯链被改写；只改代码不改规格：下一个人按 S0001 查分类会查到旧的 | `docs/specs/0001-cli-contract.md`、`docs/specs/0005-tool-contracts-governance.md`、`docs/adr/0012-cli-output-contract.md` |
 
 ## 不变量
@@ -149,9 +149,9 @@ fcmd 0.5.0 · Rust + Python 的命令行工具集
 
 - 单元（`crates/fcmd-cli/src/registry.rs`）：id 与标题唯一、`rank` 与 `ALL` 下标一致、`Builtin`
   垫底、每个子命令都有分类、`CATEGORIES` 无过期名称，外加新增的「无工具落在 `Other`」。
-- 单元（`crates/fcmd-cli/src/tools/list.rs`）：分组顺序（仓库 < 文件 < … < 内置）、两格缩进、
+- 单元（`crates/fcmd-cli/src/tools/builtin/list.rs`）：分组顺序（仓库 < 文件 < … < 内置）、两格缩进、
   无色模式不带 ANSI、颜色断言（仓库 32 / 文件 34）。
-- CLI E2E（`crates/fcmd-cli/tests/cli_e2e.rs`）：`tools --json` 抽查 `adr→repo`、`hash→file`、
+- CLI E2E（`crates/fcmd-cli/tests/cli_e2e/main.rs`）：`tools --json` 抽查 `adr→repo`、`hash→file`、
   `json→data`、`math→calc`、`wc→text`、`doctor→builtin`；裸 `fcmd` 的 stderr 出现「仓库」；
   `tools --color always` 的分组顺序。
 - 文档门禁：`make doc-lint` / `make constraint-check` / `make adr-check`。
@@ -177,8 +177,8 @@ fcmd 0.5.0 · Rust + Python 的命令行工具集
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 已落地 | `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/list.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `90a27f0` |
-| P1 | 已落地 | `crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `48459fa` |
+| P0 | 已落地 | `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/builtin/list.rs` | `crates/fcmd-cli/tests/cli_e2e/main.rs` | `90a27f0` |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/builtin/list.rs`、`crates/fcmd-cli/src/lib.rs` | `crates/fcmd-cli/src/tools/builtin/list.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs` | `48459fa` |
 
 ## 交接（会话结束更新）
 

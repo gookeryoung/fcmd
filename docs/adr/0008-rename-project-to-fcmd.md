@@ -64,7 +64,7 @@ Related: `pyproject.toml`、`Cargo.toml`、`crates/fcmd-*`、`python/fcmd/`、`s
 
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
-| CLI E2E | `--version` 输出 `fcmd <ver>`、二进制经 `CARGO_BIN_EXE_fcmd` 定位、补全脚本函数名为 `_fcmd` | `crates/fcmd-cli/tests/cli_e2e.rs` |
+| CLI E2E | `--version` 输出 `fcmd <ver>`、二进制经 `CARGO_BIN_EXE_fcmd` 定位、补全脚本函数名为 `_fcmd` | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
 | 单元 | 环境变量常量、数据目录缺省值、错误类型名 | `crates/fcmd-core/src/{context,error}.rs` |
 | 文档 | 链接 / 锚点 / `H#` / ADR / 规格引用 / 体积 | `make doc-lint` |
 | 分发 | wheel 名为 `fcmd-<ver>-...`；`uvx --from <wheel> fcmd`、`python -m fcmd`、`import fcmd` | `scripts/ci/wheel-smoke.sh` |
@@ -86,7 +86,7 @@ Related: `pyproject.toml`、`Cargo.toml`、`crates/fcmd-*`、`python/fcmd/`、`s
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `pyproject.toml`、`crates/fcmd-cli/src/lib.rs`、`python/fcmd/__main__.py` | `crates/fcmd-cli/tests/cli_e2e.rs`、`scripts/ci/wheel-smoke.sh` | `36b6811` |
+| P0 | 已落地 | `pyproject.toml`、`crates/fcmd-cli/src/lib.rs`、`python/fcmd/__main__.py` | `crates/fcmd-cli/tests/cli_e2e/main.rs`、`scripts/ci/wheel-smoke.sh` | `36b6811` |
 
 ## 交接（会话结束更新）
 

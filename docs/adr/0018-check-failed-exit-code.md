@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-15
-Related: `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/tests/cli_e2e.rs`、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0012](0012-cli-output-contract.md)
+Related: `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs`、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0012](0012-cli-output-contract.md)
 
 ## 背景
 
@@ -12,9 +12,9 @@ Related: `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/adr.rs`、
 
 | 工具 | 结论不通过时 | 证据 |
 | --- | --- | --- |
-| `adr check` | 4（输入数据不合法） | `crates/fcmd-cli/src/tools/adr.rs:815`、S0005 第 33 行 |
-| `toolchain` | 3（前置条件不满足） | `crates/fcmd-cli/src/tools/toolchain.rs:805`、S0005 第 114 行 |
-| `doctor` | 3（前置条件不满足） | `crates/fcmd-cli/src/tools/doctor.rs:141` |
+| `adr check` | 4（输入数据不合法） | `crates/fcmd-cli/src/tools/repo/adr/mod.rs:815`、S0005 第 33 行 |
+| `toolchain` | 3（前置条件不满足） | `crates/fcmd-cli/src/tools/repo/toolchain/mod.rs:805`、S0005 第 114 行 |
+| `doctor` | 3（前置条件不满足） | `crates/fcmd-cli/src/tools/builtin/doctor.rs:141` |
 
 对人来说这三件事的差别是真实的：`adr check` 说「仓库内容不合规」，`toolchain` 说「这台机器缺工具」，
 `doctor` 说「环境没准备好」。但对脚本，4 同时表示「你传了坏 JSON」，3 同时表示「目录不可写」，
@@ -28,7 +28,7 @@ CI 无法只凭退出码判断「检查跑了且没通过」，只能去解析 `
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 | --- | --- | --- | --- | --- | --- |
 | D1 | 新增码 | 新增 `5 = CheckFailed`：检查已执行、结论不通过，**不是**运行错误 | 给 CI / agent 一个稳定分支；与旧码语义不重叠 | ①继续复用 4：与「坏输入」混淆；②复用 3：与「缺依赖」混淆；③用 1：与 I/O 失败混淆；④新增 6/7 继续细分：没有第二个独立语义，码越多越记不住 | `crates/fcmd-core/src/error.rs` |
-| D2 | 迁移范围 | 本次只迁 `adr check`；`toolchain` / `doctor` / `release` 预检保持 3 | 后三者回答的是「能不能开工」的前置条件，不是「检查结论」；`adr check` 是唯一的合规检查 | ①一次全迁：`toolchain`/`doctor` 的 3 已被 CI 脚本依赖，且语义确实不同；②只改文档不改码：CI 仍无法区分 | `crates/fcmd-cli/src/tools/adr.rs`、S0005 |
+| D2 | 迁移范围 | 本次只迁 `adr check`；`toolchain` / `doctor` / `release` 预检保持 3 | 后三者回答的是「能不能开工」的前置条件，不是「检查结论」；`adr check` 是唯一的合规检查 | ①一次全迁：`toolchain`/`doctor` 的 3 已被 CI 脚本依赖，且语义确实不同；②只改文档不改码：CI 仍无法区分 | `crates/fcmd-cli/src/tools/repo/adr/mod.rs`、S0005 |
 | D3 | 错误模型 | 新增 `FcmdError::CheckFailed(String)` 与 `CheckFailedDetailed { message, details }`；`kind()` 为 `check_failed`，`exit_code()` 为 5 | 沿用现有 `Failure` / `FailureDetailed` 的成对模式，最小 diff；`--json` 消费方只多一个 kind 值 | ①给 `FcmdError` 加通用 kind 字段：改动所有构造点；②只加 `ExitCode` 不加错误变体：工具无法返回它 | `crates/fcmd-core/src/error.rs` |
 | D4 | 兼容与版本 | 按 S0001 升 minor（0.5.0）；release notes 标注 4→5；脚本改读 `ok` / `error.kind` | S0001 明文要求「新增码写 ADR + 升 minor」；0.x 阶段允许 minor 内调整 | ①patch 静默改：同一版本两种码，脚本无法判断；②永久双码（`--legacy-exit-code`）：增加永久分支 | `docs/releases/`、S0001 |
 | D5 | `--advisory` | `adr check` 不新增 `--advisory`；`toolchain` / `doctor` 现有 `--advisory` 保持「只报告、退出 0」 | 「不阻塞」与「检查不通过」是两个维度；已有工具保持现状 | 把 `--advisory` 推广到所有检查工具：当前只有两个工具需要，YAGNI | 无 |
@@ -74,7 +74,7 @@ CheckFailedDetailed { message: String, details: serde_json::Value },
 
 ### 调用点
 
-`crates/fcmd-cli/src/tools/adr.rs` 的 `run_check` 把 `FcmdError::data_with_details(...)`
+`crates/fcmd-cli/src/tools/repo/adr/mod.rs` 的 `run_check` 把 `FcmdError::data_with_details(...)`
 换成 `FcmdError::check_failed_with_details(...)`；problems / warnings 的汇总逻辑与
 「文本明细走 stderr、摘要走 stdout」不变。
 
@@ -98,9 +98,9 @@ CheckFailedDetailed { message: String, details: serde_json::Value },
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
 | 单元 | `ExitCode::CheckFailed == 5`；`check_failed` 的 kind / exit code；detailed 变体保留 details | `crates/fcmd-core/src/error.rs` |
-| 单元 | `run_check` 对 problems 返回 `CheckFailed`，对 warnings 返回 Ok | `crates/fcmd-cli/src/tools/adr.rs` |
-| E2E | 坏 ADR 目录 `fcmd adr check --json` 退出 5、`error.kind="check_failed"`、`error.details[]` 有 rule | `crates/fcmd-cli/tests/cli_e2e.rs` |
-| E2E | 回归：坏 JSON 仍 4、`doctor` 失败仍 3、未知子命令仍 2 | `crates/fcmd-cli/tests/cli_e2e.rs` |
+| 单元 | `run_check` 对 problems 返回 `CheckFailed`，对 warnings 返回 Ok | `crates/fcmd-cli/src/tools/repo/adr/mod.rs` |
+| E2E | 坏 ADR 目录 `fcmd adr check --json` 退出 5、`error.kind="check_failed"`、`error.details[]` 有 rule | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
+| E2E | 回归：坏 JSON 仍 4、`doctor` 失败仍 3、未知子命令仍 2 | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
 | 手动 | `make check-fast` 在坏 ADR 上仍红；release notes 写明 4→5 | — |
 
 ## 分期
@@ -120,7 +120,7 @@ CheckFailedDetailed { message: String, details: serde_json::Value },
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 已落地 | `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/adr.rs` | `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `d48a0bc` |
+| P0 | 已落地 | `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs` | `crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs` | `d48a0bc` |
 | P1 | 未采用 | — | — | — |
 
 补充（2026-12-15）：P1 评估完成，结论是 `toolchain` / `doctor` **不迁** 5，保持 3。

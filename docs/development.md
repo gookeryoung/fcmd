@@ -43,7 +43,7 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | 路径 | 职责 | 边界 |
 | --- | --- | --- |
 | `crates/fcmd-core` | `Ctx` / `Printer` / `ExitCode` / `FcmdError` / `Runtime` | 不依赖 clap、pyo3；不放工具逻辑 |
-| `crates/fcmd-cli` | clap 命令树、工具注册表、`tools/*` | 只做解析与分发；业务在各工具模块 |
+| `crates/fcmd-cli` | clap 命令树、`tools/mod.rs` 单表注册与分发、按分类（`builtin` / `repo` / `file` / `data` / `calc` / `text`）组织的工具模块 | 只做解析与分发；业务在各工具模块；跨工具助手在 `tools/*.rs`（`common` / `io` / `gitops` / `repo_profile` 等） |
 | `crates/fcmd-py` | PyO3 薄壳，产出 `fcmd._fcmd` | 不写任何业务分支（H4） |
 | `python/fcmd` | `__init__`、console script 与 `api.py` SDK | 只转调 `_fcmd.main` / 调 `--json`；不写业务 |
 | `python/tests` | `fcmd.api` 契约测试 | 纯 stdlib unittest，不联网（H7） |
@@ -52,18 +52,19 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 
 ## 4. 新增一个工具
 
-1. 在 `crates/fcmd-cli/src/tools/` 建 `<tool>.rs`，照 `hash.rs` 写 `NAME`、`Args`、`run`、`#[cfg(test)]`。
+1. 在 `crates/fcmd-cli/src/tools/<分类>/` 建 `<tool>.rs`（需要拆子模块时建 `<tool>/mod.rs`），
+   照同分类的邻居写 `NAME`、`Args`、`run(ctx, args)`、`#[cfg(test)]`；分类目录与 `Category` 一致
+   （`builtin` / `repo` / `file` / `data` / `calc` / `text`）。
 2. 在 `crates/fcmd-cli/Cargo.toml` 加 `tool-<name> = []`，并加进 `full`；用到的依赖改成 `optional` 挂到该 feature。
-3. 在 `tools/mod.rs` 里 `#[cfg(feature = "tool-<name>")] pub mod <tool>;`。
-4. 在 `crates/fcmd-cli/src/lib.rs` 的 `Commands` 枚举加一行（带同一组 cfg；`name()` 与 dispatch 也要加）。
-5. 在 `crates/fcmd-cli/src/registry.rs` 的 `CATEGORIES` 加一行（带同一组 cfg；漏登记会被测试挡住）。
-6. 在 `crates/fcmd-cli/tests/cli_e2e.rs` 加一条契约测试（至少覆盖 `--json` 信封）。
-7. 在 [S0001](specs/0001-cli-contract.md) 的命令树表加一行，并在对应的工具契约规格
+3. 在 `tools/mod.rs` 的 `tools!` 表对应分类块加一行（模块名、`Args`、说明、`read_only`、别名、示例；带同一组 cfg）。
+   模块声明、`Commands` 枚举、`name()`、`dispatch()` 与 `CATEGORIES` 都由这张表一次展开，不再逐处同步。
+4. 在 `crates/fcmd-cli/tests/cli_e2e/` 的对应领域模块加契约测试（至少覆盖 `--json` 信封；共享助手在 `common/mod.rs`）。
+5. 在 [S0001](specs/0001-cli-contract.md) 的命令树表加一行，并在对应的工具契约规格
    （[S0003](specs/0003-tool-contracts-text-data.md) / [S0004](specs/0004-tool-contracts-dev-files.md) /
    [S0005](specs/0005-tool-contracts-governance.md)）补 `data`、错误与退出码；用户可见行为写进 `README.md`。
 
 不需要改：`fcmd tools` / `fcmd info`、`--help`、版本号、CI 配置、验收脚本里的工具名单。
-漏掉第 2–5 步任一处，`make feature-matrix` 会在 full 或最小构建里报错。
+漏掉第 2–3 步任一处，`make feature-matrix` 会在 full 或最小构建里报错。
 `make feature-matrix` 与 `make wheel-smoke` 的期望清单由 `scripts/ci/expected-tools.sh` 从 `full` feature
 推导，不手抄——新增工具只改 `Cargo.toml`，名单自动跟上（v0.5.0 发版就是手抄名单漏了 `check`）。
 
@@ -72,12 +73,12 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | 层 | 位置 | 要求 |
 | --- | --- | --- |
 | 单元 | 各模块 `#[cfg(test)]` | 纯函数、错误分类、已知向量 |
-| CLI E2E | `crates/fcmd-cli/tests/cli_e2e.rs` | 只依赖 `CARGO_BIN_EXE_fcmd`，不 mock |
+| CLI E2E | `crates/fcmd-cli/tests/cli_e2e/`（`main.rs` + 按领域拆分的子模块 + `common/mod.rs` 共享助手） | 只依赖 `CARGO_BIN_EXE_fcmd`，不 mock |
 | 仓库自检 | `crates/fcmd-cli/tests/adr_repo.rs` | 本仓库 `docs/adr` 必须通过 `fcmd adr check` |
 | wheel E2E | `scripts/ci/wheel-smoke.sh` | `uvx` / `python -m` / `import` / `fcmd.api` 四条安装路径 + binary 对照 |
 | 安装器 | `scripts/ci/installer-smoke.sh` | 真实安装 / 卸载 + 签名、哈希、缺签名三种拒绝路径 |
 | SDK | `python/tests/test_api.py` | 信封解析、错误 kind、stdin、用法错误 |
-| 治理 | `crates/fcmd-cli/src/tools/check.rs`、`tests/check_repo.rs` | 文档 / 台账 / ADR 规则都只在 CLI 里（ADR 0020）：前两项在 `check.rs`，ADR 在 `adr.rs`，`check adr` 只做聚合 |
+| 治理 | `crates/fcmd-cli/src/tools/repo/check/mod.rs`、`tests/check_repo.rs` | 文档 / 台账 / ADR 规则都只在 CLI 里（ADR 0020）：前两项在 `repo/check/`，ADR 在 `repo/adr/`，`check adr` 只做聚合 |
 
 测试约束（H7）：不联网、不读写真实 `~/.fcmd`、不依赖 GPU。
 需要数据目录时用 `FCMD_HOME` 指向临时目录。

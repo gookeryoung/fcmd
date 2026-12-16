@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-15
-Related: `.cnb.yml`（四条 tag 流水线）、`crates/fcmd-cli/src/tools/release.rs`、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0016](0016-release-command.md)、[ADR 0022](0022-windows-cross-compile.md)、[S0005](../specs/0005-tool-contracts-governance.md)
+Related: `.cnb.yml`（四条 tag 流水线）、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0016](0016-release-command.md)、[ADR 0022](0022-windows-cross-compile.md)、[S0005](../specs/0005-tool-contracts-governance.md)
 
 > 2026-12-16 修订：Windows 产物改由 CNB `release-windows` 交叉编译（[ADR 0022](0022-windows-cross-compile.md)）。
 > 本文中「本机是唯一能产 Windows wheel 的地方」「本机补发 / 上传 Windows 附件，无凭据时只补 Release 附件」
@@ -92,7 +92,7 @@ tag push ─┬─ release-linux      → wheel(x86_64) + sdist + binary + sums 
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`docs/releasing.md` | `crates/fcmd-cli/src/tools/release.rs` 的 `mod tests`；真跑记录见「测试清单」 | 见 git log |
+| P0 | 已落地 | `.cnb.yml`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`docs/releasing.md` | `crates/fcmd-cli/src/tools/repo/release/mod.rs` 的 `mod tests`；真跑记录见「测试清单」 | 见 git log |
 | P1 | 未采用 | `docs/releasing.md` §0 | — | — |
 
 补充（2026-12-15）：P1 评估完成，不迁（D8）。密钥仓库 `gkzhou/secrets` 的 `pypi.yml` 经维护者确认只剩

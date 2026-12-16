@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-15
-Related: `crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/registry.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0015](0015-adr-command-and-check.md)、[docs/releasing.md](../releasing.md)、[ADR 0022](0022-windows-cross-compile.md)
+Related: `crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/registry.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0015](0015-adr-command-and-check.md)、[docs/releasing.md](../releasing.md)、[ADR 0022](0022-windows-cross-compile.md)
 
 > 2026-12-16 修订：`--publish` 不再构建 Windows 产物或上传 Release 附件，只等 Release 15 个附件齐后
 > 取回校验并一次性写 PyPI（[ADR 0022](0022-windows-cross-compile.md)）。
@@ -27,8 +27,8 @@ fcmd 与 speeda 的发版都是一串手工步骤，两套流程各写各的：
 
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 | --- | --- | --- | --- | --- | --- |
-| D1 | 命令形态 | 顶层 `fcmd release` 子命令 | 用户要求取消 `dev` 命令组并把 release 铺平；发版是独立工具，与 `adr` 平级，`fcmd --help` 里直接可见 | `fcmd dev release` 命名空间：多一层容器、无实际复用，用户明确取消；`fcmd dev --release` 开关：帮助里看不出它还有多个参数，用户已否决 | `crates/fcmd-cli/src/tools/release.rs` |
-| D2 | 执行方式 | 两个入口：默认只读预演，`--apply` 一次顺序跑完版本同步 → 说明 → 门禁 → 提交 → tag → 推送 | 用户要求「不要细分」；一次授权对应一次完整发版，减少漏步骤；默认预演仍保留「先看一眼」 | 四级台阶（`--apply` / `--commit` / `--tag` / `--push`）：用户明确否决，命令面太碎、agent 要记顺序；一个 `--yes` 无预演：看不到会改什么 | `crates/fcmd-cli/src/tools/release.rs` |
+| D1 | 命令形态 | 顶层 `fcmd release` 子命令 | 用户要求取消 `dev` 命令组并把 release 铺平；发版是独立工具，与 `adr` 平级，`fcmd --help` 里直接可见 | `fcmd dev release` 命名空间：多一层容器、无实际复用，用户明确取消；`fcmd dev --release` 开关：帮助里看不出它还有多个参数，用户已否决 | `crates/fcmd-cli/src/tools/repo/release/mod.rs` |
+| D2 | 执行方式 | 两个入口：默认只读预演，`--apply` 一次顺序跑完版本同步 → 说明 → 门禁 → 提交 → tag → 推送 | 用户要求「不要细分」；一次授权对应一次完整发版，减少漏步骤；默认预演仍保留「先看一眼」 | 四级台阶（`--apply` / `--commit` / `--tag` / `--push`）：用户明确否决，命令面太碎、agent 要记顺序；一个 `--yes` 无预演：看不到会改什么 | `crates/fcmd-cli/src/tools/repo/release/mod.rs` |
 | D3 | 项目识别 | 按布局特征文件识别：speeda 看 `apps/desktop/src-tauri/tauri.conf.json` + `crates/core/Cargo.toml`；fcmd 看 `crates/fcmd-core/Cargo.toml` + `pyproject.toml`；都不匹配退出 3 | 两个仓库的目录布局本身就是最稳的特征；不引入配置文件 | 加 `--project` 参数显式指定项目：多一个必填项、多一种传错的可能；读 `Cargo.toml` 的 package name：fork 改名后失效 | `release.rs` 的 `detect_profile` |
 | D4 | 版本落点 | 一次调用把所有落点写成同一版本，写完复核；fcmd = workspace 版本 + 3 个 lock 包；speeda = 7 处 | 「单一版本源」（H10）要求所有声明位一致；复核把「手写改写漏一处」变成可断言的失败 | 调用仓库原有 bump 脚本：跨仓库依赖 node / make，且脚本本身不更新 fcmd 的 lock、不能预演 | `release.rs` 的 `sync_target` / `check_versions` |
 | D5 | 说明草稿 | `--apply` 缺失时按 `git log <上一个 tag>..HEAD` 生成 `docs/releases/vX.Y.Z.md`：`feat` → 包含，`fix` / `perf` / `refactor` / `revert` → 这一版改了什么，`docs` / `test` / `style` / `ci` → 维护，`!` 或 `BREAKING CHANGE` → 升级说明；没有可汇总的提交时退回三段骨架。草稿带 `<!-- fcmd:release-draft` 标记，预检只提示不阻断；`--notes-refresh` 才重生成，已填写的内容不覆盖 | 一次执行不能被「说明还没写」卡住；v0.4.3 的空骨架被原样发成 Release 描述，说明需要数据源；提交信息已按 Conventional Commits 维护，git 是唯一不用二次维护的变更源 | 变更片段（每条提交多写一个文件，agent 易漏，且本仓库没有 PR 号）；让 `--apply` 停在说明处等人补写：破坏「一次授权跑完」 | `release.rs` 的 `collect_draft` / `draft_notes` / `notes_state` |
@@ -123,9 +123,9 @@ fcmd release [--root DIR] [--version X.Y.Z]
 
 ## 测试清单
 
-- 单元（`crates/fcmd-cli/src/tools/release.rs`）：版本解析与比较、CRLF 改写、`version.workspace = true` 不被误改、JSON 改写后 parse、锁文件只改指定 crate、骨架标记判定、fcmd / speeda 识别、同步后一致性复核。
+- 单元（`crates/fcmd-cli/src/tools/repo/release/mod.rs`）：版本解析与比较、CRLF 改写、`version.workspace = true` 不被误改、JSON 改写后 parse、锁文件只改指定 crate、骨架标记判定、fcmd / speeda 识别、同步后一致性复核。
 - 单元（`crates/fcmd-core/src/error.rs`）：`PreconditionDetailed` 的 `kind` 与 `details` 映射。
-- CLI E2E（`crates/fcmd-cli/tests/cli_e2e.rs`）：预演 `stage=plan` 且 `tag` 检查 ok；`--apply` 一次跑完 bump / notes / commit / tag / push 并把 tag 推到本地裸远端；`--check` 的 `stage=check` / 空 `steps` / 空 `next`、与 `--apply` 互斥退 2、预检失败退 3 并把 `version` 放进 `error.details`；未知项目退 3；speeda 布局 7 处同步、只提交不打 tag、README 不被改写；默认远端优先 `cnb`。
+- CLI E2E（`crates/fcmd-cli/tests/cli_e2e/main.rs`）：预演 `stage=plan` 且 `tag` 检查 ok；`--apply` 一次跑完 bump / notes / commit / tag / push 并把 tag 推到本地裸远端；`--check` 的 `stage=check` / 空 `steps` / 空 `next`、与 `--apply` 互斥退 2、预检失败退 3 并把 `version` 放进 `error.details`；未知项目退 3；speeda 布局 7 处同步、只提交不打 tag、README 不被改写；默认远端优先 `cnb`。
 - 手动：`cargo run --quiet -p fcmd-cli -- release` 在 fcmd 与 `--root F:\Dev\speeda` 上各跑一遍（文本 + `--json`），均为退出 0 的只读预演。
 - L3：`make wheel-smoke` 后以 `uvx fcmd release` 复跑预演。
 
@@ -151,9 +151,9 @@ fcmd release [--root DIR] [--version X.Y.Z]
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 已落地 | `crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `98cf737` |
-| P1 | 已落地 | `crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `7081df9` |
-| P2 | 已落地 | `crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/tests/cli_e2e.rs` | `9092b55` |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/repo/release/mod.rs` | `crates/fcmd-cli/tests/cli_e2e/main.rs` | `98cf737` |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/repo/bump.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs` | `crates/fcmd-cli/tests/cli_e2e/main.rs` | `7081df9` |
+| P2 | 已落地 | `crates/fcmd-cli/src/tools/repo/release/mod.rs` | `crates/fcmd-cli/tests/cli_e2e/main.rs` | `9092b55` |
 
 ## 交接（会话结束更新）
 

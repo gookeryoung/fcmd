@@ -135,7 +135,7 @@ PyPI 放在最后：CNB Release 已经建好、附件已回查，即使发布失
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/src/tools/release.rs` | `942dcf4` |
+| P0 | 已落地 | `.cnb.yml`、`crates/fcmd-cli/src/tools/repo/release/mod.rs` | `crates/fcmd-cli/src/tools/repo/release/mod.rs` | `942dcf4` |
 
 ## 交接（会话结束更新）
 

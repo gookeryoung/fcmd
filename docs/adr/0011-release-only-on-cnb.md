@@ -103,7 +103,7 @@ CNB 的官方构建节点只有 `cnb:arch:amd64`（1–64 核）与 `cnb:arch:ar
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `.cnb.yml`、`.github/workflows/`、`docs/releasing.md`、`docs/specs/0002-distribution.md` | `scripts/ci/wheel-smoke.sh` | `feea54c` |
-| P1 | 已落地 | `.cnb.yml`、`scripts/ci/build-wheel-musl.sh`、`crates/fcmd-cli/src/tools/release.rs` | `v0.4.2` 三条流水线全绿（`cnb-j8i-1k9qgp5h2`） | `abe8b2d` |
+| P1 | 已落地 | `.cnb.yml`、`scripts/ci/build-wheel-musl.sh`、`crates/fcmd-cli/src/tools/repo/release/mod.rs` | `v0.4.2` 三条流水线全绿（`cnb-j8i-1k9qgp5h2`） | `abe8b2d` |
 
 ## 交接（会话结束更新）
 

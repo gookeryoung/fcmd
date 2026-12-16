@@ -1,7 +1,7 @@
 # S0004 开发与文件工具契约
 
 规格编号：S0004
-来源代码：`crates/fcmd-cli/src/tools/hash.rs`、`crates/fcmd-cli/src/tools/filetime.rs`、`crates/fcmd-cli/src/tools/json.rs`、`crates/fcmd-cli/src/tools/which.rs`、`crates/fcmd-cli/src/tools/search.rs`、`crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/src/tools/git.rs`
+来源代码：`crates/fcmd-cli/src/tools/file/hash.rs`、`crates/fcmd-cli/src/tools/file/filetime.rs`、`crates/fcmd-cli/src/tools/data/json.rs`、`crates/fcmd-cli/src/tools/file/which.rs`、`crates/fcmd-cli/src/tools/file/search.rs`、`crates/fcmd-cli/src/tools/file/rename/mod.rs`、`crates/fcmd-cli/src/tools/repo/git.rs`
 最后核对：2026-12-16
 相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)
 相关约束：H5、H6、H7

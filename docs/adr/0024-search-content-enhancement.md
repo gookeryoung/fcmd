@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-16
-Related: `crates/fcmd-cli/src/tools/search.rs`、[S0001](../specs/0001-cli-contract.md)、[S0004](../specs/0004-tool-contracts-dev-files.md)
+Related: `crates/fcmd-cli/src/tools/file/search.rs`、[S0001](../specs/0001-cli-contract.md)、[S0004](../specs/0004-tool-contracts-dev-files.md)
 
 ## 背景
 
@@ -18,11 +18,11 @@ v0.5.5 的 `fcmd search` 已有 `name` / `content` 两个子命令、`--extensio
 
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 | --- | --- | --- | --- | --- | --- |
-| D1 | 输入范围 | `name` / `content` 的首个位置参数支持目录或单个文件，统一找入口；路径不存在退出 4；单文件也走同一套过滤与计数 | 调用方不必区分文件 / 目录分支；单文件搜索行为与目录过滤一致 | ①单文件直接读并跳过过滤：`--glob` / `--exclude` 行为不一致；②新增 `--file` 开关：命令面膨胀 | `crates/fcmd-cli/src/tools/search.rs`、S0004 |
-| D2 | 内容过滤 | `--glob <GLOB>` 只搜文件名匹配的文件（含 `/` 时按相对路径匹配）；`--exclude <GLOB>` 可重复，命中文件名、任一路径分量或相对路径即跳过；`--ignore-case` 同时影响正则与 glob；`--extension` 兼容 `.py` 与 `py` | 复用现有 fnmatch 语义；重复 exclude 覆盖常见多目录排除；忽略大小写统一到一次开关 | ①只支持扩展名：无法排除特定目录或文件名；②正则 `--exclude-regex`：与文件名 glob 混用两套匹配规则，学习成本高 | `crates/fcmd-cli/src/tools/search.rs` |
-| D3 | 输出模式 | `--files-only` 每个命中文件只输出一次并返回路径字符串数组；`-C N` / `--context N` 给每处命中带前后 N 行，JSON 命中对象带 `before` / `after`，文本上下文行写 `<path>-<line>-<text>`；两者互斥退出 2 | 只给文件名适合管道；上下文行保留 `grep -C` 直觉；互斥避免一个文件行与命中行混杂 | ①`--files-only` 返回对象数组：调用方还要 map 路径；②上下文也作用于 files-only：语义冲突无收益 | `crates/fcmd-cli/src/tools/search.rs`、S0004 |
-| D4 | 计数与路径 | `content --json` 增加 `scanned` / `skipped`；二进制（前 8192 字节含 NUL）或读取失败计入 skipped；JSON 路径统一正斜杠并剥 `./` 前缀；`--limit 0` 不限，`--count` 不受 limit 影响 | 调用方可判断覆盖范围；POSIX 路径让 JSON 跨平台可复现；保持旧字段与默认行为 | ①只给 matches 不给 skipped：无法知道是否被跳过；②保留 Windows 反斜杠：同一脚本跨平台输出不一致 | `crates/fcmd-cli/src/tools/search.rs`、S0004 |
-| D5 | 非 UTF-8 策略 | `read_text_lines` 改为 `String::from_utf8(bytes).ok()?`，非 UTF-8 文本整体跳过并计入 `skipped`，不做有损替换 | 与严格文本工具一致；避免替换字符造成的假命中与错误位置 | ①继续 `from_utf8_lossy`：假命中且无法区分原本非法字节；②报错中止整个搜索：一个二进制文件会毁掉整次目录搜索 | `crates/fcmd-cli/src/tools/search.rs` |
+| D1 | 输入范围 | `name` / `content` 的首个位置参数支持目录或单个文件，统一找入口；路径不存在退出 4；单文件也走同一套过滤与计数 | 调用方不必区分文件 / 目录分支；单文件搜索行为与目录过滤一致 | ①单文件直接读并跳过过滤：`--glob` / `--exclude` 行为不一致；②新增 `--file` 开关：命令面膨胀 | `crates/fcmd-cli/src/tools/file/search.rs`、S0004 |
+| D2 | 内容过滤 | `--glob <GLOB>` 只搜文件名匹配的文件（含 `/` 时按相对路径匹配）；`--exclude <GLOB>` 可重复，命中文件名、任一路径分量或相对路径即跳过；`--ignore-case` 同时影响正则与 glob；`--extension` 兼容 `.py` 与 `py` | 复用现有 fnmatch 语义；重复 exclude 覆盖常见多目录排除；忽略大小写统一到一次开关 | ①只支持扩展名：无法排除特定目录或文件名；②正则 `--exclude-regex`：与文件名 glob 混用两套匹配规则，学习成本高 | `crates/fcmd-cli/src/tools/file/search.rs` |
+| D3 | 输出模式 | `--files-only` 每个命中文件只输出一次并返回路径字符串数组；`-C N` / `--context N` 给每处命中带前后 N 行，JSON 命中对象带 `before` / `after`，文本上下文行写 `<path>-<line>-<text>`；两者互斥退出 2 | 只给文件名适合管道；上下文行保留 `grep -C` 直觉；互斥避免一个文件行与命中行混杂 | ①`--files-only` 返回对象数组：调用方还要 map 路径；②上下文也作用于 files-only：语义冲突无收益 | `crates/fcmd-cli/src/tools/file/search.rs`、S0004 |
+| D4 | 计数与路径 | `content --json` 增加 `scanned` / `skipped`；二进制（前 8192 字节含 NUL）或读取失败计入 skipped；JSON 路径统一正斜杠并剥 `./` 前缀；`--limit 0` 不限，`--count` 不受 limit 影响 | 调用方可判断覆盖范围；POSIX 路径让 JSON 跨平台可复现；保持旧字段与默认行为 | ①只给 matches 不给 skipped：无法知道是否被跳过；②保留 Windows 反斜杠：同一脚本跨平台输出不一致 | `crates/fcmd-cli/src/tools/file/search.rs`、S0004 |
+| D5 | 非 UTF-8 策略 | `read_text_lines` 改为 `String::from_utf8(bytes).ok()?`，非 UTF-8 文本整体跳过并计入 `skipped`，不做有损替换 | 与严格文本工具一致；避免替换字符造成的假命中与错误位置 | ①继续 `from_utf8_lossy`：假命中且无法区分原本非法字节；②报错中止整个搜索：一个二进制文件会毁掉整次目录搜索 | `crates/fcmd-cli/src/tools/file/search.rs` |
 
 ## 不变量
 
@@ -70,8 +70,8 @@ fcmd search content <PATH> <REGEX> [--extension EXT]... [--glob GLOB] [--exclude
 
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
-| 单元 | `path_key` 正斜杠、`includes_glob` / `excludes_glob` 的路径与分量规则、`read_text_lines` 跳过 NUL 与非 UTF-8、保留正常 UTF-8 | `crates/fcmd-cli/src/tools/search.rs` |
-| CLI E2E | `name` / `content` 过滤、`--ignore-case`、`--files-only`、`-C` 上下文与互斥用法错误、单文件路径、`scanned` / `skipped` 计数 | `crates/fcmd-cli/tests/cli_e2e.rs` |
+| 单元 | `path_key` 正斜杠、`includes_glob` / `excludes_glob` 的路径与分量规则、`read_text_lines` 跳过 NUL 与非 UTF-8、保留正常 UTF-8 | `crates/fcmd-cli/src/tools/file/search.rs` |
+| CLI E2E | `name` / `content` 过滤、`--ignore-case`、`--files-only`、`-C` 上下文与互斥用法错误、单文件路径、`scanned` / `skipped` 计数 | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
 
 ## 分期
 
@@ -90,8 +90,8 @@ fcmd search content <PATH> <REGEX> [--extension EXT]... [--glob GLOB] [--exclude
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 已落地 | `crates/fcmd-cli/src/tools/search.rs` | `crates/fcmd-cli/src/tools/search.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `83cdd4b` |
-| P1 | 已落地 | `crates/fcmd-cli/src/tools/search.rs` | `crates/fcmd-cli/src/tools/search.rs` | `8d403ec` |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/file/search.rs` | `crates/fcmd-cli/src/tools/file/search.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs` | `83cdd4b` |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/file/search.rs` | `crates/fcmd-cli/src/tools/file/search.rs` | `8d403ec` |
 
 ## 交接（会话结束更新）
 

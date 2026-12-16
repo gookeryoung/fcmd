@@ -2,7 +2,7 @@
 
 Status: Implemented
 Date: 2026-12-14
-Related: `crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/config.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)
+Related: `crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/builtin/config.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)
 
 ## 背景
 
@@ -62,7 +62,7 @@ P0 没有配置文件，无迁移。环境变量 `FCMD_OUTPUT` / `NO_COLOR` 继�
 | --- | --- | --- |
 | 单元 | 解析、未知键、非法值、逐行编辑保留其它行注释、幂等 unset | `crates/fcmd-core/src/config.rs` |
 | 单元 | 优先级合并、`--color always` 在管道下仍生效 | `crates/fcmd-core/src/context.rs` |
-| E2E | `config path/list/get/set/unset`、坏配置退出 3、doctor 仍可运行 | `crates/fcmd-cli/tests/cli_e2e.rs` |
+| E2E | `config path/list/get/set/unset`、坏配置退出 3、doctor 仍可运行 | `crates/fcmd-cli/tests/cli_e2e/main.rs` |
 | 分发 | 配置路径基于 `FCMD_HOME`，不写真实用户目录 | `scripts/ci/wheel-smoke.sh` |
 
 ## 分期
@@ -82,8 +82,8 @@ P0 没有配置文件，无迁移。环境变量 `FCMD_OUTPUT` / `NO_COLOR` 继�
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P1a | 已落地 | `crates/fcmd-core/src/config.rs`、`crates/fcmd-core/src/context.rs`、`crates/fcmd-cli/src/tools/config.rs` | `crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | `83ea27a` |
-| P1b | 已落地 | `docs/specs/0001-cli-contract.md`、`README.md` | `crates/fcmd-cli/tests/cli_e2e.rs` | `83ea27a` |
+| P1a | 已落地 | `crates/fcmd-core/src/config.rs`、`crates/fcmd-core/src/context.rs`、`crates/fcmd-cli/src/tools/builtin/config.rs` | `crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs` | `83ea27a` |
+| P1b | 已落地 | `docs/specs/0001-cli-contract.md`、`README.md` | `crates/fcmd-cli/tests/cli_e2e/main.rs` | `83ea27a` |
 
 ## 交接（会话结束更新）
 
