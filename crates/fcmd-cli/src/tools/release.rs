@@ -7,7 +7,7 @@
 #![allow(clippy::items_after_test_module)]
 
 use fcmd_core::paths::machine_path;
-use fcmd_core::process::{CommandOutputExt, ProcessOutput};
+use fcmd_core::process::{CommandOutputExt, DEFAULT_TIMEOUT, ProcessOutput, output_with_timeout};
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
@@ -34,6 +34,9 @@ const MAX_ITEMS: usize = 20;
 const DEFAULT_BRANCH: &str = "main";
 /// 版本准备状态：写在 `.git/` 里，不提交；让 `--apply` 重跑时沿用同一版本。
 const MARKER: &str = "fcmd-release";
+/// 构建类命令（maturin / cargo 交叉编译）的上限，避免 Windows SDK 首次下载
+/// 和完整编译被默认的 5 分钟进程超时误杀。
+const BUILD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, Args)]
 #[command(disable_version_flag = true)]
@@ -2187,6 +2190,25 @@ mod tests {
     }
 
     #[test]
+    fn checked_command_reports_timeout() {
+        let root = temp("timeout");
+        let mut command = if cfg!(windows) {
+            let mut command = Command::new("ping");
+            command.args(["-n", "6", "127.0.0.1"]);
+            command
+        } else {
+            let mut command = Command::new("sleep");
+            command.arg("5");
+            command
+        };
+        let err = run_checked_with_timeout(&root, &mut command, "slow", Duration::from_millis(200))
+            .expect_err("慢命令应超时");
+        let text = err.to_string();
+        assert!(text.contains("slow 超时"), "{text}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn version_parses_and_bumps_patch() {
         let version = Version::parse("0.4.2").expect("解析版本");
         assert_eq!(version.next_patch().to_string(), "0.4.3");
@@ -3163,7 +3185,7 @@ fn build_wheel(
     let cross = is_cross_compile(&host, &triple);
 
     let use_uv = command_available("uv");
-    let python = if use_uv {
+    let python = if use_uv && !cross {
         Some(ensure_python_313(root)?)
     } else {
         None
@@ -3199,7 +3221,7 @@ fn build_wheel(
     if !cross && let Some(python) = python {
         command.env("PYO3_PYTHON", python);
     }
-    run_checked(root, &mut command, "maturin build")?;
+    run_checked_with_timeout(root, &mut command, "maturin build", BUILD_TIMEOUT)?;
 
     let wheels = files_with_ext(&dist, "whl")?;
     if wheels.len() != 1 {
@@ -3243,7 +3265,7 @@ fn build_sdist(root: &Path) -> Result<PathBuf, FcmdError> {
         command.args(["sdist", "--out", "dist"]);
         command
     };
-    run_checked(root, &mut command, "maturin sdist")?;
+    run_checked_with_timeout(root, &mut command, "maturin sdist", BUILD_TIMEOUT)?;
 
     let tarballs = files_with_ext(&dist, "tar.gz")?;
     if tarballs.len() != 1 {
@@ -3337,14 +3359,14 @@ fn build_binary(
         if std::env::var_os("CARGO_TARGET_DIR").is_some() {
             command.arg("--target-dir").arg(&build_dir);
         }
-        run_checked(root, &mut command, "cargo xwin build")?;
+        run_checked_with_timeout(root, &mut command, "cargo xwin build", BUILD_TIMEOUT)?;
     } else {
         let mut command = Command::new("cargo");
         command.args(["build", "--release", "-p", "fcmd-cli"]);
         if conflict {
             command.arg("--target-dir").arg(&build_dir);
         }
-        run_checked(root, &mut command, "cargo build")?;
+        run_checked_with_timeout(root, &mut command, "cargo build", BUILD_TIMEOUT)?;
     }
 
     let exe = if cross {
@@ -3898,6 +3920,16 @@ fn wait_release_assets(
     printer.ok(format!("等待 {tag} 的 {} 个附件齐", expected.len()));
     loop {
         let (status, release) = http_json(root, "GET", &url, Some(token), None)?;
+        // release-linux 还没跑完 create-release 时接口是 404；这里要等，不是报错。
+        if status == 404 {
+            if Instant::now() >= deadline {
+                return Err(FcmdError::failure(format!(
+                    "等 Release 创建超时（{timeout_secs}s）：{tag}"
+                )));
+            }
+            std::thread::sleep(Duration::from_secs(15));
+            continue;
+        }
         if status != 200 {
             return Err(FcmdError::failure(format!(
                 "读 CNB Release 失败：HTTP {status}"
@@ -4452,9 +4484,16 @@ fn run_checked(
     command: &mut Command,
     label: &str,
 ) -> Result<ProcessOutput, FcmdError> {
-    let output = command
-        .current_dir(root)
-        .fcmd_output()
+    run_checked_with_timeout(root, command, label, DEFAULT_TIMEOUT)
+}
+
+fn run_checked_with_timeout(
+    root: &Path,
+    command: &mut Command,
+    label: &str,
+    timeout: Duration,
+) -> Result<ProcessOutput, FcmdError> {
+    let output = output_with_timeout(command.current_dir(root), timeout)
         .map_err(|err| FcmdError::precondition(format!("无法执行 {label}：{err}")))?;
     if output.success() {
         return Ok(output);
@@ -4475,10 +4514,12 @@ fn run_checked(
         .rev()
         .collect::<Vec<_>>()
         .join("\n");
-    Err(FcmdError::failure(format!(
-        "{label} 失败（退出码 {}）\n{tail}",
-        output.code.unwrap_or(-1)
-    )))
+    let reason = if output.timed_out {
+        format!("{label} 超时（{}s）", timeout.as_secs())
+    } else {
+        format!("{label} 失败（退出码 {}）", output.code.unwrap_or(-1))
+    };
+    Err(FcmdError::failure(format!("{reason}\n{tail}")))
 }
 
 fn files_with_ext(dir: &Path, ext: &str) -> Result<Vec<PathBuf>, FcmdError> {

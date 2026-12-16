@@ -51,8 +51,10 @@ rustup target add x86_64-pc-windows-msvc
 mark "windows-msvc target 就绪"
 
 # 固定版本，避免 crates.io 上的新版本悄悄改变交叉编译行为。
+# 装在独立目录并复用 CNB 卷，后续 tag 不再每次 cargo install。
+export PATH="/usr/local/cargo-xwin/bin:$PATH"
 if ! command -v cargo-xwin >/dev/null 2>&1; then
-  cargo install --locked cargo-xwin --version 0.25.0
+  cargo install --locked cargo-xwin --version 0.25.0 --root /usr/local/cargo-xwin
 fi
 cargo-xwin --version
 mark "cargo-xwin 就绪"

@@ -522,6 +522,10 @@ x-py_paths: &py_paths
   volumes:
     - /usr/local/cargo/registry:copy-on-write
     - target:copy-on-write
+    # cargo-xwin 本体与 MSVC CRT/Windows SDK 下载缓存；后续 tag 复用，避免每次都重装/重下。
+    - /usr/local/cargo-xwin:copy-on-write
+    - /root/.cache/cargo-xwin:copy-on-write
+    - /root/.cache/uv:copy-on-write
   env:
     <<: *cargo_mirror
   stages:

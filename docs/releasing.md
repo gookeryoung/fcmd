@@ -66,9 +66,11 @@ fcmd release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 
 发版卡住时先跑它，比翻流水线日志快。
 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
-非 `main` 分支、草稿或骨架未审阅的说明只提示不阻断。`--apply` 会依次完成版本同步、说明草稿、
-门禁、提交、tag 与推送；补上 `--publish` 后等 CNB 四条 tag 流水线的 15 个附件齐、取回校验并
-一次性发 PyPI（不再在本机构建或上传 Windows 产物，见 [ADR 0022](adr/0022-windows-cross-compile.md)）。只想单独改版本号（不跑发版流程）时：
+非 `main` 分支、草稿或骨架未审阅的说明只提示不阻断。`--apply` 依次完成版本同步、说明草稿、
+门禁、提交、tag 与推送后立即返回；交叉编译、冒烟和附件上传全部由 CNB tag 流水线异步完成并
+回传 CNB Release。补上 `--publish` 时，本机等 CNB 四条 tag 流水线的 15 个附件齐、取回校验并
+一次性发 PyPI（不再在本机构建或上传 Windows 产物，见 [ADR 0022](adr/0022-windows-cross-compile.md)）；
+也可以先只跑 `--apply`，等 CNB Release 齐了再单独执行 `--publish`，避免本地阻塞等待。只想单独改版本号（不跑发版流程）时：
 
 ```bash
 fcmd bump 0.2.0      # 同步 [workspace.package].version 与 Cargo.lock
@@ -170,6 +172,9 @@ Windows wheel 与二进制由 CNB `release-windows` 在 `cnb:arch:amd64` 的 boo
   包没有 `clang-cl`，脚本自动把 `clang` symlink 为 `clang-cl`），`rustup target add
   x86_64-pc-windows-msvc`，再用 `fcmd release --ci wheel --target x86_64-pc-windows-msvc --expected win_amd64`
   与 `fcmd release --ci binary --target x86_64-pc-windows-msvc` 出 `win_amd64` wheel 和 MSVC 二进制 zip；
+  CNB 卷会持久化 `/usr/local/cargo-xwin`、`/root/.cache/cargo-xwin` 与 `/root/.cache/uv`，后续 tag
+  复用 cargo-xwin 工具与 MSVC CRT/Windows SDK，不再每次重装、重下；wheel/sdist/交叉编译命令的
+  进程超时上限为 30 分钟，避免首次下载 SDK 被默认 5 分钟误杀；
 - `smoke`：`debian:trixie` 镜像的 Wine 10（bookworm 的 Wine 8 缺 `bcryptprimitives.dll`，产物 import
   `_fcmd` 会失败）+ Windows embeddable Python 3.10.11，由 `scripts/ci/windows-smoke.sh` 核对 PE32+ x86-64、
   wheel 标签与 import、`python -m fcmd`、`tools --json` 全集、`fcmd.api` SDK，并把 `fcmd.exe` 与 wheel
@@ -244,7 +249,7 @@ fcmd release --ci verify-windows
 
 - Windows 交叉产物用 Wine + Windows embeddable Python 冒烟，不等于真实 Windows 内核/系统组件；
   v0.5.5 已在真实 Windows 复核 `make wheel-smoke` 与 `install.ps1`，之后 CI 冒烟作为常态门禁；
-  `cargo-xwin` 首次构建依赖微软 CRT / SDK 下载源（ADR 0022）；
+  `cargo-xwin` 首次构建依赖微软 CRT / SDK 下载源（ADR 0022），之后由 CNB 卷缓存复用；
 - CNB 产线产出 `manylinux_2_34`（glibc 2.34+，已按 ADR 0010 定为唯一基线）；Ubuntu 20.04 等老发行版只能从 sdist 构建；
 - PyPI 的 sdist：旧项目占用了 0.1.0–0.3.22，这些版本发不了源码包；0.4.0 起恢复（`fcmd-0.4.0.tar.gz` 已上传）；
 - aarch64 / musllinux 已接入流水线（`release-aarch64` / `release-musllinux`），首个 tag 实跑通过后才算
