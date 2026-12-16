@@ -1,6 +1,6 @@
 # ADR 0031: 持久化用户命令库（commands.yaml 与 commands/ 双形态）
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-16
 Related: `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/mod.rs`、`crates/fcmd-cli/Cargo.toml`、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0004](0004-config-file-toml-schema.md)、[ADR 0014](0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0019](0019-dry-run-apply-convention.md)、[ADR 0026](0026-yaml-tool.md)、[ADR 0027](0027-portable-machine-output.md)、[ADR 0028](0028-error-self-correction.md)、[ADR 0030](0030-env-tool-and-wsl-config-writes.md)
 
@@ -146,11 +146,11 @@ fcmd cmd run json -- data.json     # 展开为 fcmd json --indent 2 data.json
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 进行中 | `crates/fcmd-cli/src/tools/cmd.rs` | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | 待提交 |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/cmd.rs` | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | 6163db9 |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 实现完成，正在跑门禁并提交
+- 当前阶段：P0 已落地并提交（ADR Implemented）
 - 已完成：`cmd` 工具与双布局严格校验、`run` 进程内转派（`fcmd-core` 错误透传 + `fcmd-cli` `run_embedded`）、feature `tool-cmd` 与注册表、13 项单元测试与 4 项 CLI E2E、S0001 / S0005 / README 回填
-- 下一步：门禁全绿后提交，回填提交号并把本 ADR 标为 Implemented
+- 下一步：无；后续若要支持 `steps` 多步、外部程序、命令库写入或项目本地命令库，需另立 ADR 并更新本 ADR 的边界
 - 已知坑：`cmd run` 内层错误必须保持被调工具的 `tool` 字段与退出码且不重复打印；`validate` 多问题统一用 `cmd.validate-failed` + `details[]`；测试必须设临时 `FCMD_HOME`；`cmd` 目标允许可见别名但禁止 `cmd` 自身
