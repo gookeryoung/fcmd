@@ -68,15 +68,15 @@ pub struct ReleaseArgs {
     #[arg(long, conflicts_with_all = ["apply", "publish", "dry_run", "ci", "check"])]
     pub status: bool,
 
-    /// 发版后继续本机补发：构建 Windows wheel/二进制 → 签名 → PyPI → CNB Release
+    /// 发版后继续发布：等 CNB Release 附件齐 → 取回校验 → 一次性发 PyPI（不在本机编译）
     #[arg(long)]
     pub publish: bool,
 
-    /// 只打印补发步骤，不构建、不联网、不写文件
+    /// 只打印发布步骤，不取回、不联网、不写文件
     #[arg(long)]
     pub dry_run: bool,
 
-    /// CI 专用：只跑某个发版阶段（wheel/sdist/binary/checksum/sign/notes/wait/verify-release/publish-pypi）
+    /// CI 专用：只跑某个发版阶段（wheel/sdist/binary/checksum/sign/notes/wait/verify-release/verify-windows/collect/publish-pypi）
     #[arg(long, value_name = "STAGE", hide = true)]
     pub ci: Option<String>,
 
@@ -91,6 +91,10 @@ pub struct ReleaseArgs {
     /// CI 专用：校验文件名（配 --ci checksum/verify-release）
     #[arg(long, value_name = "FILE", hide = true)]
     pub sums: Option<String>,
+
+    /// CI 专用：交叉编译目标三元组（配 --ci wheel/binary；默认本机 host）
+    #[arg(long, value_name = "TRIPLE", hide = true)]
+    pub target: Option<String>,
 }
 
 pub fn run(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
@@ -123,7 +127,7 @@ impl Stage {
         match self {
             Self::Plan => "预演（只读：不改文件、不跑门禁）",
             Self::Check => "检查（只读：不改文件、不跑门禁、不联网）",
-            Self::Publish => "补发（本机打包 → 签名 → Release → 取回校验 → 一次性发 PyPI）",
+            Self::Publish => "发布（等 Release 附件齐 → 取回校验 → 一次性发 PyPI）",
             Self::Apply => "执行（版本 → 说明 → 门禁 → 提交 → tag → 推送）",
         }
     }
@@ -228,7 +232,7 @@ struct Report {
 
 /// 这一轮要发的版本。
 ///
-/// 补发（`--publish`）针对的是**已经打好的那个 tag**：版本文件里写着什么就发什么。
+/// 发布（`--publish`）针对的是**已经打好的那个 tag**：版本文件里写着什么就发什么。
 /// 若也按「下一个 patch」算，`--apply` 成功后会清掉版本标记，随后 `release --publish`
 /// 就会去找 `v<current+1>`——一个还不存在的 tag，只能靠手写 `--version` 绕过。
 fn pick_target(
@@ -363,7 +367,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             push_check(
                 &mut checks,
                 &mut errors,
-                Check::error("tag", format!("补发需要已有 tag {tag}；先跑 --apply")),
+                Check::error("tag", format!("发布需要已有 tag {tag}；先跑 --apply")),
             );
         } else if !tag_at_head {
             push_check(
@@ -375,7 +379,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             push_check(
                 &mut checks,
                 &mut errors,
-                Check::ok("tag", format!("补发 tag {tag}（指向当前提交）")),
+                Check::ok("tag", format!("发布 tag {tag}（指向当前提交）")),
             );
         }
     } else if remote_tag {
@@ -498,7 +502,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             &mut errors,
             Check::ok(
                 "tag-flow",
-                format!("使用已有 tag {tag} 补发本机 Windows 产物"),
+                format!("使用已有 tag {tag}：等 Release 附件齐后发布 PyPI"),
             ),
         );
     } else if !profile.tag_supported {
@@ -549,7 +553,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         push_check(
             &mut checks,
             &mut errors,
-            Check::ok("gates", "补发不再跑门禁（tag 已由 CI 验过）"),
+            Check::ok("gates", "发布不再跑门禁（tag 已由 CI 验过）"),
         );
     } else if stage == Stage::Apply && args.no_gates {
         push_check(
@@ -2036,7 +2040,7 @@ fn planned_steps(
         return Vec::new();
     }
     if stage == Stage::Publish {
-        return publish_steps_planned(tag);
+        return publish_steps_planned();
     }
     let paths = profile
         .targets
@@ -2087,8 +2091,9 @@ fn next_steps(profile: &ProfileDef, stage: Stage, notes_rel: &str) -> Vec<String
         ],
         (_, Stage::Apply) => vec![
             format!("若 {notes_rel} 还是草稿或骨架，补写内容（可 git commit --amend）"),
+            "等 CNB tag 流水线跑完（Windows 产物由 release-windows 交叉编译）".to_string(),
             "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string(),
-            "本机补发 win_amd64 wheel 与 Windows 二进制".to_string(),
+            "fcmd release --publish（等附件齐 → 取回校验 → 发 PyPI）".to_string(),
         ],
     }
 }
@@ -2406,21 +2411,15 @@ mod tests {
 
     #[test]
     fn publish_plan_waits_for_release_before_touching_pypi() {
-        let steps = publish_steps_planned("v0.5.2");
+        let steps = publish_steps_planned();
         let ids = steps.iter().map(|step| step.id).collect::<Vec<_>>();
-        // 顺序即契约：先把本机产物挂上 Release，等齐并校验别的平台产物，最后才一次性写 PyPI。
-        assert_eq!(
-            ids,
-            vec![
-                "windows-wheel",
-                "windows-binary",
-                "sign",
-                "release-assets",
-                "collect",
-                "pypi",
-                "verify"
-            ]
-        );
+        // 顺序即契约：等 Release 附件齐并校验后才一次性写 PyPI；本机不再编译。
+        assert_eq!(ids, vec!["collect", "pypi", "verify"]);
+        let collect = steps
+            .iter()
+            .find(|step| step.id == "collect")
+            .expect("collect 步");
+        assert!(collect.detail.contains("15 个附件"));
         let pypi = steps
             .iter()
             .find(|step| step.id == "pypi")
@@ -2430,7 +2429,7 @@ mod tests {
 
     #[test]
     fn publish_without_pypi_credentials_skips_collect_publish_and_verify() {
-        let mut steps = publish_steps_planned("v0.5.2");
+        let mut steps = publish_steps_planned();
         skip_pypi_steps(&mut steps);
         let status = |id: &str| {
             steps
@@ -2438,7 +2437,7 @@ mod tests {
                 .find(|step| step.id == id)
                 .map(|step| step.status)
         };
-        // 没凭据 = 只补 Release 附件：三步都跳过，不能有一处谎称「PyPI 已核对」。
+        // 没凭据 = 只核对 Release 附件：三步都跳过，不能有一处谎称「PyPI 已核对」。
         assert_eq!(status("collect"), Some(StepStatus::Skipped));
         assert_eq!(status("pypi"), Some(StepStatus::Skipped));
         assert_eq!(
@@ -2446,9 +2445,28 @@ mod tests {
             Some(StepStatus::Skipped),
             "没上传过就不能把 verify 标成功"
         );
-        // Release 侧不受影响：跳过 PyPI 不等于跳过发版。
-        assert_eq!(status("windows-wheel"), Some(StepStatus::Planned));
-        assert_eq!(status("release-assets"), Some(StepStatus::Planned));
+    }
+
+    #[test]
+    fn cross_target_helpers_resolve_and_reject_unknown_triples() {
+        let host = "x86_64-unknown-linux-gnu";
+        assert_eq!(resolve_target(host, None), host);
+        assert_eq!(resolve_target(host, Some(" ")), host);
+        assert_eq!(
+            resolve_target(host, Some("x86_64-pc-windows-msvc")),
+            "x86_64-pc-windows-msvc"
+        );
+        assert!(!is_cross_compile(host, host));
+        assert!(is_cross_compile(host, "x86_64-pc-windows-msvc"));
+        assert_eq!(
+            archive_spec("x86_64-pc-windows-msvc").expect("Windows 归档"),
+            ("fcmd.exe", "zip")
+        );
+        assert_eq!(
+            archive_spec("x86_64-unknown-linux-gnu").expect("Linux 归档"),
+            ("fcmd", "tar.gz")
+        );
+        assert!(archive_spec("aarch64-unknown-linux-gnu").is_err());
     }
 
     #[test]
@@ -2715,30 +2733,22 @@ mod tests {
 }
 
 // ---------------------------------------------------------------------------
-// 本机补发（Windows）与 CI 阶段
+// 发布与 CI 阶段
 //
 // 这一段是发版的「后半场」：构建、校验和、签名、上传、回查都在 Rust 里做，
 // 只调用 maturin / cargo / curl / minisign 这些工具本身，不再执行 scripts/ci。
+// Windows 产物由 CNB release-windows 在 Linux 上交叉编译（ADR 0022）；
+// 本机 `--publish` 只等附件、校验并写 PyPI，不再编译。
 // ---------------------------------------------------------------------------
 
-fn publish_steps_planned(tag: &str) -> Vec<Step> {
+fn publish_steps_planned() -> Vec<Step> {
     vec![
-        Step::planned("windows-wheel", "maturin build → dist/*win_amd64.whl"),
-        Step::planned(
-            "windows-binary",
-            "cargo build --release -p fcmd-cli → dist/*windows-msvc.zip",
-        ),
-        Step::planned("sign", "SHA256SUMS-windows.txt + minisign"),
-        Step::planned(
-            "release-assets",
-            format!("上传 zip/wheel/校验/签名到 CNB Release {tag}"),
-        ),
         Step::planned(
             "collect",
-            "从 Release 取回 Linux / aarch64 / musl wheel 与 sdist，按各平台 SHA256SUMS 自检",
+            "等 Release 15 个附件齐 → 取回 → 按四份 SHA256SUMS 自检",
         ),
         Step::planned("pypi", "5 个文件一次性上传 PyPI（--check-url 跳过已存在）"),
-        Step::planned("verify", "回查 PyPI 5 个文件与 Release 附件"),
+        Step::planned("verify", "回查 PyPI 5 个文件"),
     ]
 }
 
@@ -2754,23 +2764,18 @@ fn publish(
     report: &mut Report,
 ) -> ToolResult {
     if report.stage == Stage::Publish {
-        report.steps = publish_steps_planned(tag);
+        report.steps = publish_steps_planned();
     } else {
-        report.steps.extend(publish_steps_planned(tag));
+        report.steps.extend(publish_steps_planned());
     }
 
     if args.dry_run {
         return Ok(());
     }
 
-    if !cfg!(windows) {
-        return Err(FcmdError::precondition(
-            "本机补发只在 Windows 上运行；Linux 产物由 CNB tag 流水线发布",
-        ));
-    }
     if git_dirty(root)? != 0 {
         return Err(FcmdError::precondition(
-            "工作区有未提交改动：补发必须从发版提交开始",
+            "工作区有未提交改动：发布必须从发版提交开始",
         ));
     }
     if !tag_points_head(root, tag)? {
@@ -2783,94 +2788,30 @@ fn publish(
             "Cargo.toml 版本不是 {version}，先同步版本"
         )));
     }
-    if !command_available("minisign") {
-        return Err(FcmdError::precondition(
-            "缺少 minisign：winget install --id jedisct1.minisign -e",
-        ));
-    }
-    let key = minisign_key()?;
     let pypi_token = std::env::var("PYPI_TOKEN")
         .ok()
         .filter(|value| !value.trim().is_empty());
     let pypi_ready = pypi_token.is_some() || pypirc_exists();
     if !pypi_ready {
-        printer.ok("未配置 PyPI 凭据，跳过 PyPI 上传（仅补 CNB Release 附件）");
+        printer.ok("未配置 PyPI 凭据，只核对 Release 附件，跳过取回与 PyPI 上传");
     }
     let cnb = cnb_context(root, remote)?;
     if cnb.token.is_none() {
         return Err(FcmdError::precondition(
-            "缺少 CNB 令牌：设置 CNB_TOKEN（需要 repo-release:rw），或先登录 git 凭据",
+            "缺少 CNB 令牌：设置 CNB_TOKEN（需要 repo-release:r），或先登录 git 凭据",
         ));
     }
 
-    printer.ok("补发预检通过");
+    printer.ok("发布预检通过");
 
-    let wheel = build_wheel(root, None, None)?;
-    set_step(
-        &mut report.steps,
-        "windows-wheel",
-        StepStatus::Done,
-        file_label(&wheel),
-    );
-    report.files.push(file_label(&wheel));
-
-    let zip = build_binary(root, version)?;
-    set_step(
-        &mut report.steps,
-        "windows-binary",
-        StepStatus::Done,
-        file_label(&zip),
-    );
-    report.files.push(file_label(&zip));
-
-    let sums = write_checksums(
-        root,
-        "dist/SHA256SUMS-windows.txt",
-        &[wheel.clone(), zip.clone()],
-    )?;
-    let sig = sign_checksums(root, &sums, &key)?;
-    set_step(
-        &mut report.steps,
-        "sign",
-        StepStatus::Done,
-        format!("{} + {}", file_label(&sums), file_label(&sig)),
-    );
-    report.files.push(file_label(&sums));
-    report.files.push(file_label(&sig));
-
-    let release = wait_release(root, &cnb, tag, 1800, printer)?;
-    upload_release_assets(
-        root,
-        &cnb,
-        &release,
-        &[zip.clone(), wheel.clone(), sums.clone(), sig.clone()],
-    )?;
-    set_step(
-        &mut report.steps,
-        "release-assets",
-        StepStatus::Done,
-        "zip / wheel / SHA256SUMS-windows.txt / .minisig".to_string(),
-    );
-
-    let token = cnb
-        .token
-        .as_deref()
-        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
-    let url = format!("{}/{}/-/releases/tags/{}", cnb.api, cnb.slug, tag);
-    let (status, refreshed) = http_json(root, "GET", &url, Some(token), None)?;
-    if status != 200 {
-        return Err(FcmdError::failure(format!(
-            "上传后回查 CNB Release 失败：HTTP {status}"
-        )));
-    }
-    verify_release_assets(&refreshed, &expected_windows_assets(version))?;
-
-    // PyPI 只在这里写一次：三条 tag 流水线只把产物挂到 Release，本机等它们齐了再
+    // PyPI 只在这里写一次：四条 tag 流水线只把产物挂到 Release，本机等它们齐了再
     // 一次性上传。任何一条流水线没跑完，PyPI 上就一个文件都不会有——不会留下
     // 「半个版本」（0.5.0 / 0.5.1 就是这么来的）。
     if !pypi_ready {
-        // 没有凭据就只补 Release 附件：不取回、不上传，也不去轮询一个注定不会出现的
+        // 没有凭据就只核对 Release 附件：不取回、不上传，也不去轮询一个注定不会出现的
         // PyPI 版本——否则命令会在末尾白等 15 分钟再报错，与「跳过」的承诺相反。
+        let expected = expected_release_assets(version);
+        wait_release_assets(root, &cnb, tag, &expected, 1800, printer)?;
         skip_pypi_steps(&mut report.steps);
         return Ok(());
     }
@@ -2895,7 +2836,7 @@ fn publish(
         &mut report.steps,
         "verify",
         StepStatus::Done,
-        "PyPI 5 个文件 + Release 附件".to_string(),
+        "PyPI 5 个文件".to_string(),
     );
     Ok(())
 }
@@ -3173,11 +3114,16 @@ fn build_wheel(
     root: &Path,
     expected: Option<&str>,
     compatibility: Option<&str>,
+    target: Option<&str>,
 ) -> Result<PathBuf, FcmdError> {
     let dist = root.join("dist");
     fs::create_dir_all(&dist)
         .map_err(|err| FcmdError::failure(format!("创建 dist 失败：{err}")))?;
     remove_by_ext(&dist, "whl")?;
+
+    let host = host_triple(root)?;
+    let triple = resolve_target(&host, target);
+    let cross = is_cross_compile(&host, &triple);
 
     let use_uv = command_available("uv");
     let python = if use_uv {
@@ -3204,10 +3150,16 @@ fn build_wheel(
         command.args(["build", "--release", "--features", "full", "--out", "dist"]);
         command
     };
+    if let Some(target) = target.filter(|value| !value.trim().is_empty()) {
+        command.args(["--target", target]);
+    }
     if let Some(compatibility) = compatibility {
         command.args(["--compatibility", compatibility]);
     }
-    if let Some(python) = python {
+    // 交叉编译到 Windows 时不注入宿主 PYO3_PYTHON：否则 pyo3-build-config 会把
+    // Linux 解释器当成目标环境来查询。pyo3 0.30 在 Windows 用 raw-dylib 链接
+    // python3.dll，不需要目标 Python 的导入库（ADR 0022）。
+    if !cross && let Some(python) = python {
         command.env("PYO3_PYTHON", python);
     }
     run_checked(root, &mut command, "maturin build")?;
@@ -3301,41 +3253,68 @@ fn validate_sdist(root: &Path, tarball: &Path) -> Result<(), FcmdError> {
     Ok(())
 }
 
-fn build_binary(root: &Path, version: &Version) -> Result<PathBuf, FcmdError> {
-    let triple = host_triple(root)?;
-    let (exe_name, archive_ext) = match triple.as_str() {
-        "x86_64-pc-windows-msvc" => ("fcmd.exe", "zip"),
-        "x86_64-unknown-linux-gnu" => ("fcmd", "tar.gz"),
-        _ => {
-            return Err(FcmdError::failure(format!(
-                "二进制归档只支持 x86_64-pc-windows-msvc / x86_64-unknown-linux-gnu，当前 {triple}"
-            )));
-        }
-    };
+fn build_binary(
+    root: &Path,
+    version: &Version,
+    target: Option<&str>,
+) -> Result<PathBuf, FcmdError> {
+    let host = host_triple(root)?;
+    let triple = resolve_target(&host, target);
+    let cross = is_cross_compile(&host, &triple);
+    let (exe_name, archive_ext) = archive_spec(&triple)?;
+    if cross && triple != "x86_64-pc-windows-msvc" {
+        return Err(FcmdError::precondition(format!(
+            "只支持从 Linux 交叉编译 x86_64-pc-windows-msvc，不支持 {triple}"
+        )));
+    }
+
     let target_dir = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("target"));
-    let exe = target_dir.join("release").join(exe_name);
+    let host_exe = target_dir.join("release").join(exe_name);
     // Windows 不能在进程运行期间覆盖自己的 exe。用 target 里的 fcmd 自举时必须换一个
-    // target-dir，否则 cargo 会在链接后复制阶段报 os error 32。
+    // target-dir，否则 cargo 会在链接后复制阶段报 os error 32。交叉编译的产物不在
+    // host 的 release/ 下，不会和当前进程冲突。
     let current = std::env::current_exe()
         .ok()
         .and_then(|path| path.canonicalize().ok());
-    let conflict = current.is_some() && current == exe.canonicalize().ok();
+    let conflict = !cross && current.is_some() && current == host_exe.canonicalize().ok();
     let build_dir = if conflict {
         root.join("dist/.binary/target")
     } else {
         target_dir.clone()
     };
 
-    let mut command = Command::new("cargo");
-    command.args(["build", "--release", "-p", "fcmd-cli"]);
-    if conflict {
-        command.arg("--target-dir").arg(&build_dir);
+    if cross {
+        // Windows MSVC 目标在 Linux 上由 cargo-xwin 提供 CRT / Windows SDK（ADR 0022）。
+        let mut command = Command::new("cargo");
+        command.args([
+            "xwin",
+            "build",
+            "--release",
+            "-p",
+            "fcmd-cli",
+            "--target",
+            &triple,
+        ]);
+        if std::env::var_os("CARGO_TARGET_DIR").is_some() {
+            command.arg("--target-dir").arg(&build_dir);
+        }
+        run_checked(root, &mut command, "cargo xwin build")?;
+    } else {
+        let mut command = Command::new("cargo");
+        command.args(["build", "--release", "-p", "fcmd-cli"]);
+        if conflict {
+            command.arg("--target-dir").arg(&build_dir);
+        }
+        run_checked(root, &mut command, "cargo build")?;
     }
-    run_checked(root, &mut command, "cargo build")?;
 
-    let exe = build_dir.join("release").join(exe_name);
+    let exe = if cross {
+        build_dir.join(&triple).join("release").join(exe_name)
+    } else {
+        build_dir.join("release").join(exe_name)
+    };
     if !exe.is_file() {
         return Err(FcmdError::failure(format!("找不到 {}", exe.display())));
     }
@@ -3354,14 +3333,28 @@ fn build_binary(root: &Path, version: &Version) -> Result<PathBuf, FcmdError> {
     remove_files_ending_with(&root.join("dist"), &format!("-{triple}.{archive_ext}"))?;
     let _ = fs::remove_file(&out);
     if archive_ext == "zip" {
-        let script = format!(
-            "Compress-Archive -Path '{}' -DestinationPath '{}' -Force",
-            powershell_path(&stage.join("*")),
-            powershell_path(&out)
-        );
-        let mut command = Command::new("powershell");
-        command.args(["-NoProfile", "-Command", &script]);
-        run_checked(root, &mut command, "Compress-Archive")?;
+        if cfg!(windows) {
+            let script = format!(
+                "Compress-Archive -Path '{}' -DestinationPath '{}' -Force",
+                powershell_path(&stage.join("*")),
+                powershell_path(&out)
+            );
+            let mut command = Command::new("powershell");
+            command.args(["-NoProfile", "-Command", &script]);
+            run_checked(root, &mut command, "Compress-Archive")?;
+        } else {
+            // Linux 交叉编译流水线没有 PowerShell：用 zip -j 把三个文件平铺在归档根，
+            // 与 Windows 上 Compress-Archive 的布局一致（安装器按根目录找 fcmd.exe）。
+            let mut command = Command::new("zip");
+            command
+                .arg("-q")
+                .arg("-j")
+                .arg(&out)
+                .arg(stage.join(exe_name))
+                .arg(stage.join("README.md"))
+                .arg(stage.join("LICENSE"));
+            run_checked(root, &mut command, "zip")?;
+        }
     } else {
         let status = Command::new("tar")
             .arg("-czf")
@@ -3387,6 +3380,28 @@ fn build_binary(root: &Path, version: &Version) -> Result<PathBuf, FcmdError> {
         let _ = fs::remove_dir_all(&build_dir);
     }
     Ok(out)
+}
+
+fn resolve_target(host: &str, requested: Option<&str>) -> String {
+    requested
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(host)
+        .to_string()
+}
+
+fn is_cross_compile(host: &str, target: &str) -> bool {
+    host != target
+}
+
+fn archive_spec(triple: &str) -> Result<(&'static str, &'static str), FcmdError> {
+    match triple {
+        "x86_64-pc-windows-msvc" => Ok(("fcmd.exe", "zip")),
+        "x86_64-unknown-linux-gnu" => Ok(("fcmd", "tar.gz")),
+        _ => Err(FcmdError::failure(format!(
+            "二进制归档只支持 x86_64-pc-windows-msvc / x86_64-unknown-linux-gnu，当前 {triple}"
+        ))),
+    }
 }
 
 fn host_triple(root: &Path) -> Result<String, FcmdError> {
@@ -3636,7 +3651,7 @@ struct CnbContext {
 }
 
 /// CNB 侧的环境变量：CI 里 slug / 令牌 / API 地址都由平台注入，
-/// 只有本机补发（`--publish`）才需要读 git 远端做兜底。
+/// 只有本机 `--publish` 才需要读 git 远端做兜底。
 struct CnbEnv {
     slug: Option<String>,
     token: Option<String>,
@@ -3797,70 +3812,6 @@ fn wait_release(
         }
         std::thread::sleep(Duration::from_secs(15));
     }
-}
-
-fn upload_release_assets(
-    root: &Path,
-    cnb: &CnbContext,
-    release: &serde_json::Value,
-    files: &[PathBuf],
-) -> Result<(), FcmdError> {
-    let token = cnb
-        .token
-        .as_deref()
-        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
-    let id = release["id"]
-        .as_u64()
-        .map(|value| value.to_string())
-        .or_else(|| release["id"].as_str().map(str::to_string))
-        .ok_or_else(|| FcmdError::failure("CNB Release 返回里没有 id"))?;
-    let endpoint = format!(
-        "{}/{}/-/releases/{}/asset-upload-url",
-        cnb.api, cnb.slug, id
-    );
-
-    for path in files {
-        let name = file_label(path);
-        let size = fs::metadata(path)
-            .map_err(|err| FcmdError::failure(format!("读不了 {}：{err}", path.display())))?
-            .len();
-        let body = serde_json::json!({
-            "asset_name": name,
-            "size": size,
-            "overwrite": true,
-        });
-        let (status, value) = http_json(root, "POST", &endpoint, Some(token), Some(&body))?;
-        if status == 403 {
-            return Err(FcmdError::precondition(
-                "CNB 令牌没有 repo-release:rw：换一个有发布权限的访问令牌到 CNB_TOKEN",
-            ));
-        }
-        if !(200..300).contains(&status) {
-            return Err(FcmdError::failure(format!(
-                "申请附件上传地址失败：HTTP {status}（{name}）"
-            )));
-        }
-        let upload_url = value["upload_url"]
-            .as_str()
-            .ok_or_else(|| FcmdError::failure("上传地址为空"))?;
-        let verify_url = value["verify_url"]
-            .as_str()
-            .ok_or_else(|| FcmdError::failure("确认地址为空"))?;
-
-        let (upload_status, _) = http_request(root, "PUT", upload_url, None, None, Some(path))?;
-        if !(200..300).contains(&upload_status) {
-            return Err(FcmdError::failure(format!(
-                "上传 {name} 失败：HTTP {upload_status}"
-            )));
-        }
-        let (verify_status, _) = http_json(root, "POST", verify_url, Some(token), None)?;
-        if !(200..300).contains(&verify_status) {
-            return Err(FcmdError::failure(format!(
-                "确认 {name} 失败：HTTP {verify_status}"
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn verify_release_assets(
@@ -4214,6 +4165,7 @@ fn run_ci(ctx: &Ctx, args: &ReleaseArgs, stage: &str) -> ToolResult {
                 root,
                 args.expected.as_deref(),
                 args.compatibility.as_deref(),
+                args.target.as_deref(),
             )?;
             printer.ok(format!("wheel：{}", file_label(&wheel)));
         }
@@ -4223,7 +4175,7 @@ fn run_ci(ctx: &Ctx, args: &ReleaseArgs, stage: &str) -> ToolResult {
         }
         "binary" => {
             let version = read_current_version(root)?;
-            let archive = build_binary(root, &version)?;
+            let archive = build_binary(root, &version, args.target.as_deref())?;
             printer.ok(format!("binary：{}", file_label(&archive)));
         }
         "checksum" => {

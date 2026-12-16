@@ -2,7 +2,10 @@
 
 Status: Implemented
 Date: 2026-12-14
-Related: `Cargo.toml`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/mod.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/`、`scripts/ci/`、[S0002](../specs/0002-distribution.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0013](0013-version-and-build-consistency.md)
+Related: `Cargo.toml`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/mod.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/`、`scripts/ci/`、[S0002](../specs/0002-distribution.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0013](0013-version-and-build-consistency.md)、[ADR 0022](0022-windows-cross-compile.md)
+
+> 2026-12-16 补充：Windows 二进制改为 CNB `release-windows` 交叉编译并用 Wine 冒烟，见
+> [ADR 0022](0022-windows-cross-compile.md)；安装器、feature 开关与 SDK 决策不变。
 
 ## 背景
 

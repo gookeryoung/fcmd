@@ -19,9 +19,11 @@ description: 'Use to prepare an fcmd release, and to run it once the user author
    `make installer-smoke` 通过（Linux；改了安装器 / 签名 / 二进制归档时必跑）。
 4. **核对清单**：按 `docs/releasing.md` §5 逐项确认。拿到用户当轮授权后再打 tag、推送、
    建 Release、发布 PyPI；没授权就只交清单。
-5. **实发**（仅授权后）：`fcmd release --apply --publish` 一次完成提交、tag、推送、
-   Windows wheel / 二进制、`SHA256SUMS-windows.txt`、签名、PyPI 与 CNB Release 附件及回查；
-   已单独打过 tag 时用 `fcmd release --publish`。最后回填 `docs/releases/`、ADR 落地状态与 S0002。
+5. **实发**（仅授权后）：`fcmd release --apply --publish` 一次完成提交、tag、推送，等 CNB 四条 tag
+   流水线（含 `release-windows` 的交叉编译与 Wine 冒烟）把 15 个附件挂齐，再由本机取回校验并一次性
+   发布 PyPI（不再在本机构建 Windows 产物）；已单独打过 tag 时用 `fcmd release --publish`。最后回填
+   `docs/releases/`、ADR 落地状态与 S0002；迁移后的首个版本在真实 Windows 上复核一次
+   `make wheel-smoke` / `installer-smoke`。
 
 ## 人工卡点
 

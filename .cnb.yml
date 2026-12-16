@@ -496,6 +496,82 @@ x-py_paths: &py_paths
         target/release/fcmd release --ci verify-release --expected musllinux_1_2_x86_64 --sums SHA256SUMS-musllinux.txt
         echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
 
+# tag 发版（Windows）：Linux 节点上交叉编译 win_amd64 wheel 与 x86_64-pc-windows-msvc
+# 二进制归档（ADR 0022）。工具链由 scripts/ci/build-windows.sh 安装（llvm/clang/lld +
+# cargo-xwin + maturin），冒烟在 Wine + Windows embeddable Python 里跑（windows-smoke.sh）。
+# 与 release-linux 并行：Release 由 release-linux 创建，这里等它就绪后只补本平台附件。
+# 签名私钥同样来自密钥仓库 gkzhou/secrets 的 pypi.yml（只有 build 之后的签名用得到）。
+.pipeline_release_windows: &pipeline_release_windows
+  name: release-windows
+  imports: https://cnb.cool/gkzhou/secrets/-/blob/main/pypi.yml
+  runner:
+    cpus: 4
+  docker: *rust_image
+  volumes:
+    - /usr/local/cargo/registry:copy-on-write
+    - target:copy-on-write
+  env:
+    <<: *cargo_mirror
+  stages:
+    - name: build
+      timeout: 60m
+      script: |
+        set -eu
+        start=$(date +%s)
+        sh scripts/ci/build-windows.sh
+        echo "build 耗时 $(( $(date +%s) - start ))s"
+    # 冒烟需要 wine64 + unzip + file + python3：单独 stage 避免把运行时依赖带进构建镜像。
+    - name: smoke
+      timeout: 30m
+      script: |
+        set -eu
+        start=$(date +%s)
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -q
+        apt-get install -y -q --no-install-recommends file python3 unzip wine64
+        sh scripts/ci/windows-smoke.sh
+        echo "smoke 耗时 $(( $(date +%s) - start ))s"
+    - name: checksum
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        target/release/fcmd release --ci checksum --sums SHA256SUMS-windows.txt
+        echo "checksum 耗时 $(( $(date +%s) - start ))s"
+    - name: sign
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -q
+        apt-get install -y -q --no-install-recommends minisign
+        target/release/fcmd release --ci sign --sums SHA256SUMS-windows.txt
+        echo "sign 耗时 $(( $(date +%s) - start ))s"
+    - name: wait-release
+      timeout: 40m
+      script: |
+        set -eu
+        start=$(date +%s)
+        target/release/fcmd release --ci wait
+        echo "wait-release 耗时 $(( $(date +%s) - start ))s"
+    - name: upload-release-assets
+      image: cnbcool/attachments:latest
+      settings:
+        tag: $CNB_BRANCH
+        attachments:
+          - "./dist/*.whl"
+          - "./dist/*.zip"
+          - "./SHA256SUMS-windows.txt"
+          - "./SHA256SUMS-windows.txt.minisig"
+    - name: verify-release-assets
+      timeout: 10m
+      script: |
+        set -eu
+        start=$(date +%s)
+        target/release/fcmd release --ci verify-windows
+        echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
+
 main:
   # PR：静态 + 单测 + 分发门禁（只在 wheel 相关改动时跑）+ 文档 + ADR。
   pull_request:
@@ -541,3 +617,4 @@ $:
     - *pipeline_release
     - *pipeline_release_aarch64
     - *pipeline_release_musllinux
+    - *pipeline_release_windows

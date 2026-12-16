@@ -2,8 +2,8 @@
 
 规格编号：S0002
 来源代码：`pyproject.toml`、`Cargo.toml`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/`
-最后核对：2026-12-15
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)、[ADR 0009](../adr/0009-cnb-pypi-publishing.md)、[ADR 0011](../adr/0011-release-only-on-cnb.md)、[ADR 0013](../adr/0013-version-and-build-consistency.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)
+最后核对：2026-12-16
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)、[ADR 0009](../adr/0009-cnb-pypi-publishing.md)、[ADR 0011](../adr/0011-release-only-on-cnb.md)、[ADR 0013](../adr/0013-version-and-build-consistency.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0021](../adr/0021-pypi-single-writer.md)、[ADR 0022](../adr/0022-windows-cross-compile.md)
 相关约束：H1、H2、H3、H10
 
 > 这份规格描述「用户怎么装到 fcmd、装到的是什么」。发布步骤是操作指南，见 `docs/releasing.md`。
@@ -51,7 +51,7 @@ abi3（`abi3-py310`）让一个 wheel 覆盖 Python 3.10+，每个平台一份�
 
 | 平台标签 | 产出环境 | 状态 |
 | --- | --- | --- |
-| `win_amd64` | 维护者的 Windows 机器（`make wheel`），PyO3 需 MSVC | P0，0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 / 0.4.2 已发布 |
+| `win_amd64` | CNB `release-windows`（Linux 节点交叉编译 `x86_64-pc-windows-msvc`，cargo-xwin） | P0，0.1.0–0.5.4 由本机构建；后续版本由 `release-windows` 产出（ADR 0022） |
 | `manylinux_2_34_x86_64` | CNB `release-linux`（bookworm） | P0，0.1.0 / 0.1.1 / 0.4.0 / 0.4.1 / 0.4.2 已发布（glibc 2.34+，见 ADR 0010） |
 | `manylinux_2_34_aarch64` | CNB `release-aarch64`（`cnb:arch:arm64:v8`） | P1，0.4.2 已发布 |
 | `musllinux_1_2_x86_64` | CNB `release-musllinux`（`rust:1.100.0-alpine` 原生构建） | P1，0.4.2 已发布 |
@@ -116,6 +116,15 @@ PYO3_PYTHON=$(uv python find 3.13) \
 uvx --from 'maturin>=1.9,<2.0' maturin sdist --out dist
 ```
 
+交叉编译（`release-windows` 流水线，需要 LLVM/clang/lld + cargo-xwin + Windows MSVC target）：
+
+```bash
+fcmd release --ci wheel --target x86_64-pc-windows-msvc --expected win_amd64
+fcmd release --ci binary --target x86_64-pc-windows-msvc
+```
+
+本机 `make wheel` / `make binary` 仍可用于开发自测，但发版不再依赖本机 Windows 产物。
+
 sdist 由 `fcmd release --ci sdist`（`make sdist` 同口径）构建并校验必需文件（`LICENSE`、`pyproject.toml`、
 Python shim、`crates/fcmd-py` 等）；缺文件时直接失败，避免坏包流到 PyPI。
 
@@ -165,14 +174,17 @@ else:
 | CNB `release-linux` | 门禁（fmt / clippy / test / 治理 / feature 矩阵）+ Linux x86_64 glibc wheel + sdist + Linux 二进制归档 + 安装器冒烟 + minisign 签名 + Release | CNB Release 附件（`manylinux_2_34_x86_64` + `.tar.gz` + `SHA256SUMS.txt` + `SHA256SUMS.txt.minisig` + Linux 二进制 tar.gz） |
 | CNB `release-aarch64` | `cnb:arch:arm64:v8` 节点上的 aarch64 wheel | CNB Release 附件（`manylinux_2_34_aarch64` + `SHA256SUMS-aarch64.txt`） |
 | CNB `release-musllinux` | `rust:1.100.0-alpine` 原生构建的 musl wheel | CNB Release 附件（`musllinux_1_2_x86_64` + `SHA256SUMS-musllinux.txt`） |
-| 维护者的 Windows 机器 | Windows wheel + Windows 二进制 zip + 本平台校验/签名；等附件齐后**一次性发布 PyPI 的 5 个文件** | PyPI（`win_amd64` / `manylinux_2_34_x86_64` / `manylinux_2_34_aarch64` / `musllinux_1_2_x86_64` / `.tar.gz`）；CNB Release 手动补 `win_amd64` wheel、`fcmd-*.zip`、`SHA256SUMS-windows.txt` 与 `.minisig` |
+| CNB `release-windows` | Linux 节点交叉编译 Windows wheel + Windows 二进制 zip，Wine + Windows embeddable Python 冒烟，minisign 签名 | CNB Release 附件（`win_amd64` + `fcmd-*-x86_64-pc-windows-msvc.zip` + `SHA256SUMS-windows.txt` + `.minisig`） |
+| 本机（任意系统） | 不构建、不签名；等 Release 15 个附件齐后**一次性发布 PyPI 的 5 个文件** | PyPI（`win_amd64` / `manylinux_2_34_x86_64` / `manylinux_2_34_aarch64` / `musllinux_1_2_x86_64` / `.tar.gz`） |
 
 仓库只有 CNB 一个远程，`.github/` 里只留 `audit.yml` 作参考，不参与发版。
-CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Windows 节点，
-而 PyO3 的 `win_amd64` 需要 MSVC 链接，所以 Windows wheel 只能在本机产出（ADR 0011）。
-三条 CNB 发版流水线并行：Release 由 `release-linux` 创建，另外两条等它就绪后再补附件；
+CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Windows 节点；Windows 产物由
+`release-windows` 在 amd64 Linux 上以 `--target x86_64-pc-windows-msvc` 交叉编译（`cargo-xwin`
+提供 MSVC CRT / Windows SDK，PyO3 0.30 在 Windows 用 raw-dylib 链接 `python3.dll`，ADR 0022）。
+四条 CNB 发版流水线并行：Release 由 `release-linux` 创建，另外三条等它就绪后再补附件；
 校验文件按平台各写一份，避免同名附件在 Release 里互相覆盖。
 
-**PyPI 单点写入**（[ADR 0021](../adr/0021-pypi-single-writer.md)）：三条流水线只出 Release 附件，
+**PyPI 单点写入**（[ADR 0021](../adr/0021-pypi-single-writer.md)）：四条流水线只出 Release 附件，
 本机 `release --publish` 等 15 个附件齐、按四份 `SHA256SUMS*.txt` 逐条校验后，用一次
-`uv publish --check-url` 上传 5 个文件。这样任何一条流水线没跑完，PyPI 上都不会出现「半个版本」。
+`uv publish --check-url` 上传 5 个文件（本机不再编译或上传 Windows 产物）。这样任何一条流水线没跑完，
+PyPI 上都不会出现「半个版本」。

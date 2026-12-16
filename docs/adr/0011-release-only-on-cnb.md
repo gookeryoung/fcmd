@@ -2,7 +2,12 @@
 
 Status: Implemented
 Date: 2026-12-14
-Related: `.cnb.yml`、`.github/workflows/`、[S0002](../specs/0002-distribution.md)、[ADR 0009](0009-cnb-pypi-publishing.md)、[ADR 0010](0010-glibc-baseline-2-34.md)
+Related: `.cnb.yml`、`.github/workflows/`、[S0002](../specs/0002-distribution.md)、[ADR 0009](0009-cnb-pypi-publishing.md)、[ADR 0010](0010-glibc-baseline-2-34.md)、[ADR 0022](0022-windows-cross-compile.md)
+
+> 2026-12-16 修订：D2（Windows wheel 由本机补发）、I1 与 I2 中「Windows 必须本机构建」的部分由
+> [ADR 0022](0022-windows-cross-compile.md) 取代——Windows wheel 与二进制改由 CNB `release-windows`
+> 在 Linux 上交叉编译，并用 Wine 做冒烟；本机不再编译 Windows 产物。其余决策（只走 CNB、不依赖
+> GitHub、aarch64 / musllinux 接入、按平台拆校验文件）仍然有效。
 
 ## 背景
 

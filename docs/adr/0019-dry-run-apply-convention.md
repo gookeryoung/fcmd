@@ -12,7 +12,7 @@ Related: `crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/src/tools/bump
 | --- | --- | --- | --- |
 | `rename` | `--preview`（三个子命令各一个） | 执行 | `crates/fcmd-cli/src/tools/rename.rs:38`、`:52`、`:63` |
 | `bump` | `--dry-run` | 执行 | `crates/fcmd-cli/src/tools/bump.rs:28` |
-| `release` | 默认预演；`--apply` 执行；`--publish --dry-run` 预览补发 | 预演 | `crates/fcmd-cli/src/tools/release.rs:49`、`:65`、`:69` |
+| `release` | 默认预演；`--apply` 执行；`--publish --dry-run` 预览发布步骤 | 预演 | `crates/fcmd-cli/src/tools/release.rs:49`、`:65`、`:69` |
 | `git clean` | **没有** | 直接 `git clean -xfd` | `crates/fcmd-cli/src/tools/git.rs:228`、`:233` |
 
 两个问题：
@@ -58,7 +58,7 @@ destructive 的操作（ncmd 的 0039 号决策记录），这是「开关词汇
 | --- | --- | --- | --- | --- |
 | `rename` | 执行 | `--dry-run`（别名 `--preview`） | 默认 | 加 `--dry-run` 别名 |
 | `bump` | 执行 | `--dry-run` | 默认 | 不改 |
-| `release` | 预演 | 默认即预演；`--publish --dry-run` 预览补发 | `--apply` | 不改 |
+| `release` | 预演 | 默认即预演；`--publish --dry-run` 预览发布步骤 | `--apply` | 不改 |
 | `git clean` | 执行 | `--dry-run` | 默认 | 补 `--dry-run` |
 | `git init` / `commit` / `subrepos` | 执行 | 无 | 默认 | 不改（可重试，暂不加） |
 

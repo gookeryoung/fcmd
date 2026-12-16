@@ -97,7 +97,7 @@ fcmd [全局开关] <工具> [工具参数]
 | --- | --- | --- | --- |
 | `rename` | 执行 | `--dry-run`（别名 `--preview`） | 默认 |
 | `bump` | 执行 | `--dry-run` | 默认 |
-| `release` | 预演 | 默认即预演；`--publish --dry-run` 预览补发 | `--apply` |
+| `release` | 预演 | 默认即预演；`--publish --dry-run` 预览发布步骤 | `--apply` |
 | `git clean` | 执行 | `--dry-run` | 默认 |
 
 - 一义一名：`--dry-run` 不得表示执行，`--apply` 只表示从预演转入执行；

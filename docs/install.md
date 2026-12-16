@@ -185,5 +185,5 @@ Get-FileHash .\fcmd-0.4.2-x86_64-pc-windows-msvc.zip -Algorithm SHA256
 ## 7. 维护者：发布密钥
 
 发布私钥不在仓库里（H9），只存在于 CNB 密钥仓库的 `pypi.yml`（变量 `MINISIGN_SECRET_KEY`）。
-第一次配置、轮换与 Windows 本机补发的步骤见 [releasing.md](releasing.md) §0 与 §4。
+第一次配置、轮换与 Windows 交叉编译流水的步骤见 [releasing.md](releasing.md) §0 与 §4。
 `make installer-smoke` 不需要私钥：它用临时密钥签本地归档，只验证安装器逻辑。

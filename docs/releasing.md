@@ -11,8 +11,7 @@
 | 本机 PyPI 凭据 | `~/.pypirc` | `[pypi]` 段写 `username = __token__`、`password = pypi-...`；`fcmd release --publish` 优先用 `PYPI_TOKEN` 调 `uv publish`，没有 uv 时回退 `uvx twine` 并读这个文件 |
 | 密钥仓库 `gkzhou/secrets` | cnb.cool | Web 端建 `pypi.yml`：**只放签名私钥**。文件名沿用了旧称、不改名（ADR 0021 D8）。`PYPI_TOKEN` 不进这里：PyPI 只由本机 `--publish` 写，令牌只留在维护者机器上。平台禁止 clone/push |
 | 发布签名密钥 | 密钥仓库 `gkzhou/secrets` 的 `pypi.yml` | 追加 `MINISIGN_SECRET_KEY` 两行私钥；公钥已写入 `scripts/minisign.pub` 与两个安装脚本。私钥不入库（H9），轮换见 §0.1 |
-| Windows 本机 minisign | 维护者机器 | `winget install --id jedisct1.minisign -e`；本机补发 Windows 二进制与签名时用 |
-| 给发版流水线加 `imports` | `.cnb.yml` | 只有 `release-linux` imports 密钥仓库（取 `MINISIGN_SECRET_KEY` 签名）；`release-aarch64` / `release-musllinux` 不拿任何仓库密钥。文件读不到会让 tag 流水线在解析配置时变红，改动前先确认文件在 |
+| 给发版流水线加 `imports` | `.cnb.yml` | 只有 `release-linux` 与 `release-windows` imports 密钥仓库（取 `MINISIGN_SECRET_KEY` 签名）；`release-aarch64` / `release-musllinux` 不拿任何仓库密钥。文件读不到会让 tag 流水线在解析配置时变红，改动前先确认文件在 |
 | 确认 CNB 仓库 slug | `.cnb.yml` | 发布流水线用 `CNB_REPO_SLUG` |
 | 许可证 | `Cargo.toml` / `pyproject.toml` | MIT，已就位 |
 
@@ -68,8 +67,8 @@ fcmd release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 
 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
 非 `main` 分支、草稿或骨架未审阅的说明只提示不阻断。`--apply` 会依次完成版本同步、说明草稿、
-门禁、提交、tag 与推送；补上 `--publish` 后继续构建 Windows 产物、签名、发 PyPI 与 CNB Release，
-并在最后回查两端。只想单独改版本号（不跑发版流程）时：
+门禁、提交、tag 与推送；补上 `--publish` 后等 CNB 四条 tag 流水线的 15 个附件齐、取回校验并
+一次性发 PyPI（不再在本机构建或上传 Windows 产物，见 [ADR 0022](adr/0022-windows-cross-compile.md)）。只想单独改版本号（不跑发版流程）时：
 
 ```bash
 fcmd bump 0.2.0      # 同步 [workspace.package].version 与 Cargo.lock
@@ -119,21 +118,22 @@ git push origin main --tags
 | `release-linux`（CNB） | `tag_push` | 门禁重跑 → Linux x86_64 `manylinux_2_34` wheel + sdist + Linux 二进制 tar.gz → `SHA256SUMS.txt` → minisign 签名 → 安装器冒烟 → CNB Release |
 | `release-aarch64`（CNB） | `tag_push` | arm64 节点构建 `manylinux_2_34_aarch64` wheel → `SHA256SUMS-aarch64.txt` → 等 Release 就绪后补附件 |
 | `release-musllinux`（CNB） | `tag_push` | Alpine 原生构建（`rust:1.100.0-alpine`）`musllinux_1_2_x86_64` wheel → `SHA256SUMS-musllinux.txt` → 等 Release 就绪后补附件 |
-| 本机 Windows | 手动 | `fcmd release --publish`：Windows wheel + 二进制 → `SHA256SUMS-windows.txt` + 签名 → 传 Release → **等 15 个附件齐 → 取回其余平台产物并校验 → 一次性发 PyPI 5 个文件** → 双端回查 |
+| `release-windows`（CNB） | `tag_push` | Linux 节点交叉编译 `win_amd64` wheel + Windows 二进制 zip（`--target x86_64-pc-windows-msvc`，cargo-xwin）→ Wine + Windows embeddable Python 冒烟 → `SHA256SUMS-windows.txt` + minisign → 等 Release 就绪后补 4 个附件 |
+| 本机（任意系统） | 手动 | `fcmd release --publish`：**等 15 个附件齐 → 取回 11 个文件并校验 → 一次性发 PyPI 5 个文件** → 回查；不构建、不签名、不传 Release |
 | `audit` | 本地 `make audit`（或每周手动） | `cargo audit` 结果 |
 
 仓库只有 CNB 一个远程，发版不经过 GitHub（ADR 0011）。PyPI 上的文件按平台拆分、互不重名：
 `manylinux_2_34_x86_64`、`manylinux_2_34_aarch64`、`musllinux_1_2_x86_64`、`win_amd64` 四个 wheel 加 `.tar.gz`。
 
-**PyPI 只由本机写一次**（[ADR 0021](adr/0021-pypi-single-writer.md)）：三条 tag 流水线只把产物挂到 CNB Release，
-本机 `--publish` 等 Release 上 15 个附件齐了，取回其余平台的 13 个文件、按四份 `SHA256SUMS*.txt` 逐条校验，
-再 `uv publish --check-url` 一次上传 5 个文件。任何一条流水线没跑完，PyPI 上就一个文件都不会有——
+**PyPI 只由本机写一次**（[ADR 0021](adr/0021-pypi-single-writer.md)）：四条 tag 流水线只把产物挂到 CNB Release，
+本机 `--publish` 等 Release 上 15 个附件齐了，取回 Release 上的 11 个文件（四平台 wheel、sdist、两份二进制归档、
+四份校验清单）、按四份 `SHA256SUMS*.txt` 逐条校验，再 `uv publish --check-url` 一次上传 5 个文件。任何一条流水线没跑完，PyPI 上就一个文件都不会有——
 不会再出现「发了一半、只能补个 patch」的版本（0.5.0 / 0.5.1 就是这么来的）。`--check-url` 让重跑幂等：
 已存在的文件跳过，缺的补上。
 
-三条 tag 流水线并行：Release 由 `release-linux` 创建，另外两条在上传附件前轮询等待
+四条 tag 流水线并行：Release 由 `release-linux` 创建，另外三条在上传附件前轮询等待
 （最多 30 分钟），所以某个平台先跑完不会 404。校验文件按平台各一份
-（`SHA256SUMS.txt` / `-aarch64` / `-musllinux`），同名附件会在 Release 里互相覆盖。
+（`SHA256SUMS.txt` / `-aarch64` / `-musllinux` / `-windows`），同名附件会在 Release 里互相覆盖。
 
 > `release-musllinux` 的 `wait-release` / `verify-release-assets` 跑在 Alpine 镜像里，那里既没有 git
 > 也没有 curl：slug 与令牌都取自平台环境变量（`CNB_REPO_SLUG_LOWERCASE` / `CNB_TOKEN`），不再调
@@ -154,35 +154,48 @@ git push origin main --tags
 > `MINISIGN_SECRET_KEY` 缺失时，`sign` 阶段会失败，整个 tag 流水线变红。这是有意的：
 > 安装器要求先验签后安装（ADR 0014 I1），不允许悄悄发布未签名产物。键的配置见 §0.1。
 >
-> `PYPI_TOKEN` 现在只有本机 `--publish` 用得上：三条流水线都不再发布 PyPI（[ADR 0021](adr/0021-pypi-single-writer.md)）。
+> `PYPI_TOKEN` 现在只有本机 `--publish` 用得上：四条流水线都不再发布 PyPI（[ADR 0021](adr/0021-pypi-single-writer.md)）。
 
-### 4.1 Windows 补发（wheel + 二进制 + 签名 + 一次发全部）
+### 4.1 Windows 交叉编译流水线与本机发布（PyPI 单点写入）
 
-Windows 没有 CNB 构建节点：wheel 与 zip 都在维护者机器产出，PyPI 也只在这一步写。
+Windows wheel 与二进制由 CNB `release-windows` 在 `cnb:arch:amd64` 的 bookworm 容器里交叉编译
+（[ADR 0022](adr/0022-windows-cross-compile.md)），**不再需要本机 Windows 参与构建**：
+
+- `build`：`scripts/ci/build-windows.sh` 安装 LLVM/clang/lld + 固定版本 cargo-xwin，`rustup target add
+  x86_64-pc-windows-msvc`，再用 `fcmd release --ci wheel --target x86_64-pc-windows-msvc --expected win_amd64`
+  与 `fcmd release --ci binary --target x86_64-pc-windows-msvc` 出 `win_amd64` wheel 和 MSVC 二进制 zip；
+- `smoke`：`scripts/ci/windows-smoke.sh` 在 Wine + Windows embeddable Python 3.10.11 里核对 PE32+ x86-64、
+  wheel 标签与 import、`python -m fcmd`、`tools --json` 全集、`fcmd.api` SDK，并把 `fcmd.exe` 与 wheel
+  做 17 组同源对照；不过就不签名、不上传；
+- `checksum` → `sign` → `wait-release` → `upload-release-assets` → `verify-release-assets`：产出
+  `SHA256SUMS-windows.txt` + `.minisig`，等 `release-linux` 建好 Release 后补 4 个附件并回查。
+
+本机只负责 PyPI 单点写入（任意系统均可；**不再编译 Windows 产物、不签名、不传 Release 附件**）。
 在**发版提交**（tag 指向 HEAD、工作区干净）上执行：
 
 ```bash
-fcmd release --publish --dry-run   # 只打印补发步骤，不构建、不联网
-fcmd release --publish             # 构建 → 校验和 → 签名 → Release → 取回 → 校验 → PyPI → 回查
+fcmd release --publish --dry-run   # 只打印发布步骤，不取回、不联网
+fcmd release --publish             # 等 Release 附件齐 → 取回校验 → 一次性发 PyPI → 回查
 ```
 
-`--publish` 依次完成：Windows wheel、`x86_64-pc-windows-msvc.zip`、`SHA256SUMS-windows.txt`、`.minisig`、
-Release 四个附件 → 等 Release 上 15 个附件齐（最多 30 分钟）→ 取回 Linux / aarch64 / musl wheel 与 sdist、
-四份清单 → 按清单逐条校验 → `uv publish` 一次性上传 5 个文件 → 回查两端。
+`--publish` 依次完成：等 Release 上 15 个附件齐（最多 30 分钟）→ 取回 Release 上的 11 个文件
+（四平台 wheel、sdist、两份二进制归档、四份校验清单）→ 按四份 `SHA256SUMS*.txt` 逐条校验 →
+`uv publish` 一次性上传 5 个文件 → 回查 PyPI。
 
-补发默认发**版本文件里的当前版本**（`--apply` 之后就发刚打的那个 tag），要补更早的版本才用
+发布默认发**版本文件里的当前版本**（`--apply` 之后就发刚打的那个 tag），要补更早的版本才用
 `--version X.Y.Z`。`--apply` 之后又提交了别的东西时，tag 已经不在 HEAD 上：先
-`git worktree add ../fcmd-publish vX.Y.Z`（或 `git checkout vX.Y.Z`）到该 tag 上补发，
+`git worktree add ../fcmd-publish vX.Y.Z`（或 `git checkout vX.Y.Z`）到该 tag 上发布，
 别在 main 上硬跑——预检会以「tag 不指向当前提交」拒绝。
 
-预检会拒绝：工作区不干净、tag 不指向 HEAD、版本未同步、缺 minisign、缺 `CNB_TOKEN`（需要 `repo-release:rw`）。
-PyPI 凭据缺失时不阻断：优先 `PYPI_TOKEN`，否则读 `~/.pypirc`；两者都没有就跳过取回与上传，
-只补 CNB Release 附件（`collect` / `pypi` / `verify` 三步标 `Skipped`，也不去轮询 PyPI）。
+预检会拒绝：工作区不干净、tag 不指向 HEAD、版本未同步、缺 `CNB_TOKEN`（需要 `repo-release:r`）。
+PyPI 凭据缺失时不阻断：优先 `PYPI_TOKEN`，否则读 `~/.pypirc`；两者都没有就只核对 Release 附件，
+跳过取回与上传（`collect` / `pypi` / `verify` 三步标 `Skipped`，也不去轮询 PyPI）。
 
 失败时按阶段单独重试（`--ci` 是隐藏参数，供流水线与排障使用）：
 
 ```bash
-fcmd release --ci binary
+fcmd release --ci wheel --target x86_64-pc-windows-msvc --expected win_amd64
+fcmd release --ci binary --target x86_64-pc-windows-msvc
 fcmd release --ci checksum --sums SHA256SUMS-windows.txt
 fcmd release --ci sign --sums SHA256SUMS-windows.txt
 fcmd release --ci collect            # 只取回 + 校验，不发布
@@ -190,22 +203,25 @@ fcmd release --ci publish-pypi       # 只发 dist/ 里已有的文件（手动�
 fcmd release --ci verify-windows
 ```
 
-`--ci checksum` 默认写 `SHA256SUMS.txt`，Windows 清单必须显式给 `--sums SHA256SUMS-windows.txt`。
-`--ci collect` 会把 Release 上的产物取回 `dist/` 并逐条核对校验和，适合发版卡住时先确认「字节对不对」。
+`--ci checksum` 默认写 `SHA256SUMS.txt`，Windows 清单必须显式给 `--sums SHA256SUMS-windows.txt`；
+`--target` 缺省取本机 host triple，不影响既有 Linux/Windows 本机构建。`--ci collect` 会把 Release 上的
+产物取回 `dist/` 并逐条核对校验和，适合发版卡住时先确认「字节对不对」。本机的 `make wheel` / `make binary`
+仍可用于开发自测，但不参与发版流水线。
 
 ## 5. 发布后核对
 
-- [ ] `fcmd release --status` 退 0（三处齐全；缺件它会把名字点出来）；
+- [ ] `fcmd release --status` 退 0（三处齐全：PyPI 覆盖 `win_amd64` / `manylinux_2_34_x86_64` /
+      `manylinux_2_34_aarch64` / `musllinux_1_2_x86_64` / `.tar.gz`，Release 附件 15 个齐全）；
 - [ ] `uvx fcmd --version` 输出新版本（换一台没装过 fcmd 的机器）；
 - [ ] `uvx fcmd doctor` 在 Windows 与 Linux 各跑一次；
-- [ ] `fcmd release --ci verify-release` 与 `fcmd release --ci verify-windows` 均通过：PyPI 覆盖 `win_amd64` /
-      `manylinux_2_34_x86_64` / `manylinux_2_34_aarch64` / `musllinux_1_2_x86_64` / `.tar.gz`，
-      Release 附件齐全（缺哪个会直接列出来）；
+- [ ] `release-windows` 流水线全绿（`smoke` 里 Wine 冒烟通过）；迁移后的首个版本再在真实 Windows 上复核一次
+      `make wheel-smoke` / `installer-smoke`；
 - [ ] `cargo audit` 无未处理告警（`make audit`）；
 - [ ] 从 sdist 能装起来：`uvx --from ./dist/fcmd-<ver>.tar.gz fcmd --version`（需要 Rust 工具链）；
 - [ ] CNB Release 附件含 `SHA256SUMS.txt` / `SHA256SUMS.txt.minisig` / `RELEASE_NOTES.md` / 至少一个 `.whl` /
       Linux 二进制 `*x86_64-unknown-linux-gnu.tar.gz`，以及 `SHA256SUMS-aarch64.txt` 与 `SHA256SUMS-musllinux.txt`（对应流水线跑通时）；
-- [ ] Windows 附件含 `fcmd-<ver>-x86_64-pc-windows-msvc.zip`、`SHA256SUMS-windows.txt` 与 `.minisig`；
+- [ ] Windows 附件含 `fcmd-<ver>-cp310-abi3-win_amd64.whl`、`fcmd-<ver>-x86_64-pc-windows-msvc.zip`、
+      `SHA256SUMS-windows.txt` 与 `.minisig`；
 - [ ] 从 Release 跑一次 `install.sh` / `install.ps1`，`fcmd --version` 与 tag 一致；
 - [ ] `docs/releases/vX.Y.Z.md` 与 tag 一致。
 
@@ -219,7 +235,8 @@ fcmd release --ci verify-windows
 
 ## 7. 已知缺口
 
-- Windows wheel 依赖 Windows 机器：CNB 只有 `amd64` / `arm64:v8` 节点，没有 Windows 构建机（ADR 0011）；
+- Windows 交叉产物用 Wine + Windows embeddable Python 冒烟，不等于真实 Windows 内核/系统组件；
+  首个迁移版本需真实 Windows 复核，`cargo-xwin` 首次构建依赖微软 CRT / SDK 下载源（ADR 0022）；
 - CNB 产线产出 `manylinux_2_34`（glibc 2.34+，已按 ADR 0010 定为唯一基线）；Ubuntu 20.04 等老发行版只能从 sdist 构建；
 - PyPI 的 sdist：旧项目占用了 0.1.0–0.3.22，这些版本发不了源码包；0.4.0 起恢复（`fcmd-0.4.0.tar.gz` 已上传）；
 - aarch64 / musllinux 已接入流水线（`release-aarch64` / `release-musllinux`），首个 tag 实跑通过后才算

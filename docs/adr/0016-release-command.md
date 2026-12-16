@@ -2,7 +2,10 @@
 
 Status: Implemented
 Date: 2026-12-15
-Related: `crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/registry.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0015](0015-adr-command-and-check.md)、[docs/releasing.md](../releasing.md)
+Related: `crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-core/src/error.rs`、`crates/fcmd-cli/src/registry.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0015](0015-adr-command-and-check.md)、[docs/releasing.md](../releasing.md)、[ADR 0022](0022-windows-cross-compile.md)
+
+> 2026-12-16 修订：`--publish` 不再构建 Windows 产物或上传 Release 附件，只等 Release 15 个附件齐后
+> 取回校验并一次性写 PyPI（[ADR 0022](0022-windows-cross-compile.md)）。
 
 ## 背景
 
@@ -54,7 +57,7 @@ fcmd release [--root DIR] [--version X.Y.Z]
 ```
 
 - `--root` 默认 `.`；`--version` 默认当前版本 patch+1；`--remote` 默认优先 `cnb`，其次 `origin`，再次唯一远端。
-- 入口：默认预演（只读）、`--check`（只跑预检）、`--apply`（一次顺序执行全部步骤）、`--publish`（本机补发）。
+- 入口：默认预演（只读）、`--check`（只跑预检）、`--apply`（一次顺序执行全部步骤）、`--publish`（等 Release 附件齐后发布 PyPI）。
   `--check` 不列步骤、不写文件、不联网，`stage="check"`，供 CI 定时判断「现在能不能发版」；
   与 `--apply` / `--publish` / `--dry-run` / `--ci` 互斥（用法错误退出 2）。
 - `--no-gates` 跳过 fmt / clippy / test（CI 仍跑全量）；没有 `--force`：降级直接拒绝，同版本视为「接着上次跑」。

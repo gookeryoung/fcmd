@@ -2,7 +2,11 @@
 
 Status: Implemented
 Date: 2026-12-14
-Related: `.cnb.yml`、`scripts/ci/publish-pypi.sh`、`scripts/ci/build-sdist.sh`、`.github/workflows/release-wheels.yml`、[S0002](../specs/0002-distribution.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)、[ADR 0003](0003-license-platform-and-pypi-timing.md)、[ADR 0006](0006-distribution-artifacts-sdist-and-cross-wheels.md)
+Related: `.cnb.yml`、`scripts/ci/publish-pypi.sh`、`scripts/ci/build-sdist.sh`、`.github/workflows/release-wheels.yml`、[S0002](../specs/0002-distribution.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)、[ADR 0003](0003-license-platform-and-pypi-timing.md)、[ADR 0006](0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0022](0022-windows-cross-compile.md)
+
+> 2026-12-16 修订：D1 与边界中「`win_amd64` 由维护者的 Windows 机器补发、CNB 不产 Windows 产物」
+> 已由 [ADR 0022](0022-windows-cross-compile.md) 取代；Windows 产物现由 CNB `release-windows` 交叉编译并
+> 挂到 Release。其余决策（PyPI 凭据走密钥仓库、`--check-url` 幂等、缺令牌行为）仍然有效。
 
 ## 背景
 

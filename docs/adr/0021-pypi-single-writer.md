@@ -2,7 +2,12 @@
 
 Status: Implemented
 Date: 2026-12-15
-Related: `.cnb.yml`（三条 tag 流水线）、`crates/fcmd-cli/src/tools/release.rs`、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0016](0016-release-command.md)、[S0005](../specs/0005-tool-contracts-governance.md)
+Related: `.cnb.yml`（四条 tag 流水线）、`crates/fcmd-cli/src/tools/release.rs`、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0016](0016-release-command.md)、[ADR 0022](0022-windows-cross-compile.md)、[S0005](../specs/0005-tool-contracts-governance.md)
+
+> 2026-12-16 修订：Windows 产物改由 CNB `release-windows` 交叉编译（[ADR 0022](0022-windows-cross-compile.md)）。
+> 本文中「本机是唯一能产 Windows wheel 的地方」「本机补发 / 上传 Windows 附件，无凭据时只补 Release 附件」
+> 的论据与流程图已被取代：四条流水线只出 Release 附件，本机 `--publish` 只等 15 个附件齐 → 取回 11 个文件
+> 校验 → 一次性写 PyPI，不再构建、签名或上传 Release 附件。单点写入、15 附件齐全、无凭据跳过等决策不变。
 
 ## 背景
 
@@ -43,10 +48,11 @@ Related: `.cnb.yml`（三条 tag 流水线）、`crates/fcmd-cli/src/tools/relea
 ```text
 tag push ─┬─ release-linux      → wheel(x86_64) + sdist + binary + sums + 签名 → Release
           ├─ release-aarch64    → wheel(aarch64) + sums aarch64              → Release
-          └─ release-musllinux  → wheel(musl) + sums musllinux               → Release
+          ├─ release-musllinux  → wheel(musl) + sums musllinux               → Release
+          └─ release-windows    → wheel(win) + zip + sums windows + 签名     → Release
                                        │
-本机 release --publish ────────────────┴─ 等 15 个附件齐 → 取回 13 个文件 → 校验 → 一次性 uv publish 5 个
-                                          → 上传 Windows 附件 → 回查两端
+本机 release --publish ────────────────┴─ 等 15 个附件齐 → 取回 11 个文件 → 校验 → 一次性 uv publish 5 个
+                                          → 回查 PyPI
 ```
 
 ### 兼容与迁移
@@ -56,7 +62,7 @@ tag push ─┬─ release-linux      → wheel(x86_64) + sdist + binary + sums 
 
 ### 边界与例外
 
-- 本机没有 PyPI 凭据时，`--publish` 只补 Release 附件、跳过取回与上传：`collect` / `pypi` / `verify`
+- 本机没有 PyPI 凭据时，`--publish` 只核对 Release 附件、跳过取回与上传：`collect` / `pypi` / `verify`
   三步都标 `Skipped`，也不轮询 PyPI——不去等一个注定不会出现的版本，命令照常成功结束。
 - 等附件齐最多 30 分钟；超时不重试，直接报出还缺哪些文件——这说明某条流水线红了，重跑流水线比在本机等更有用。
 
