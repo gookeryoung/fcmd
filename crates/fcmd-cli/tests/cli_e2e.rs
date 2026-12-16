@@ -2486,6 +2486,183 @@ fn rename_invalid_regex_is_data_error() {
 }
 
 #[test]
+fn rename_reorder_move_and_sequence_work() {
+    let home = temp_home("rename-rule-kinds");
+
+    let episode = home.join("Show.01x02.1080p.mkv");
+    std::fs::write(&episode, "e").unwrap();
+    let (code, stdout, stderr) = run(&[
+        "rename",
+        "reorder",
+        r"^(?P<show>.+?)\.(?P<season>\d{2})x(?P<episode>\d{2})\..*$",
+        "{show} - S{season}E{episode}",
+        episode.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["action"], "reorder");
+    assert_eq!(value["data"]["renamed"], 1);
+    let renamed_episode = home.join("Show - S01E02.mkv");
+    assert!(renamed_episode.exists());
+    assert!(!episode.exists());
+
+    let moved = home.join("x1y2.txt");
+    std::fs::write(&moved, "m").unwrap();
+    let (code, stdout, stderr) = run(&[
+        "rename",
+        "move",
+        r"\d",
+        moved.to_str().unwrap(),
+        "--anchor",
+        "before",
+        "--anchor-text",
+        "y",
+        "--occurrence",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["action"], "move");
+    assert_eq!(value["data"]["renamed"], 1);
+    assert!(home.join("x12y.txt").exists());
+    assert!(!moved.exists());
+
+    let b = home.join("b.txt");
+    let a = home.join("a.txt");
+    std::fs::write(&b, "B").unwrap();
+    std::fs::write(&a, "A").unwrap();
+    let (code, stdout, stderr) = run(&[
+        "rename",
+        "sequence",
+        b.to_str().unwrap(),
+        a.to_str().unwrap(),
+        "--anchor",
+        "end",
+        "--text",
+        "_",
+        "--digits",
+        "3",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["action"], "sequence");
+    assert_eq!(value["data"]["renamed"], 2);
+    assert!(home.join("a_001.txt").exists());
+    assert!(home.join("b_002.txt").exists());
+}
+
+#[test]
+fn rename_rules_pipeline_reads_rule_file() {
+    let home = temp_home("rename-rules");
+    let source = home.join("IMG_42_Photo.TXT");
+    std::fs::write(&source, "p").unwrap();
+    let rules = home.join("rename.json");
+    std::fs::write(
+        &rules,
+        r#"{"rules":[
+            {"kind":"replace","pattern":"^IMG_","replacement":""},
+            {"kind":"reorder","pattern":"^(\\d+)_(.+)$","replacement":"{2}-{1}"},
+            {"kind":"case","mode":"sentence"},
+            {"kind":"case","field":"ext","mode":"lower"}
+        ]}"#,
+    )
+    .unwrap();
+    let rules_arg = format!("@{}", rules.to_str().unwrap());
+
+    let (code, stdout, stderr) = run(&[
+        "rename",
+        "rules",
+        source.to_str().unwrap(),
+        "--rules",
+        &rules_arg,
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["action"], "rules");
+    assert_eq!(value["data"]["preview"], true);
+    assert_eq!(value["data"]["changes"][0]["status"], "preview");
+    assert!(source.exists(), "预览不应改名");
+
+    let (code, stdout, stderr) = run(&[
+        "rename",
+        "rules",
+        source.to_str().unwrap(),
+        "--rules",
+        &rules_arg,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["renamed"], 1);
+    assert!(home.join("Photo-42.txt").exists());
+    assert!(!source.exists());
+}
+
+#[test]
+fn rename_rules_and_template_errors_are_data_errors() {
+    let home = temp_home("rename-rules-errors");
+    let file = home.join("a.txt");
+    std::fs::write(&file, "a").unwrap();
+
+    let (code, stdout, _) = run(&[
+        "rename",
+        "rules",
+        file.to_str().unwrap(),
+        "--rules",
+        "[",
+        "--json",
+    ]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "rename.invalid-rules");
+
+    let (code, stdout, _) = run(&[
+        "rename",
+        "reorder",
+        "a",
+        "{missing}",
+        file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "rename.invalid-template");
+}
+
+#[test]
+fn rename_does_not_overwrite_unchanged_source() {
+    let home = temp_home("rename-unchanged-conflict");
+    let source = home.join("a.txt");
+    let other = home.join("b.txt");
+    std::fs::write(&source, "A").unwrap();
+    std::fs::write(&other, "B").unwrap();
+
+    let (code, stdout, stderr) = run(&[
+        "rename",
+        "replace",
+        "a",
+        "b",
+        source.to_str().unwrap(),
+        other.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["renamed"], 0);
+    assert_eq!(value["data"]["skipped"], 1);
+    assert_eq!(value["data"]["changes"][0]["detail"], "目标已存在");
+    assert_eq!(std::fs::read_to_string(&source).unwrap(), "A");
+    assert_eq!(std::fs::read_to_string(&other).unwrap(), "B");
+}
+
+#[test]
 fn id_generates_uuids_timestamps_and_random_strings() {
     let (code, stdout, _) = run(&["id", "uuid", "--version", "4", "--json"]);
     assert_eq!(code, 0);

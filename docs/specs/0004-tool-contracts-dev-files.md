@@ -81,24 +81,28 @@
 ### `rename`
 
 子命令：`replace <PATTERN> <REPLACEMENT> <FILE...>` / `insert <TEXT> <FILE...> [--position N]` /
-`case <lower|upper|title> <FILE...>`。`replace` 使用与 `regex` 相同的 `regex-lite` 子集；
-只改文件名主干，保留最后一个扩展名；默认执行，`--dry-run` 只打印计划。
-`--preview` 是 `--dry-run` 的兼容别名，两者等价、同时给不报错（开关口径见
-[S0001](0001-cli-contract.md) 的「变更类工具开关」）。
+`case <keep|lower|upper|title|sentence> <FILE...>` / `reorder <PATTERN> <TEMPLATE> <FILE...> [--occurrence N] [--ignore-case]` /
+`move <PATTERN> <FILE...> [--anchor start|end|before|after|index] [--anchor-text TEXT] [--position N] [--occurrence N] [--ignore-case]` /
+`sequence <FILE...> [--anchor start|end] [--text TEXT] [--start N] [--step N] [--digits 1..32]` /
+`rules <FILE...> --rules <JSON|@FILE>`。
+
+所有子命令默认执行，`--dry-run` 只打印计划；`--preview` 是 `--dry-run` 的兼容别名，两者等价、同时给不报错（开关口径见 [S0001](0001-cli-contract.md) 的「变更类工具开关」）。除 `rules` 可用 `field=ext` 改写扩展名外，其余子命令只改文件名主干，保留最后一个扩展名。正则使用与 `regex` 相同的 `regex-lite` 子集；`--ignore-case` 为 ASCII 忽略大小写。
 
 ```json
 {"action":"replace","preview":false,"changes":[{"from":"a.txt","to":"b.txt","status":"renamed","detail":null}],"renamed":1,"skipped":0,"missing":0,"failed":0}
 ```
 
-- 目标已存在且不是同一个文件时跳过，不覆盖；`status` 取 `renamed` / `preview` / `skipped` /
-  `missing` / `failed`；`--dry-run` 下 `preview=true`、`changes[].status="preview"`、文件不动；
-- 替换串同样兼容 `$1` / `$name` 与旧版 `\1` / `\g<name>`；
-- 实际执行采用两阶段改名：先把源文件移到同目录临时名，再落到目标名；失败时尽力回滚；
-- 新名称为空、为 `.` / `..` 或包含 `/`、`\` 时跳过；重复文件、非普通文件跳过；
-- `insert` 的 `--position` 负数从末尾计算，超出范围自动截断；
-- `case` 的 `title` 以非字母字符为词边界（接近 Python `str.title()`）；
-- 单文件改名失败或跳过不改变整体退出码，数量在 `failed` / `skipped` / `missing` 中报告；
-- 替换正则非法退出 4。
+- `action` 取 `replace` / `insert` / `case` / `reorder` / `move` / `sequence` / `rules`；`status` 取 `renamed` / `preview` / `skipped` / `missing` / `failed`；`--dry-run` 下 `preview=true`、可执行项的 `changes[].status="preview"`、文件不动；
+- 收集候选后做两阶段冲突检测：先按目标路径去重（后者 `skipped` /「目标名称重复」），再反复检查目标占用——只有本批中仍处于可执行状态的源文件才能被其他项当作目标复用；目标被未改名或已跳过的源、其他已存在路径（含符号链接）占用时标记 `skipped` /「目标已存在」，依赖它的项下一轮也跳过；同路径仅大小写变化不算冲突；
+- 实际执行采用两阶段改名：先把所有可执行源文件移到同目录临时名，再落到目标名；交换、循环改名与仅大小写改名均可执行；任一步失败会尽力回滚并把已处理项记为 `skipped`；
+- `replace` 替换串兼容 `$1` / `$name` 与旧版 `\1` / `\g<name>`；`insert` 的 `--position` 负数从末尾计算，超出范围自动截断；`case` 的 `title` 以非字母字符为词边界（接近 Python `str.title()`），`sentence` 只把首字符转大写、其余保持原样，`keep` 不改动；
+- `reorder` 先正则匹配，再把匹配片段按 `TEMPLATE` 重写：`{0}` 是整个匹配，`{1}`… 是编号捕获组，`{name}` 是命名捕获组，`{{` / `}}` 输出字面花括号；未匹配原样保留；模板语法错误或引用不存在的捕获组退出 4；
+- `move` 把匹配文本从原位置移除后整体插入锚点（在移除后的剩余主干里定位锚点）；`--anchor` 默认 `start`，`before` / `after` 必须配合 `--anchor-text`，否则退出 4；某文件找不到锚点文本时该文件 `skipped` 并在 `detail` 说明；`--occurrence` 为 1 起的匹配序号，0 表示全部（`reorder` 同义）；`--anchor index` 的 `--position` 负数从末尾计算、超出范围截断；
+- `sequence` 先按文件名（小写比较、稳定排序）排列，跳过不存在与非普通文件后从 1 编号（`--start` / `--step` / `--digits` 默认 1 / 1 / 3）；`--anchor start`（默认）生成 `<编号><text><主干>`，`--anchor end` 生成 `<主干><text><编号>`；`--text` 默认空串；
+- `rules` 支持内联 JSON 数组或 `{"rules":[...]}`，也可传 `@规则文件.json`；每条规则字段与旧版 `renamer` 对齐：`kind`（`replace` / `reorder` / `move` / `insert` / `case` / `sequence`）、`pattern`、`replacement`、`field`（`stem` 默认 / `ext`）、`ignore_case`、`occurrence`、`anchor`、`anchor_text`、`position`、`mode`（`keep` / `lower` / `upper` / `title` / `sentence`）、`text`、`start`、`step`、`digits`；未知字段、类型不符或规则校验失败退出 4（`rename.invalid-rules`）；
+- `rules` 的最终名称去掉首尾空白后不得为空、`.`、`..`、含 `/` 或 `\`、含 `< > : " | ? *` 或控制字符、超过 255 字符，否则该文件 `skipped` 并在 `detail` 说明；规则运行期错误（如找不到锚点文本）同样只跳过该文件；`sequence` 的批内序号按排序后的有效文件计算；
+- 新名称为空、为 `.` / `..` 或包含 `/`、`\` 时跳过；重复文件、非普通文件跳过；缺失文件记 `missing`；
+- 单文件改名失败或跳过不改变整体退出码，数量在 `failed` / `skipped` / `missing` 中报告；正则非法退出 4（`rename.invalid-regex`），重排模板非法退出 4（`rename.invalid-template`），锚点参数缺失退出 4（`rename.invalid-anchor`）。
 
 ### `git`
 

@@ -145,7 +145,10 @@ const CATEGORIES: &[ToolMeta] = &[
         name: "rename",
         category: Category::File,
         read_only: false,
-        examples: &["fcmd rename replace old new *.txt --dry-run"],
+        examples: &[
+            "fcmd rename replace old new *.txt --dry-run",
+            "fcmd rename rules ./photos --rules @rename.json --dry-run",
+        ],
     },
     #[cfg(feature = "tool-search")]
     ToolMeta {
