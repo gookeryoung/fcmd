@@ -1,6 +1,6 @@
 # ADR 0022: Windows 产物改为 CNB 交叉编译与 Wine 冒烟
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-16
 Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build-windows.sh`、`scripts/ci/windows-smoke.sh`、[S0002](../specs/0002-distribution.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0021](0021-pypi-single-writer.md)
 
@@ -120,11 +120,11 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 进行中 | `.cnb.yml`、`scripts/ci/build-windows.sh`、`scripts/ci/windows-smoke.sh`、`crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/src/tools/release.rs` 的 `mod tests` | — |
+| P0 | 已落地 | `.cnb.yml`、`scripts/ci/build-windows.sh`、`scripts/ci/windows-smoke.sh`、`crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/src/tools/release.rs` 的 `mod tests` | `b71c81c` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 代码与文档已改完，待本地门禁与下个 tag 实跑验证
+- 当前阶段：P0 已落地（`b71c81c`）；本地门禁全绿，CNB 全链路待下个 tag 实跑验证
 - 下一步：下一个 tag 观察 `release-windows` 全链路（build/smoke/verify-windows），并在真实 Windows 上复核首个迁移版本
 - 已知坑：CNB 没有 Windows 节点，MSVC 目标依赖 cargo-xwin 下载微软 SDK；Wine 冒烟用固定版本
   Windows embeddable Python 3.10.11（abi3 最低版本）；`--publish` 不再构建 Windows 产物，别再用它补 Release 附件
