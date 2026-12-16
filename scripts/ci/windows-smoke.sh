@@ -38,6 +38,8 @@ TMP="$(pwd)/dist/.windows-smoke"
 rm -rf "$TMP"
 mkdir -p "$TMP/zip" "$TMP/py" "$TMP/work"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+SMOKE_TMP="$TMP"
+SMOKE_CRLF=1
 
 unzip -q "$ZIP" -d "$TMP/zip"
 for f in fcmd.exe README.md LICENSE; do
@@ -100,17 +102,7 @@ echo "== 3/6 wheel 可 import、python -m fcmd 可运行"
 # 2) tools 全集与 Cargo.toml 的 full feature 一致（同 wheel-smoke 口径）。
 sh scripts/ci/expected-tools.sh >"$TMP/expected-tools.txt"
 run_py -m fcmd tools --json >"$TMP/wheel-tools.json"
-python3 - "$TMP/expected-tools.txt" "$TMP/wheel-tools.json" <<'PY'
-import json, sys
-want = sorted(line.strip() for line in open(sys.argv[1], encoding="utf-8") if line.strip())
-d = json.load(open(sys.argv[2], encoding="utf-8"))
-assert d["ok"] and d["tool"] == "tools", d
-got = sorted(t["name"] for t in d["data"]["tools"])
-missing = [name for name in want if name not in got]
-extra = [name for name in got if name not in want]
-assert not missing and not extra, f"缺 {missing}，多 {extra}"
-print(f"  ok  {len(got)} 个工具与 Cargo.toml 的 full feature 一致")
-PY
+smoke_assert_tools "$TMP/expected-tools.txt" "$TMP/wheel-tools.json"
 echo "== 4/6 wheel tools --json 全集一致"
 
 # 3) Python SDK：call 会起 python.exe -m fcmd 子进程，覆盖 Windows 下的子进程路径。
@@ -126,30 +118,9 @@ SDK
 run_py "$TMP/work/sdk_check.py"
 echo "== 5/6 fcmd.api SDK 通过"
 
-# 4) binary 与 wheel 同源对照（H3）；用例清单与 wheel-smoke 共用。
-smoke_compare() {
-  label=$1
-  shift
-  set +e
-  run_py -m fcmd "$@" >"$TMP/wheel.out" 2>"$TMP/wheel.err"
-  wheel_code=$?
-  run_exe "$@" >"$TMP/bin.out" 2>"$TMP/bin.err"
-  bin_code=$?
-  set -e
-  if [ "$wheel_code" -ne "$bin_code" ]; then
-    echo "  [失败] $label：退出码 wheel=$wheel_code binary=$bin_code" >&2
-    cat "$TMP/wheel.err" "$TMP/bin.err" >&2
-    exit 1
-  fi
-  # 统一去掉 CRLF：Wine 下两个进程的换行不一定完全同形，比较的是内容本身。
-  tr -d '\r' <"$TMP/wheel.out" >"$TMP/wheel.clean"
-  tr -d '\r' <"$TMP/bin.out" >"$TMP/bin.clean"
-  if ! diff -u "$TMP/wheel.clean" "$TMP/bin.clean" >&2; then
-    echo "  [失败] $label：stdout 不一致" >&2
-    exit 1
-  fi
-  echo "  ok  $label（退出 $wheel_code）"
-}
+# 4) binary 与 wheel 同源对照（H3）；用例清单与比较逻辑在 scripts/ci/smoke-cases.sh。
+run_wheel() { run_py -m fcmd "$@"; }
+run_binary() { run_exe "$@"; }
 
 smoke_compare_cases
 

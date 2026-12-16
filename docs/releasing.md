@@ -149,9 +149,8 @@ git push origin main --tags
 
 > `release-musllinux` 的 `wheel` stage 用 `rust:1.100.0-alpine`：工具链随镜像来，容器里不再装 rustup。
 > v0.5.1 是在这里红的，`could not download file from 'https://rsproxy.cn/dist/channel-rust-1.100.0.toml'`
-> （504）——dist 清单一抖，整条发版就出不了 wheel。万一这条流水线退化成裸 `alpine`，
-> `scripts/ci/build-wheel-musl.sh` 会按 rsproxy → 官方源 → USTC 的顺序各试两遍，并在 `cargo --version`
-> 上卡一道 1.100.x 的断言，不靠「装了个寂寞」往下走。
+> （504）——dist 清单一抖，整条发版就出不了 wheel。`scripts/ci/build-wheel-musl.sh` 因此只接受镜像
+> 自带的 cargo，并在 `cargo --version` 上卡一道 1.100.x 的断言，不靠「装了个寂寞」往下走。
 
 > `installer-smoke` 必须跑在 glibc 镜像里（沿用 `rust:*-bookworm`，用 apt 装 minisign）：
 > 发布归档是 `x86_64-unknown-linux-gnu`，在 Alpine（musl）里二进制连进程都起不来，安装器

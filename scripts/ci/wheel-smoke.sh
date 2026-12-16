@@ -32,16 +32,9 @@ echo "== 2/6 uvx tools --json（必须是全量工具）"
 # 新增工具只改 Cargo.toml，这里跟着走（v0.5.0 就是抄漏了 check，发版红在 L3 门禁上）。
 sh scripts/ci/expected-tools.sh >"$TMP/expected-tools.txt"
 [ -s "$TMP/expected-tools.txt" ] || { echo "推导不出期望的工具清单" >&2; exit 1; }
-uvx --refresh --from "$WHL" fcmd tools --json |
-  uv run --no-project python -c 'import json, sys
-d = json.load(sys.stdin)
-assert d["ok"] and d["tool"] == "tools", d
-want = sorted(line.strip() for line in open(sys.argv[1], encoding="utf-8") if line.strip())
-got = sorted(t["name"] for t in d["data"]["tools"])
-missing = [name for name in want if name not in got]
-extra = [name for name in got if name not in want]
-assert not missing and not extra, f"缺 {missing}，多 {extra}"
-print(f"  ok  {len(got)} 个工具与 Cargo.toml 的 full feature 一致")' "$TMP/expected-tools.txt"
+uvx --refresh --from "$WHL" fcmd tools --json >"$TMP/tools.json"
+SMOKE_PY="uv run --no-project python"
+smoke_assert_tools "$TMP/expected-tools.txt" "$TMP/tools.json"
 
 echo "== 2b/6 id 冒烟"
 uvx --refresh --from "$WHL" fcmd id uuid --version 4 --json |
@@ -59,31 +52,17 @@ uv run --no-project --with "$WHL" python -m unittest discover -s python/tests -v
 echo "== 6/6 同源对照（binary vs wheel）"
 cargo build --quiet --release -p fcmd-cli
 
-# 样例文件与用例清单在 scripts/ci/smoke-cases.sh，与 Windows 产物冒烟共用。
+# 样例文件、用例清单与比较逻辑在 scripts/ci/smoke-cases.sh，与 Windows 产物冒烟共用。
 TMP_ABS="$ROOT/$TMP"
 mkdir -p "$TMP/home"
 smoke_make_fixtures "$TMP/work"
 
-smoke_compare() {
-  label=$1
-  shift
-  set +e
-  (cd "$TMP_ABS/work" && FCMD_HOME="$TMP_ABS/home" uvx --from "$WHEEL_FILE" fcmd "$@") >"$TMP_ABS/wheel.out" 2>"$TMP_ABS/wheel.err"
-  wheel_code=$?
-  (cd "$TMP_ABS/work" && FCMD_HOME="$TMP_ABS/home" cargo run --quiet --release --manifest-path "$ROOT/Cargo.toml" -p fcmd-cli --bin fcmd -- "$@") >"$TMP_ABS/bin.out" 2>"$TMP_ABS/bin.err"
-  bin_code=$?
-  set -e
-
-  if [ "$wheel_code" -ne "$bin_code" ]; then
-    echo "  [失败] $label：退出码 wheel=$wheel_code binary=$bin_code" >&2
-    cat "$TMP_ABS/wheel.err" "$TMP_ABS/bin.err" >&2
-    exit 1
-  fi
-  if ! diff -u "$TMP_ABS/wheel.out" "$TMP_ABS/bin.out" >&2; then
-    echo "  [失败] $label：stdout 不一致" >&2
-    exit 1
-  fi
-  echo "  ok  $label（退出 $wheel_code）"
+SMOKE_TMP="$TMP_ABS"
+run_wheel() {
+  (cd "$TMP_ABS/work" && FCMD_HOME="$TMP_ABS/home" uvx --from "$WHEEL_FILE" fcmd "$@")
+}
+run_binary() {
+  (cd "$TMP_ABS/work" && FCMD_HOME="$TMP_ABS/home" cargo run --quiet --release --manifest-path "$ROOT/Cargo.toml" -p fcmd-cli --bin fcmd -- "$@")
 }
 
 smoke_compare_cases

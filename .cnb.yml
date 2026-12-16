@@ -76,6 +76,26 @@ x-py_paths: &py_paths
   - "Cargo.toml"
   - "Cargo.lock"
 
+# 复用 stage：治理门禁与格式检查在 ci-static / ci-check / ci-governance / ci-fmt
+# 里同形，只在这里写一份。
+x-stage_governance: &stage_governance
+  name: governance
+  timeout: 25m
+  script: |
+    set -eu
+    start=$(date +%s)
+    sh scripts/ci/governance.sh
+    echo "governance 耗时 $(( $(date +%s) - start ))s"
+
+x-stage_format: &stage_format
+  name: format
+  timeout: 10m
+  script: |
+    set -eu
+    start=$(date +%s)
+    cargo fmt --all -- --check
+    echo "fmt 耗时 $(( $(date +%s) - start ))s"
+
 # PR 与 push 都跑「静态」+「测试」两条流水线，并行而不是串在一条里：
 # clippy 走 check profile、test 走 test profile，串行时两边本来就要各编一遍依赖。
 # cpus 4：CNB 按「核 × 墙钟」计费，核数是乘数；4 核的墙钟约长 1.5~1.8 倍，核时反而下降。
@@ -116,20 +136,8 @@ x-py_paths: &py_paths
         echo "route 耗时 $(( $(date +%s) - start ))s"
     # 治理门禁紧随其后：文档/台账漂移先报出来，失败时省下后面的机时。
     # 规则住在 CLI 里（ADR 0020），这一阶段要编译 fcmd；target 卷让后续只增量。
-    - name: governance
-      timeout: 25m
-      script: |
-        set -eu
-        start=$(date +%s)
-        sh scripts/ci/governance.sh
-        echo "governance 耗时 $(( $(date +%s) - start ))s"
-    - name: format
-      timeout: 10m
-      script: |
-        set -eu
-        start=$(date +%s)
-        cargo fmt --all -- --check
-        echo "fmt 耗时 $(( $(date +%s) - start ))s"
+    - *stage_governance
+    - *stage_format
     - name: clippy
       timeout: 25m
       script: |
@@ -207,13 +215,7 @@ x-py_paths: &py_paths
   env:
     <<: *cargo_mirror
   stages:
-    - name: governance
-      timeout: 25m
-      script: |
-        set -eu
-        start=$(date +%s)
-        sh scripts/ci/governance.sh
-        echo "governance 耗时 $(( $(date +%s) - start ))s"
+    - *stage_governance
 
 # ADR 落地校验：`fcmd adr check` 是规则的唯一实现（ADR 0015）。`fcmd check` 也包含这项，
 # 这条流水线只跑 ADR，改动范围更窄时定位更快。
@@ -255,13 +257,7 @@ x-py_paths: &py_paths
   env:
     <<: *cargo_mirror
   stages:
-    - name: governance
-      timeout: 25m
-      script: |
-        set -eu
-        start=$(date +%s)
-        sh scripts/ci/governance.sh
-        echo "governance 耗时 $(( $(date +%s) - start ))s"
+    - *stage_governance
 
 .pipeline_fmt: &pipeline_fmt
   name: ci-fmt
@@ -271,13 +267,7 @@ x-py_paths: &py_paths
     cpus: 1
   docker: *rust_image
   stages:
-    - name: format
-      timeout: 10m
-      script: |
-        set -eu
-        start=$(date +%s)
-        cargo fmt --all -- --check
-        echo "fmt 耗时 $(( $(date +%s) - start ))s"
+    - *stage_format
 
 # tag 发版：重跑门禁 → 构建 Linux wheel 与 sdist → 校验 → 签名 → CNB Release。
 # 三条 tag 流水线只往 CNB Release 挂产物，**不写 PyPI**：PyPI 由本机 `release --publish`

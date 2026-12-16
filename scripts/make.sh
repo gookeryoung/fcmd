@@ -40,9 +40,30 @@ require() {
   done
 }
 
-# 列出本次改动涉及的路径（已跟踪 + 未跟踪），用于让门禁按路径跳过无判别力的步骤。
-changed_paths() {
-  { git diff --name-only; git diff --cached --name-only; git ls-files --others --exclude-standard; } 2>/dev/null | sort -u
+# 找可用的 Python 解释器，结果写进全局数组 PY_CMD：优先 python3 / python，
+# 回退 uv 管理的解释器。找不到时返回 1。
+PY_CMD=()
+resolve_python() {
+  if have python3 && python3 -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
+    PY_CMD=(python3)
+  elif have python && python -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
+    PY_CMD=(python)
+  elif have uv; then
+    PY_CMD=(uv run --no-project python)
+  else
+    return 1
+  fi
+}
+
+# 转发到 fcmd CLI：debug 构建（治理门禁等）与 release 构建（分发阶段）各一个入口。
+fcmd_run() {
+  require cargo
+  cargo run --quiet -p fcmd-cli -- "$@"
+}
+
+fcmd_ci() {
+  require cargo
+  cargo run --quiet --release -p fcmd-cli -- release --ci "$@"
 }
 
 # ---------------------------------------------------------------- 目标实现
@@ -94,8 +115,7 @@ EOF
 }
 
 cmd_version() {
-  require cargo
-  cargo run --quiet -p fcmd-cli -- check version
+  fcmd_run check version
 }
 
 cmd_bump() {
@@ -123,16 +143,8 @@ cmd_doctor() {
   else
     warn "缺少 uv：无法验证 uvx 分发路径（make wheel 会失败）"
   fi
-  local py=""
-  if have python3 && python3 -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
-    py=python3
-  elif have python && python -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
-    py=python
-  fi
-  if [ -n "$py" ]; then
-    printf '%s    %-6s %s%s\n' "$DIM" "python" "$($py --version 2>&1)" "$OFF"
-  elif have uv; then
-    printf '%s    %-6s %s%s\n' "$DIM" "python" "$(uv run --no-project python --version 2>&1)" "$OFF"
+  if resolve_python; then
+    printf '%s    %-6s %s%s\n' "$DIM" "python" "$("${PY_CMD[@]}" --version 2>&1)" "$OFF"
   else
     warn "缺少可用的 Python：PyO3 构建需要 3.10+（或用 uv 提供一个）"
   fi
@@ -166,7 +178,7 @@ cmd_check_fast() {
 
   _gate_step "check" cargo run --quiet -p fcmd-cli -- check || rc=1
   _gate_step "fmt" cargo fmt --all -- --check || rc=1
-  _gate_step "clippy" cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings || rc=1
+  _gate_step "clippy" cmd_clippy || rc=1
 
   end=$(date +%s%N)
   local total=$(( (end - start) / 1000000 ))
@@ -210,22 +222,19 @@ cmd_test() {
   cargo test -p fcmd-core -p fcmd-cli
 }
 
-cmd_doc_lint() { require cargo; cargo run --quiet -p fcmd-cli -- check docs; }
+cmd_doc_lint() { fcmd_run check docs; }
 
-cmd_constraint_check() {
-  require cargo
-  cargo run --quiet -p fcmd-cli -- check constraints
-}
+cmd_constraint_check() { fcmd_run check constraints; }
 
 # ADR 规则只有一份实现：fcmd adr（Rust，ADR 0015）。make 只做转发别名；
 # 首次调用会编译 debug 二进制，直接跑 `cargo run -p fcmd-cli -- adr` 等价。
-cmd_adr() { require cargo; cargo run --quiet -p fcmd-cli -- adr; }
+cmd_adr() { fcmd_run adr; }
 
-cmd_adr_check() { require cargo; cargo run --quiet -p fcmd-cli -- adr check; }
+cmd_adr_check() { fcmd_run adr check; }
 
 cmd_feature_matrix() { sh scripts/ci/check-features.sh; }
 
-cmd_binary() { require cargo; cargo run --quiet --release -p fcmd-cli -- release --ci binary; }
+cmd_binary() { fcmd_ci binary; }
 
 cmd_installer_smoke() { sh scripts/ci/installer-smoke.sh; }
 
@@ -300,12 +309,12 @@ cmd_gate_report() {
 
 cmd_wheel() {
   require uv
-  cargo run --quiet --release -p fcmd-cli -- release --ci wheel
+  fcmd_ci wheel
 }
 
 cmd_sdist() {
   require uv
-  cargo run --quiet --release -p fcmd-cli -- release --ci sdist
+  fcmd_ci sdist
 }
 
 cmd_wheel_smoke() {
@@ -320,17 +329,8 @@ cmd_build() {
 }
 
 _bench_run() {
-  local -a py
-  if have python3 && python3 -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
-    py=(python3)
-  elif have python && python -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
-    py=(python)
-  elif have uv; then
-    py=(uv run --no-project python)
-  else
-    die "缺少可用的 Python 3.10+（或用 uv 提供一个）"
-  fi
-  "${py[@]}" scripts/ci/bench.py "$@"
+  resolve_python || die "缺少可用的 Python 3.10+（或用 uv 提供一个）"
+  "${PY_CMD[@]}" scripts/ci/bench.py "$@"
 }
 
 cmd_bench() {
