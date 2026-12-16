@@ -48,7 +48,7 @@ sh install.sh
 | `fcmd url` | URL 拆分、查询参数读取与追加、基础 URL 提取（对标旧版 `urltool`） |
 | `fcmd xml` | XML 格式化、压缩、XPath 子集提取与良构校验（对标旧版 `xmltool`） |
 | `fcmd ip` | IP 地址解析、子网计算与格式校验（对标旧版 `iptool`） |
-| `fcmd regex` | 正则匹配、查找、替换与分割（文本或标准输入） |
+| `fcmd regex` | 正则匹配、整串匹配、查找、替换与分割，支持 `--ignore-case` / `--multiline` / `--dotall`（文本或标准输入） |
 | `fcmd toml` | TOML 取值、顶层键、JSON 格式化与语法校验 |
 | `fcmd yaml` | YAML 取值、顶层键、JSON 转换与语法校验 |
 | `fcmd ini` | INI 取值、段 / 键列表与设置：保留注释与格式，`set` 不回显值并支持 `--dry-run`（对标旧版 `inifile`） |

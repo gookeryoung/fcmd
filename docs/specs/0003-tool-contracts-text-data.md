@@ -79,9 +79,13 @@
 
 ### `regex`
 
-子命令：`match` / `find` / `replace` / `split`。`TEXT` 省略或传 `-` 时读标准输入；
-终端下没有输入退出 4。语法为 Rust `regex-lite` 子集：支持捕获组、命名组、字符类与常用量词，
+子命令：`match` / `fullmatch` / `find` / `replace` / `split`。`TEXT` 省略或传 `-` 时读标准输入；
+终端下没有输入退出 4。语法为 Rust `regex-lite` 子集：支持捕获组、命名组、字符类、内联标志与常用量词，
 模式内不支持 lookaround 和反向引用（替换串的反向引用见下）。
+
+全局标志（写在子命令前后均可，对全部子命令生效）：`--ignore-case` 忽略大小写；
+`--multiline` 让 `^` / `$` 匹配每行首尾；`--dotall` 让 `.` 匹配换行符
+（与内联 `(?i)` / `(?m)` / `(?s)` 等价）。
 
 ```json
 {"action":"match","result":{"match":"user@example","start":0,"end":12,"groups":["user","example"]}}
@@ -89,10 +93,12 @@
 
 - `match` 只从文本**开头**匹配，不是全文搜索；`groups` 按捕获组顺序，未参与匹配的组为空串；
   `start` / `end` 是字符偏移（不是字节偏移）；未匹配时 `result` 为 `null`；
+- `fullmatch` 要求整段文本完整匹配，`action` 为 `"fullmatch"`，`result` 形状与 `match` 相同，
+  未匹配时 `result` 为 `null`；
 - `find` 返回所有非重叠匹配的完整文本；没有匹配时 `result` 为空数组；
 - `replace` 替换所有匹配，替换串用 `$1` / `$name` 引用捕获组，也兼容旧版的 `\1` / `\g<name>`；
 - `split` 返回分段数组，保留首尾空段；
-- 非法正则退出 4。
+- 非法正则退出 4，`error.code` 为 `regex.invalid-pattern`，并带 `hint`。
 
 ### `toml`
 

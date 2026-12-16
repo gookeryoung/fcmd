@@ -425,7 +425,7 @@ tools! {
         }
         #[cfg(feature = "tool-regex")]
         Regex(regex::RegexArgs) {
-            doc: "正则匹配、查找、替换与分割",
+            doc: "正则匹配、整串匹配、查找、替换与分割（支持 i / m / s 标志）",
             read_only: true,
             aliases: ["regextool"],
             examples: ["fcmd regex find [0-9]+ notes.txt"],

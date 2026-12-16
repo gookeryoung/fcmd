@@ -198,11 +198,92 @@ fn regex_match_find_replace_and_split() {
 }
 
 #[test]
+fn regex_fullmatch_requires_entire_text() {
+    let (code, stdout, stderr) = run(&[
+        "regex",
+        "fullmatch",
+        r"(\w+)@(\w+)",
+        "user@example",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["action"], "fullmatch");
+    assert_eq!(value["data"]["result"]["match"], "user@example");
+    assert_eq!(value["data"]["result"]["start"], 0);
+    assert_eq!(value["data"]["result"]["end"], 12);
+    assert_eq!(value["data"]["result"]["groups"][0], "user");
+    assert_eq!(value["data"]["result"]["groups"][1], "example");
+
+    let (code, stdout, stderr) = run(&[
+        "regex",
+        "fullmatch",
+        r"(\w+)@(\w+)",
+        "user@example rest",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["action"], "fullmatch");
+    assert!(value["data"]["result"].is_null());
+}
+
+#[test]
+fn regex_flags_apply_to_all_subcommands() {
+    let (code, stdout, stderr) = run(&[
+        "regex",
+        "find",
+        "alpha",
+        "Alpha ALPHA",
+        "--ignore-case",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(
+        value["data"]["result"],
+        serde_json::json!(["Alpha", "ALPHA"])
+    );
+
+    let (code, stdout, stderr) = run(&["regex", "find", "^b", "a\nb", "--multiline", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"], serde_json::json!(["b"]));
+
+    let (code, stdout, stderr) = run(&["regex", "match", "a.b", "a\nb", "--dotall", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"]["match"], "a\nb");
+    assert_eq!(value["data"]["result"]["end"], 3);
+
+    // 标志放在子命令之前（父命令选项）也应生效。
+    let (code, stdout, stderr) = run(&[
+        "regex",
+        "--ignore-case",
+        "replace",
+        "abc",
+        "X",
+        "ABC abc",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["result"], "X X");
+}
+
+#[test]
 fn regex_invalid_pattern_is_data_error() {
     let (code, stdout, _) = run(&["regex", "find", "[unclosed", "text", "--json"]);
     assert_eq!(code, 4);
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
     assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "regex.invalid-pattern");
+    assert!(
+        value["error"]["hint"]
+            .as_str()
+            .is_some_and(|hint| !hint.is_empty()),
+        "错误应带可执行提示：{value}"
+    );
 }
 
 #[test]
