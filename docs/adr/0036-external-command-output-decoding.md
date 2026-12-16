@@ -1,6 +1,6 @@
 # ADR 0036: 外部命令输出的平台感知解码
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-16
 Related: `crates/fcmd-core/src/process.rs`、`crates/fcmd-cli/src/tools/gitops.rs`、`crates/fcmd-cli/src/tools/system/taskk.rs`、`crates/fcmd-cli/src/tools/repo/release/`、`crates/fcmd-cli/src/tools/repo/toolchain/checks.rs`、`crates/fcmd-cli/src/tools/builtin/cmd/engine.rs`、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[S0006](../specs/0006-tool-contracts-system.md)、[ADR 0027](0027-portable-machine-output.md)、[ADR 0033](0033-orchestration-data-conditions-retries-exec.md)
 
@@ -97,11 +97,11 @@ reg query HKLM\SYSTEM\CurrentControlSet\Control\Nls\CodePage /v OEMCP
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 进行中 | `crates/fcmd-core/src/process.rs`、`crates/fcmd-core/Cargo.toml`、`Cargo.toml` | `crates/fcmd-core/src/process.rs` | — |
+| P0 | 已落地 | `crates/fcmd-core/src/process.rs`、`crates/fcmd-core/Cargo.toml`、`Cargo.toml`、`crates/fcmd-cli/src/tools/` | `crates/fcmd-core/src/process.rs` | `9df9355` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 实现中
-- 已完成：解码函数与依赖、全部调用点替换、单元测试
-- 下一步：提交并回填落地提交号
-- 已知坑：`cmd` 占位符/条件仍严格拒绝非 UTF-8 原始字节；`encoding_rs` 不覆盖 DOS 单字节页，需与 `yore` 配合
+- 当前阶段：已落地（Implemented）；P0 全部完成
+- 已完成：`decode_output` 平台感知解码（UTF-8 原样 / UTF-16 BOM / Windows OEMCP，含 `encoding_rs` + `yore` 解码表与 `reg query` 懒查询缓存）；替换 `ProcessOutput`、`gitops`、`release`、`toolchain`、`cmd exec` 记录的全部外部输出解码；补单元测试与 Windows 真实 `taskkill` 输出测试；同步 S0001 / S0005 / S0006 / README
+- 下一步：新工具涉及外部命令输出时统一调用 `fcmd_core::process::decode_output` 或 `ProcessOutput::stdout_lossy/stderr_lossy`，不要直接写 `String::from_utf8_lossy`
+- 已知坑：`cmd` 占位符/条件仍严格拒绝非 UTF-8 原始字节；`encoding_rs` 不覆盖 DOS 单字节页，需与 `yore` 配合；`reg query` 不可用时退回 UTF-8 有损解码
