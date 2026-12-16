@@ -512,24 +512,23 @@ fn list_processes() -> Result<Vec<Process>, FcmdError> {
 
 #[cfg(target_os = "linux")]
 fn process_name(pid: u32) -> Option<String> {
-    if let Ok(target) = std::fs::read_link(format!("/proc/{pid}/exe")) {
-        if let Some(name) = target.file_name() {
+    if let Ok(target) = std::fs::read_link(format!("/proc/{pid}/exe"))
+        && let Some(name) = target.file_name()
+    {
+        let name = name.to_string_lossy();
+        if !name.is_empty() {
+            return Some(name.into_owned());
+        }
+    }
+    if let Ok(bytes) = std::fs::read(format!("/proc/{pid}/cmdline"))
+        && let Some(first) = bytes.split(|byte| *byte == 0).next()
+        && !first.is_empty()
+    {
+        let text = String::from_utf8_lossy(first);
+        if let Some(name) = std::path::Path::new(text.as_ref()).file_name() {
             let name = name.to_string_lossy();
             if !name.is_empty() {
                 return Some(name.into_owned());
-            }
-        }
-    }
-    if let Ok(bytes) = std::fs::read(format!("/proc/{pid}/cmdline")) {
-        if let Some(first) = bytes.split(|byte| *byte == 0).next() {
-            if !first.is_empty() {
-                let text = String::from_utf8_lossy(first);
-                if let Some(name) = std::path::Path::new(text.as_ref()).file_name() {
-                    let name = name.to_string_lossy();
-                    if !name.is_empty() {
-                        return Some(name.into_owned());
-                    }
-                }
             }
         }
     }
@@ -819,7 +818,7 @@ mod tests {
         parse_proc_net(text, &[8080, 5353], &mut sockets);
         assert_eq!(sockets.get(&12345), Some(&vec![8080]));
         assert_eq!(sockets.get(&12347), Some(&vec![5353]));
-        assert!(sockets.get(&12346).is_none());
+        assert!(!sockets.contains_key(&12346));
         assert_eq!(proc_net_local_port("0100007F:1F90"), Some(8080));
     }
 }

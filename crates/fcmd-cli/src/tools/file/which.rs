@@ -78,6 +78,7 @@ pub fn run(ctx: &Ctx, args: &WhichArgs) -> ToolResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use crate::tools::common;
 
     #[test]
