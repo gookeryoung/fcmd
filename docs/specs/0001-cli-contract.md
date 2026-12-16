@@ -47,6 +47,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `date` | 计算 | ISO 日期加减、工作日、差值与比较 | P1 |
 | `math` | 计算 | 安全表达式求值、平方根、幂与阶乘 | P1 |
 | `stat` | 计算 | 均值、中位数、百分位、样本方差与标准差 | P1 |
+| `time` | 计算 | 当前时间、解析、Unix 时间戳、时区转换与系统时区（默认 +08:00，对标旧版 `timetool`） | P1 |
 | `ascii` | 文本 | 字符与 Unicode 码点互查、码点表（对标旧版 `asciitool`） | P1 |
 | `case` | 文本 | 命名风格转换：snake / camel / pascal / kebab | P1 |
 | `pad` | 文本 | 文本左 / 右 / 居中 / 两端对齐（对标旧版 `padtool`） | P1 |
@@ -226,6 +227,7 @@ fcmd [全局开关] <工具> [工具参数]
 | [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`check`、`bump`、`release`、`toolchain`、`config`、`cmd`、`completions`、`info`、`tools`、`schema` |
 | [S0006](0006-tool-contracts-system.md) | 系统工具 | `taskk` |
 | [S0007](0007-tool-contracts-text.md) | 文本工具 | `ascii`、`pad` |
+| [S0008](0008-tool-contracts-time.md) | 时间工具 | `time` |
 
 新增工具时：在「命令树」表加一行，并把该工具的 `data` / 错误 / 退出码写进对应规格；
 信封字段与退出码本身仍以本文件为准。
@@ -253,7 +255,7 @@ fcmd [全局开关] <工具> [工具参数]
 - 新增工具：不改本规格的结构，在「命令树」表加一行，并在 `registry.rs` 选分类；工具级 `data` 写进
   [S0003](0003-tool-contracts-text-data.md) / [S0004](0004-tool-contracts-dev-files.md) /
   [S0005](0005-tool-contracts-governance.md) / [S0006](0006-tool-contracts-system.md) /
-  [S0007](0007-tool-contracts-text.md) 中对应的一份。
+  [S0007](0007-tool-contracts-text.md) / [S0008](0008-tool-contracts-time.md) 中对应的一份。
 - `data` 内新增字段（如 `tools.category`）属兼容扩展，同轮更新本节与测试。
 - 改信封字段、退出码、全局开关：属于 S2，先改本规格 + ADR，再改代码。
 - 文案（`error.message`、帮助文本）可自由改，但 `kind` 与退出码不行。

@@ -61,6 +61,7 @@ sh install.sh
 | `fcmd id` | UUID v1/v4、UTC 时间戳与随机字母数字串（对标旧版 `idtool`） |
 | `fcmd rand` | 强密码、闭区间随机整数、自定义字符集随机字符串与随机字节（对标旧版 `randtool`） |
 | `fcmd date` | ISO 日期加减、工作日、差值与比较（对标旧版 `calcdate`） |
+| `fcmd time` | 当前时间、解析、Unix 时间戳、时区转换与系统时区查询；默认 UTC+8，支持固定偏移与 `--tz system`（对标旧版 `timetool`） |
 | `fcmd conv` | 长度、重量、温度与数据大小换算（对标旧版 `convtool`） |
 | `fcmd color` | HEX / RGB / HSL 颜色换算（对标旧版 `colortool`） |
 | `fcmd ascii` | 字符与 Unicode 码点互查、码点表（对标旧版 `asciitool`） |

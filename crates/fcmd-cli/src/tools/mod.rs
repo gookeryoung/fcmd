@@ -400,6 +400,13 @@ tools! {
             aliases: ["stattool"],
             examples: ["fcmd stat summarize data.txt"],
         }
+        #[cfg(feature = "tool-time")]
+        Time(time::TimeArgs) {
+            doc: "当前时间、解析、Unix 时间戳、时区转换与系统时区（默认 UTC+8）",
+            read_only: true,
+            aliases: ["timetool"],
+            examples: ["fcmd time now", "fcmd time fromunix 0", "fcmd time tz"],
+        }
     }
     text: Text {
         #[cfg(feature = "tool-ascii")]

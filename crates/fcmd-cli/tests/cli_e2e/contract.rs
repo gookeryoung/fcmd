@@ -47,6 +47,7 @@ fn help_lists_every_tool() {
         "math",
         "path",
         "stat",
+        "time",
         "toml",
         "url",
         "xml",

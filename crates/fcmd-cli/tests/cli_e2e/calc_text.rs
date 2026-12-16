@@ -57,6 +57,152 @@ fn date_contract_covers_add_workdays_diff_and_compare() {
 }
 
 #[test]
+fn time_contract_converts_unix_and_timezones() {
+    let (code, stdout, stderr) = run(&["time", "unix", "2024-01-01 08:00:00", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["tool"], "time");
+    assert_eq!(value["data"]["action"], "unix");
+    assert_eq!(value["data"]["result"], 1_704_067_200_i64);
+    assert_eq!(value["data"]["timezone"], "+08:00");
+    assert_eq!(value["data"]["offset_minutes"], 480);
+
+    let (code, stdout, stderr) = run(&["time", "fromunix", "1704067200", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["action"], "fromunix");
+    assert_eq!(value["data"]["result"], "2024-01-01 08:00:00");
+    assert_eq!(value["data"]["unix"], 1_704_067_200_i64);
+
+    let (code, stdout, stderr) = run(&[
+        "time",
+        "fromunix",
+        "1704067200",
+        "--tz",
+        "UTC",
+        "--format",
+        "%F %T %z %Z",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["result"], "2024-01-01 00:00:00 +0000 +00:00");
+    assert_eq!(value["data"]["timezone"], "+00:00");
+    assert_eq!(value["data"]["offset_minutes"], 0);
+
+    let (code, stdout, stderr) = run(&["time", "parse", "2024-01-01T00:00:00Z", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["action"], "parse");
+    assert_eq!(value["data"]["result"], "2024-01-01 08:00:00");
+    assert_eq!(value["data"]["unix"], 1_704_067_200_i64);
+
+    let (code, stdout, stderr) = run(&[
+        "time",
+        "convert",
+        "2024-01-01 08:00:00",
+        "--target-tz",
+        "-5",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["action"], "convert");
+    assert_eq!(value["data"]["result"], "2023-12-31 19:00:00");
+    assert_eq!(value["data"]["timezone"], "-05:00");
+    assert_eq!(value["data"]["offset_minutes"], -300);
+    assert_eq!(value["data"]["unix"], 1_704_067_200_i64);
+
+    let (code, stdout, stderr) = run(&[
+        "time",
+        "convert",
+        "2024-01-01T00:00:00Z",
+        "--from-tz",
+        "+9",
+        "--target-tz",
+        "+8",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["result"], "2024-01-01 08:00:00");
+
+    let (code, stdout, stderr) = run(&["timetool", "fromunix", "-1", "--tz", "UTC", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["tool"], "time");
+    assert_eq!(value["data"]["result"], "1969-12-31 23:59:59");
+    assert_eq!(value["data"]["unix"], -1);
+}
+
+#[test]
+fn time_now_and_system_timezone() {
+    let (code, stdout, stderr) = run(&["time", "now", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["action"], "now");
+    assert_eq!(value["data"]["timezone"], "+08:00");
+    assert_eq!(value["data"]["offset_minutes"], 480);
+    let unix = value["data"]["unix"].as_i64().expect("unix 应为整数");
+    assert!(unix > 1_700_000_000, "unix 太小：{unix}");
+    let text = value["data"]["result"].as_str().expect("result 应为字符串");
+    assert_eq!(text.len(), 19, "默认格式应为 YYYY-MM-DD HH:MM:SS：{text}");
+
+    let (code, stdout, stderr) = run(&["time", "tz", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let zone: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(zone["data"]["action"], "tz");
+    let offset = zone["data"]["timezone"]
+        .as_str()
+        .expect("timezone 应为字符串");
+    assert_eq!(offset.len(), 6, "时区偏移格式应为 ±HH:MM：{offset}");
+    let offset_minutes = zone["data"]["offset_minutes"]
+        .as_i64()
+        .expect("offset_minutes 应为整数");
+    assert!((-720..=840).contains(&offset_minutes));
+    assert!(
+        zone["data"]["name"].is_null() || zone["data"]["name"].is_string(),
+        "name 应为字符串或 null：{}",
+        zone["data"]["name"]
+    );
+
+    let (code, stdout, stderr) = run(&["time", "now", "--tz", "system", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["offset_minutes"], offset_minutes);
+    assert_eq!(value["data"]["timezone"], offset);
+}
+
+#[test]
+fn time_errors_use_stable_codes() {
+    let (code, stdout, _) = run(&["time", "parse", "2024-02-30 00:00:00", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "time.invalid-time");
+    assert!(
+        value["error"]["hint"]
+            .as_str()
+            .is_some_and(|hint| !hint.is_empty())
+    );
+
+    let (code, stdout, _) = run(&["time", "now", "--tz", "Asia/Shanghai", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["code"], "time.invalid-timezone");
+
+    let (code, stdout, _) = run(&["time", "fromunix", "0", "--format", "%Q", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["code"], "time.invalid-format");
+
+    let (code, stdout, _) = run(&["time", "fromunix", "999999999999999", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["code"], "time.out-of-range");
+}
+
+#[test]
 fn conv_contract_covers_units_temperature_and_datasize() {
     let (code, stdout, stderr) = run(&["conv", "length", "1", "m", "ft", "--json"]);
     assert_eq!(code, 0, "stderr：{stderr}");

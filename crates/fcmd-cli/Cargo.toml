@@ -50,6 +50,7 @@ full = [
   "tool-stat",
   "tool-taskk",
   "tool-text",
+  "tool-time",
   "tool-toml",
   "tool-toolchain",
   "tool-url",
@@ -92,6 +93,7 @@ tool-search = ["dep:regex-lite"]
 tool-stat = []
 tool-taskk = []
 tool-text = []
+tool-time = []
 tool-toml = []
 tool-toolchain = []
 tool-url = []
