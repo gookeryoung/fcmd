@@ -170,7 +170,7 @@ fcmd [全局开关] <工具> [工具参数]
 
 | 规格 | 内容 | 覆盖工具 |
 | --- | --- | --- |
-| [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`regex`、`toml`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`date`、`conv`、`case`、`text`、`math` |
+| [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`regex`、`toml`、`yaml`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`date`、`conv`、`case`、`text`、`math` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具 | `hash`、`json`、`which`、`search`、`rename`、`git` |
 | [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`check`、`bump`、`release`、`toolchain`、`config`、`completions`、`info`、`tools`、`schema` |
 
