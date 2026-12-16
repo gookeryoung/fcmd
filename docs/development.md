@@ -8,6 +8,7 @@
 | 依赖 | 版本 | 用途 |
 | --- | --- | --- |
 | Rust | 1.100.0（`rust-toolchain.toml` 固定） | 全部逻辑与二进制 |
+| Linux 交叉检查目标 | `x86_64-unknown-linux-gnu`（`rustup target add x86_64-unknown-linux-gnu`） | 非 Linux 主机在 clippy 门禁中检查 Linux 分支 |
 | uv | 0.8+ | 分发、wheel 构建、解释器管理 |
 | Python | 3.10+ | 仅 PyO3 构建；治理门禁已改由 `fcmd check` 提供 |
 | Git + bash | 任意较新版本 | 门禁脚本（Windows 用 Git Bash） |
@@ -20,7 +21,7 @@ Windows 上 `make` 必须能找到 Git for Windows 的 `bash.exe`；`Makefile` �
 
 ```bash
 make preflight      # 工具链 + 脏工作区 + 快速门禁，一条命令回答「能不能开工」
-make check-fast     # 内环：文档 / 台账 / 版本 / ADR / 命令 + fmt + clippy（首次编译约 2–4 分钟，之后增量）
+make check-fast     # 内环：文档 / 台账 / 版本 / ADR / 命令 + fmt + clippy（非 Linux 主机含 Linux 目标交叉 clippy；首次编译约 2–4 分钟，之后增量）
 make check          # 提交前：check-fast + cargo test
 make adr            # ADR 未落地项一览（只读，不参与门禁；由 fcmd adr 提供）
 fcmd release        # 发版预演（只读）；--apply 一次跑完全部步骤，见 docs/releasing.md
@@ -37,6 +38,12 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 ```
 
 `make doctor` 只列工具链版本；`make gate-report` 看最近几次快速门禁的耗时趋势。
+
+Windows 上本机 `cargo clippy` 只编译 Windows 分支，`#[cfg(target_os = "linux")]` / `#[cfg(unix)]`
+的代码与测试要等到 Linux CI 才会暴露编译或 clippy 错误。为此非 Linux 主机的 `make clippy` /
+`make check-fast` 会追加一次 `cargo clippy -p fcmd-core -p fcmd-cli --all-targets --target
+x86_64-unknown-linux-gnu -- -D warnings`（与 CI `ci-static` 的 clippy 同口径；只做检查、不需要
+Linux 链接器，依赖缓存后是增量秒级）。首次使用先安装目标 std：`rustup target add x86_64-unknown-linux-gnu`。
 
 ## 3. 目录与职责
 
@@ -105,6 +112,7 @@ maturin 通过 `PYO3_PYTHON` 找解释器；`fcmd release --ci wheel` 会优先�
 | `uvx fcmd` 报 command not found | 还没发布到 PyPI | 本地验证用 `uvx --from ./dist/<wheel> fcmd` |
 | maturin 报找不到 Python | 没有 `PYO3_PYTHON` | `uv python install 3.13`，再用脚本构建 |
 | Windows 上 `make` 静默失败 | 命中了 Gow 的 bash | 确认 `make doctor` 能跑；必要时 `BASH_BIN=` 指定 Git Bash |
+| `make clippy` / `make check-fast` 报缺少 Linux 目标 | 非 Linux 主机的 Rust 工具链没有 Linux std | `rustup target add x86_64-unknown-linux-gnu` 后重跑 |
 | `cargo test` 链接失败（Windows） | 目标二进制正在运行 | 关掉占用 `fcmd.exe` 的进程后重试 |
 | `uv run` 在仓库里创建 `.venv` | 项目被当成 Python 项目同步 | 正常现象；`.venv/` 已在 `.gitignore` |
 | CI 绿、本机红 | 工具链或解释器版本不同 | 先跑 `make doctor` 对齐版本 |

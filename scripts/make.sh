@@ -40,6 +40,17 @@ require() {
   done
 }
 
+# 非 Linux 主机上补查的 Linux 目标：与 CI 的 clippy 同 crate 范围，
+# 提前暴露 `cfg(target_os = "linux")` / Unix 分支与测试在 Linux 下的编译与 clippy 问题。
+LINUX_CLIPPY_TARGET=x86_64-unknown-linux-gnu
+is_linux_host() { [ "$(uname -s)" = "Linux" ]; }
+require_linux_target() {
+  have rustup || die "缺少 rustup，无法检查 Linux 交叉编译目标 $LINUX_CLIPPY_TARGET"
+  if ! rustup target list --installed 2>/dev/null | grep -qx "$LINUX_CLIPPY_TARGET"; then
+    die "缺少 Linux 交叉检查目标 $LINUX_CLIPPY_TARGET：先运行 rustup target add $LINUX_CLIPPY_TARGET"
+  fi
+}
+
 # 找可用的 Python 解释器，结果写进全局数组 PY_CMD：优先 python3 / python，
 # 回退 uv 管理的解释器。找不到时返回 1。
 PY_CMD=()
@@ -75,13 +86,14 @@ fcmd 任务入口（make <目标>）
 开发
   make preflight          开工体检：工具链 + 脏工作区 + 快速门禁
   make check-fast         内环门禁：文档 / 台账 / 版本 / ADR / 命令 + fmt + clippy（不含测试）
+                          非 Linux 主机自动追加 Linux 目标交叉 clippy
   make check              完整门禁：check-fast + cargo test
   make doc-lint           文档门禁：链接 / 锚点 / 表格列数 / 引用 / 体积（fcmd check docs）
   make adr                ADR 一览：只列未落地的期（fcmd adr，首次会编译）
   make adr-check          ADR 落地校验：Status、代码落点、提交号（fcmd adr check；fcmd check adr 等价）
   make constraint-check   硬约束台账校验（fcmd check constraints）
   make fmt                格式化（cargo fmt --all）
-  make clippy             单独跑 clippy（-D warnings）
+  make clippy             单独跑 clippy（-D warnings；非 Linux 主机同时检查 Linux 目标）
   make test               单独跑单测与 CLI E2E
   make doctor             工具链版本一览
   make audit              依赖漏洞审计（RustSec advisory-db）
@@ -148,6 +160,13 @@ cmd_doctor() {
   else
     warn "缺少可用的 Python：PyO3 构建需要 3.10+（或用 uv 提供一个）"
   fi
+  if ! is_linux_host; then
+    if have rustup && rustup target list --installed 2>/dev/null | grep -qx "$LINUX_CLIPPY_TARGET"; then
+      printf '%s    %-6s %s%s\n' "$DIM" "target" "$LINUX_CLIPPY_TARGET" "$OFF"
+    else
+      warn "缺少 Linux 交叉检查目标：运行 rustup target add $LINUX_CLIPPY_TARGET"
+    fi
+  fi
   [ "$missing" = 0 ] || return 3
   return 0
 }
@@ -178,7 +197,10 @@ cmd_check_fast() {
 
   _gate_step "check" cargo run --quiet -p fcmd-cli -- check || rc=1
   _gate_step "fmt" cargo fmt --all -- --check || rc=1
-  _gate_step "clippy" cmd_clippy || rc=1
+  _gate_step "clippy" cmd_clippy_host || rc=1
+  if ! is_linux_host; then
+    _gate_step "clippy-linux" cmd_clippy_linux || rc=1
+  fi
 
   end=$(date +%s%N)
   local total=$(( (end - start) / 1000000 ))
@@ -212,9 +234,22 @@ cmd_check() {
 
 cmd_fmt() { require cargo; cargo fmt --all; info "已格式化"; }
 
-cmd_clippy() {
+cmd_clippy_host() {
   require cargo
   cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings
+}
+
+cmd_clippy_linux() {
+  require cargo
+  require_linux_target
+  cargo clippy -p fcmd-core -p fcmd-cli --all-targets --target "$LINUX_CLIPPY_TARGET" -- -D warnings
+}
+
+cmd_clippy() {
+  cmd_clippy_host || return 1
+  if ! is_linux_host; then
+    cmd_clippy_linux || return 1
+  fi
 }
 
 cmd_test() {

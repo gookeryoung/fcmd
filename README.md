@@ -179,7 +179,7 @@ eval "$(uvx fcmd env export --shell bash)"
 
 ```bash
 make preflight       # 开工体检
-make check-fast      # 内环门禁：文档 / 台账 / ADR + fmt + clippy
+make check-fast      # 内环门禁：文档 / 台账 / ADR + fmt + clippy（非 Linux 主机含 Linux 目标交叉检查）
 make check           # 完整门禁：加 cargo test
 make adr             # ADR 未落地项一览（只读；由 fcmd adr 提供）
 make feature-matrix  # full / 最小 / 零工具 / 单工具四种构建
