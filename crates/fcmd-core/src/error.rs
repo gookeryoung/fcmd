@@ -67,7 +67,8 @@ impl FcmdError {
         }
     }
 
-    fn with_details(mut self, details: serde_json::Value) -> Self {
+    /// 附带结构化明细；`cmd` 多步失败等场景由工具填充。
+    pub fn with_details(mut self, details: serde_json::Value) -> Self {
         self.details = Some(details);
         self
     }

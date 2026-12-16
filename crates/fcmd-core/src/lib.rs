@@ -22,5 +22,5 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub use config::{Config, Key as ConfigKey, Output};
 pub use context::{ColorMode, Ctx};
 pub use error::{ExitCode, FcmdError, ToolResult};
-pub use output::Printer;
+pub use output::{Printer, capture_json};
 pub use runtime::{Runtime, runtime, set_python_version, set_runtime};

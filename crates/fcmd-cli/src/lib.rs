@@ -558,6 +558,110 @@ pub(crate) fn run_embedded(parent: &Ctx, argv: &[String]) -> fcmd_core::ToolResu
     }
 }
 
+/// 供 `cmd run` 多步 JSON 聚合：捕获单个步骤的工具信封，不外泄到 stdout。
+#[cfg(feature = "tool-cmd")]
+pub(crate) enum EmbeddedCapture {
+    /// 步骤成功；`data` 为被调工具信封里的 `data`。
+    Ok {
+        tool: &'static str,
+        data: serde_json::Value,
+    },
+    /// 步骤失败；保留被调工具的错误分类、退出码、消息与错误信封对象。
+    Failed {
+        tool: &'static str,
+        exit_code: ExitCode,
+        kind: &'static str,
+        message: String,
+        error: Option<serde_json::Value>,
+    },
+    /// clap 在解析阶段已向 stderr/stdout 输出（用法错误或 `--help`）。
+    Clap { exit_code: ExitCode },
+}
+
+/// 与 [`run_embedded`] 同源解析并执行，但捕获 JSON 输出，供多步命令汇总为单个外层信封。
+#[cfg(feature = "tool-cmd")]
+pub(crate) fn run_embedded_capture(parent: &Ctx, argv: &[String]) -> EmbeddedCapture {
+    let mut full: Vec<OsString> = Vec::with_capacity(argv.len() + 1);
+    full.push(OsString::from("fcmd"));
+    full.extend(argv.iter().map(OsString::from));
+    let color = if parent.color {
+        ColorChoice::Always
+    } else {
+        ColorChoice::Never
+    };
+
+    let matches = match command().color(color).try_get_matches_from(full) {
+        Ok(matches) => matches,
+        Err(err) => {
+            let code = err.exit_code();
+            let _ = err.print();
+            let exit = if code == ExitCode::Ok.as_i32() {
+                ExitCode::Ok
+            } else {
+                ExitCode::Usage
+            };
+            return EmbeddedCapture::Clap { exit_code: exit };
+        }
+    };
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(cli) => cli,
+        Err(err) => {
+            let code = err.exit_code();
+            let _ = err.print();
+            let exit = if code == ExitCode::Ok.as_i32() {
+                ExitCode::Ok
+            } else {
+                ExitCode::Usage
+            };
+            return EmbeddedCapture::Clap { exit_code: exit };
+        }
+    };
+    let Some(subcommand) = cli.command.as_ref() else {
+        return EmbeddedCapture::Failed {
+            tool: "fcmd",
+            exit_code: ExitCode::Internal,
+            kind: "internal",
+            message: "cmd run 转派时缺少内置工具子命令".to_string(),
+            error: None,
+        };
+    };
+
+    let mut inner_ctx = embedded_ctx(parent, &cli);
+    inner_ctx.json = true;
+    let tool = subcommand.name();
+    let (result, lines) = fcmd_core::capture_json(|| {
+        let result = dispatch(&inner_ctx, subcommand);
+        if let Err(err) = &result {
+            Printer::new(&inner_ctx, tool).error(err);
+        }
+        result
+    });
+    let captured = lines.iter().rev().find_map(|line| {
+        serde_json::from_str::<serde_json::Value>(line.trim())
+            .ok()
+            .filter(|value| value.get("ok").is_some())
+    });
+
+    match result {
+        Ok(()) => {
+            let data = captured
+                .and_then(|value| value.get("data").cloned())
+                .unwrap_or(serde_json::Value::Null);
+            EmbeddedCapture::Ok { tool, data }
+        }
+        Err(err) => {
+            let error = captured.and_then(|value| value.get("error").cloned());
+            EmbeddedCapture::Failed {
+                tool,
+                exit_code: err.exit_code(),
+                kind: err.kind(),
+                message: err.to_string(),
+                error,
+            }
+        }
+    }
+}
+
 #[cfg(feature = "tool-cmd")]
 fn reported_clap_error(err: clap::Error) -> fcmd_core::ToolResult {
     let code = err.exit_code();

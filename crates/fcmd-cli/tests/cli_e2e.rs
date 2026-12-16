@@ -5344,6 +5344,132 @@ fn cmd_run_dispatches_in_process_and_matches_direct_calls() {
 }
 
 #[test]
+fn cmd_steps_run_in_order_aggregate_json_and_stop_on_failure() {
+    let home = temp_home("cmd-steps");
+    let work = temp_work("cmd-steps");
+    std::fs::write(
+        home.join("commands.yaml"),
+        "commands:\n  flow:\n    description: 多步 JSON\n    steps:\n      - fcmd: [json, --check, \"{args}\"]\n      - fcmd: [json, --get, \"a\", \"{args}\"]\n  showvals:\n    steps:\n      - fcmd: [json, --get, \"a\", \"{args}\"]\n      - fcmd: [json, --get, \"b\", \"{args}\"]\n  failflow:\n    steps:\n      - fcmd: [json, --check, \"{args}\"]\n      - fcmd: [json, --get, \"a\", \"{args}\"]\n      - fcmd: [json, --get, \"b\", \"{args}\"]\n  fixedsteps:\n    steps:\n      - fcmd: [hash, README.md]\n      - fcmd: [wc, README.md]\n  usageflow:\n    steps:\n      - fcmd: [json, --no-such-flag]\n",
+    )
+    .expect("写多步命令库");
+    let good = work.join("data.json");
+    let bad = work.join("bad.json");
+    std::fs::write(&good, "{\"a\":1,\"b\":2}\n").expect("写合法 JSON");
+    std::fs::write(&bad, "{bad\n").expect("写坏 JSON");
+    let good = good.to_str().expect("路径");
+    let bad = bad.to_str().expect("路径");
+
+    let (code, stdout, stderr) = run_in(&home, &["cmd", "show", "flow", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert!(value["data"].get("fcmd").is_none(), "{stdout}");
+    assert_eq!(
+        value["data"]["steps"],
+        serde_json::json!([
+            {"fcmd": ["json", "--check", "{args}"]},
+            {"fcmd": ["json", "--get", "a", "{args}"]}
+        ])
+    );
+    let (code, stdout, _) = run_in(&home, &["cmd", "show", "flow"]);
+    assert_eq!(code, 0);
+    assert!(
+        stdout.contains("步骤 1：fcmd json --check {args}"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("步骤 2：fcmd json --get a {args}"),
+        "{stdout}"
+    );
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "flow", "--", good]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["data"]["action"], "run");
+    assert_eq!(value["data"]["name"], "flow");
+    assert_eq!(value["data"]["source"], "commands.yaml");
+    assert_eq!(value["data"]["summary"]["total"], 2);
+    assert_eq!(value["data"]["summary"]["ok"], 2);
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    assert_eq!(steps.len(), 2);
+    assert_eq!(steps[0]["index"], 1);
+    assert_eq!(
+        steps[0]["fcmd"],
+        serde_json::json!(["json", "--check", good])
+    );
+    assert_eq!(steps[0]["tool"], "json");
+    assert_eq!(steps[0]["status"], "ok");
+    assert_eq!(steps[0]["exit_code"], 0);
+    assert_eq!(steps[0]["data"]["valid"], true);
+    assert_eq!(steps[1]["index"], 2);
+    assert_eq!(steps[1]["status"], "ok");
+    assert_eq!(steps[1]["data"]["value"], 1);
+
+    let (code, stdout, stderr) = run_in(&home, &["cmd", "run", "showvals", "--", good]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert_eq!(stdout, "1\n2\n", "文本模式按顺序输出各步骤文本");
+
+    let (code, stdout, stderr) = run_in(
+        &home,
+        &["--json", "cmd", "run", "failflow", "--dry-run", "--", good],
+    );
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["data"]["dry_run"], true);
+    assert_eq!(
+        value["data"]["steps"],
+        serde_json::json!([
+            {"index": 1, "fcmd": ["json", "--check", good]},
+            {"index": 2, "fcmd": ["json", "--get", "a", good]},
+            {"index": 3, "fcmd": ["json", "--get", "b", good]}
+        ])
+    );
+    let (code, stdout, _) = run_in(&home, &["cmd", "run", "failflow", "--dry-run", "--", good]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        stdout,
+        format!("fcmd json --check {good}\nfcmd json --get a {good}\nfcmd json --get b {good}\n")
+    );
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "failflow", "--", bad]);
+    assert_eq!(code, 4, "失败应保留失败步骤的退出码，stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "cmd.step-failed");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert_eq!(details.len(), 3);
+    assert_eq!(details[0]["index"], 1);
+    assert_eq!(details[0]["tool"], "json");
+    assert_eq!(details[0]["status"], "failed");
+    assert_eq!(details[0]["exit_code"], 4);
+    assert_eq!(details[0]["error"]["code"], "json.invalid-syntax");
+    assert_eq!(details[1]["index"], 2);
+    assert_eq!(details[1]["status"], "skipped");
+    assert!(details[1].get("exit_code").is_none(), "{stdout}");
+    assert_eq!(details[2]["index"], 3);
+    assert_eq!(details[2]["status"], "skipped");
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "usageflow"]);
+    assert_eq!(code, 2, "内层用法错误应保留退出码 2");
+    assert!(stdout.is_empty(), "用法错误只走 stderr：{stdout}");
+    assert!(stderr.contains("Usage: fcmd json"), "stderr：{stderr}");
+
+    let (code, stdout, _) = run_in(
+        &home,
+        &["--json", "cmd", "run", "fixedsteps", "--", "extra"],
+    );
+    assert_eq!(code, 4);
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["code"], "cmd.unexpected-args");
+}
+
+#[test]
 fn cmd_validate_collects_problems_and_broken_library_is_isolated() {
     let home = temp_home("cmd-validate");
     std::fs::create_dir_all(home.join("commands")).expect("建 commands 目录");

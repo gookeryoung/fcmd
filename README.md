@@ -110,15 +110,21 @@ else:
 
 常用 fcmd 参数组合可以保存成命名预设，之后用 `fcmd cmd run <名字>` 复用。命令库存放在 `$FCMD_HOME`（缺省 `~/.fcmd`）：
 
-- 单文件 `$FCMD_HOME/commands.yaml`：顶层 `commands:` 下按命令名列出 `description`（可选）与 `fcmd`（内置工具及其固定参数）；
-- 目录 `$FCMD_HOME/commands/<名字>.yaml`：一命令一文件，文件正文同样是 `description` / `fcmd` 两个字段；
+- 单文件 `$FCMD_HOME/commands.yaml`：顶层 `commands:` 下按命令名列出 `description`（可选）与命令体；
+- 目录 `$FCMD_HOME/commands/<名字>.yaml`：一命令一文件，文件正文同样是 `description` 与命令体；
+- 命令体需且只能有 `fcmd`（单步）或 `steps`（多步顺序执行）之一；`steps` 每项是只含 `fcmd` 的映射，遇首个失败步骤即停止并沿用其退出码；
 - 命令名只能是小写字母、数字、`_`、`-`（以字母开头，最长 32 字符），不能与内置工具、别名或 `help` 重名；两处同名会报错而不是覆盖；
-- `fcmd` 第 1 项是内置工具名或可见别名（不能是 `cmd`），整元素 `{args}` 会替换成 `--` 后的全部参数；P0 不执行 shell 或外部程序。
+- `fcmd` 第 1 项是内置工具名或可见别名（不能是 `cmd`），整元素 `{args}` 会替换成 `--` 后的全部参数（多步中每个步骤都会展开）；不执行 shell 或外部程序。
 
 ```bash
 # ~/.fcmd/commands/json.yaml 或 commands.yaml 里 commands.json 的值
 # description: 格式化 JSON 文件
 # fcmd: [json, --indent, "2", "{args}"]
+
+# 多步：先校验再读取字段；JSON 模式下输出一个 tool:"cmd" 的聚合信封（steps[]）
+# steps:
+#   - fcmd: [json, --check, "{args}"]
+#   - fcmd: [json, --get, "a", "{args}"]
 
 uvx fcmd cmd list
 uvx fcmd cmd validate
@@ -126,8 +132,8 @@ uvx fcmd cmd run json -- data.json     # 等价于 fcmd json --indent 2 data.jso
 uvx fcmd cmd run json --dry-run -- data.json
 ```
 
-`fcmd cmd` 只读命令库，`cmd run` 在进程内转派，输出、JSON 信封与退出码和直接执行展开后的命令一致；
-命令库损坏不影响其它工具（`cmd path` 仍可用）。完整契约见 `docs/specs/0005-tool-contracts-governance.md` 与 ADR 0031。
+`fcmd cmd` 只读命令库，`cmd run` 在进程内转派；单步命令的输出、JSON 信封与退出码和直接执行展开后的命令一致，多步命令在 JSON 模式下输出单个 `tool:"cmd"` 聚合信封（`steps[]` / `summary`，失败时 `error.details[]` 带每步状态）；
+命令库损坏不影响其它工具（`cmd path` 仍可用）。完整契约见 `docs/specs/0005-tool-contracts-governance.md`、ADR 0031 与 ADR 0032。
 
 ## WSL 与 `uvx fcmd` 配置
 

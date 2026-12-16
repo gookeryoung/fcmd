@@ -60,11 +60,25 @@ enum CmdCommand {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct Step {
+    fcmd: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct Command {
     name: String,
     description: Option<String>,
     source: String,
-    fcmd: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fcmd: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    steps: Option<Vec<Step>>,
+}
+
+#[derive(Debug, Serialize)]
+struct PlannedStep<'a> {
+    index: usize,
+    fcmd: &'a [String],
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -100,7 +114,7 @@ impl Problem {
             "invalid-utf8" => "把命令文件另存为 UTF-8 编码后重试",
             "invalid-yaml" => "检查 YAML 缩进、冒号后空格与括号是否配对后重试",
             "invalid-schema" => {
-                "按 schema 修正命令定义：description 可选单行文本，fcmd 必填且为非空字符串数组"
+                "按 schema 修正命令定义：description 可选单行文本，命令体需且只能有 fcmd 或 steps 之一"
             }
             "invalid-name" => "命令名需匹配 ^[a-z][a-z0-9_-]{0,31}$，改键名或文件名后重试",
             "reserved-name" => "换一个不与内置工具、可见别名或 help 重名的命令名",
@@ -126,7 +140,8 @@ impl Problem {
 #[derive(Debug)]
 struct CommandBody {
     description: Option<String>,
-    fcmd: Vec<String>,
+    fcmd: Option<Vec<String>>,
+    steps: Option<Vec<Step>>,
 }
 
 #[derive(Debug)]
@@ -215,7 +230,13 @@ pub fn run(ctx: &Ctx, args: &CmdArgs) -> ToolResult {
                 if let Some(description) = &command.description {
                     printer.line(format!("说明：{description}"));
                 }
-                printer.line(format!("调用：fcmd {}", command.fcmd.join(" ")));
+                if let Some(fcmd) = &command.fcmd {
+                    printer.line(format!("调用：fcmd {}", fcmd.join(" ")));
+                } else if let Some(steps) = &command.steps {
+                    for (index, step) in steps.iter().enumerate() {
+                        printer.line(format!("步骤 {}：fcmd {}", index + 1, step.fcmd.join(" ")));
+                    }
+                }
             }
             Ok(())
         }
@@ -253,22 +274,65 @@ pub fn run(ctx: &Ctx, args: &CmdArgs) -> ToolResult {
             let Some(command) = commands.get(name) else {
                 return Err(unknown_command_error(name));
             };
-            let expanded = expand_command(command, extra)?;
-            if *dry_run {
-                if printer.is_json() {
-                    printer.data(&json!({
-                        "action": "run",
-                        "name": command.name.as_str(),
-                        "source": command.source.as_str(),
-                        "dry_run": true,
-                        "fcmd": &expanded,
-                    }));
-                } else {
-                    printer.line(format!("fcmd {}", expanded.join(" ")));
+            match (&command.fcmd, &command.steps) {
+                (Some(fcmd), None) => {
+                    let expanded = expand_argv(fcmd, extra, &command.name)?;
+                    if *dry_run {
+                        if printer.is_json() {
+                            printer.data(&json!({
+                                "action": "run",
+                                "name": command.name.as_str(),
+                                "source": command.source.as_str(),
+                                "dry_run": true,
+                                "fcmd": &expanded,
+                            }));
+                        } else {
+                            printer.line(format!("fcmd {}", expanded.join(" ")));
+                        }
+                        return Ok(());
+                    }
+                    crate::run_embedded(ctx, &expanded)
                 }
-                return Ok(());
+                (None, Some(steps)) => {
+                    let expanded = expand_steps(steps, extra, &command.name)?;
+                    if *dry_run {
+                        if printer.is_json() {
+                            let planned: Vec<PlannedStep<'_>> = expanded
+                                .iter()
+                                .enumerate()
+                                .map(|(index, fcmd)| PlannedStep {
+                                    index: index + 1,
+                                    fcmd,
+                                })
+                                .collect();
+                            printer.data(&json!({
+                                "action": "run",
+                                "name": command.name.as_str(),
+                                "source": command.source.as_str(),
+                                "dry_run": true,
+                                "steps": planned,
+                            }));
+                        } else {
+                            for fcmd in &expanded {
+                                printer.line(format!("fcmd {}", fcmd.join(" ")));
+                            }
+                        }
+                        return Ok(());
+                    }
+                    if printer.is_json() {
+                        run_steps_json(ctx, &printer, command, &expanded)
+                    } else {
+                        for fcmd in &expanded {
+                            crate::run_embedded(ctx, fcmd)?;
+                        }
+                        Ok(())
+                    }
+                }
+                _ => Err(FcmdError::internal(format!(
+                    "命令 `{}` 的 fcmd / steps 状态不合法",
+                    command.name
+                ))),
             }
-            crate::run_embedded(ctx, &expanded)
         }
     }
 }
@@ -281,25 +345,136 @@ fn load_strict(home: &Path) -> Result<BTreeMap<String, Command>, FcmdError> {
     Ok(loaded.commands)
 }
 
-fn expand_command(command: &Command, extra: &[String]) -> Result<Vec<String>, FcmdError> {
-    let has_placeholder = command.fcmd.iter().any(|token| token == ARGS_PLACEHOLDER);
+fn expand_argv(argv: &[String], extra: &[String], name: &str) -> Result<Vec<String>, FcmdError> {
+    let (expanded, has_placeholder) = expand_tokens(argv, extra);
     if !has_placeholder && !extra.is_empty() {
-        return Err(FcmdError::data(format!(
-            "命令 `{}` 没有 {ARGS_PLACEHOLDER} 占位符，不能传附加参数",
-            command.name
-        ))
-        .with_code("cmd.unexpected-args")
-        .with_hint("在命令定义的 fcmd 数组里加 {args} 占位符，或去掉 -- 后的附加参数"));
+        return Err(unexpected_args_error(name));
     }
+    Ok(expanded)
+}
+
+fn expand_steps(
+    steps: &[Step],
+    extra: &[String],
+    name: &str,
+) -> Result<Vec<Vec<String>>, FcmdError> {
+    let has_placeholder = steps
+        .iter()
+        .any(|step| step.fcmd.iter().any(|token| token == ARGS_PLACEHOLDER));
+    if !has_placeholder && !extra.is_empty() {
+        return Err(unexpected_args_error(name));
+    }
+    Ok(steps
+        .iter()
+        .map(|step| expand_tokens(&step.fcmd, extra).0)
+        .collect())
+}
+
+fn expand_tokens(argv: &[String], extra: &[String]) -> (Vec<String>, bool) {
+    let mut has_placeholder = false;
     let mut expanded = Vec::new();
-    for token in &command.fcmd {
+    for token in argv {
         if token == ARGS_PLACEHOLDER {
+            has_placeholder = true;
             expanded.extend(extra.iter().cloned());
         } else {
             expanded.push(token.clone());
         }
     }
-    Ok(expanded)
+    (expanded, has_placeholder)
+}
+
+fn unexpected_args_error(name: &str) -> FcmdError {
+    FcmdError::data(format!(
+        "命令 `{name}` 没有 {ARGS_PLACEHOLDER} 占位符，不能传附加参数"
+    ))
+    .with_code("cmd.unexpected-args")
+    .with_hint("在命令定义里加 {args} 占位符，或去掉 -- 后的附加参数")
+}
+
+fn run_steps_json(
+    ctx: &Ctx,
+    printer: &Printer,
+    command: &Command,
+    expanded: &[Vec<String>],
+) -> ToolResult {
+    let total = expanded.len();
+    let mut records = Vec::with_capacity(total);
+    for (idx, argv) in expanded.iter().enumerate() {
+        let index = idx + 1;
+        match crate::run_embedded_capture(ctx, argv) {
+            crate::EmbeddedCapture::Ok { tool, data } => {
+                records.push(json!({
+                    "index": index,
+                    "fcmd": argv,
+                    "tool": tool,
+                    "status": "ok",
+                    "exit_code": 0,
+                    "data": data,
+                }));
+            }
+            crate::EmbeddedCapture::Failed {
+                tool,
+                exit_code,
+                kind,
+                message,
+                error,
+            } => {
+                let error = error.unwrap_or_else(|| json!({"kind": kind, "message": message}));
+                records.push(json!({
+                    "index": index,
+                    "fcmd": argv,
+                    "tool": tool,
+                    "status": "failed",
+                    "exit_code": exit_code.as_i32(),
+                    "error": error,
+                }));
+                for (skip_idx, skip_argv) in expanded.iter().enumerate().skip(index) {
+                    records.push(json!({
+                        "index": skip_idx + 1,
+                        "fcmd": skip_argv,
+                        "status": "skipped",
+                    }));
+                }
+                let outer_message = format!("命令 `{}` 第 {index} 步失败：{message}", command.name);
+                return Err(step_failed_error(
+                    kind,
+                    outer_message,
+                    serde_json::Value::Array(records),
+                ));
+            }
+            crate::EmbeddedCapture::Clap { exit_code } => {
+                return Err(FcmdError::already_reported(exit_code));
+            }
+        }
+    }
+    printer.data(&json!({
+        "action": "run",
+        "name": command.name.as_str(),
+        "source": command.source.as_str(),
+        "steps": records,
+        "summary": {
+            "total": total,
+            "ok": total,
+            "failed": 0,
+            "skipped": 0,
+        },
+    }));
+    Ok(())
+}
+
+fn step_failed_error(kind: &str, message: String, details: serde_json::Value) -> FcmdError {
+    let error = match kind {
+        "precondition" => FcmdError::precondition(message),
+        "data" => FcmdError::data(message),
+        "check_failed" => FcmdError::check_failed(message),
+        "internal" => FcmdError::internal(message),
+        _ => FcmdError::failure(message),
+    };
+    error
+        .with_details(details)
+        .with_code("cmd.step-failed")
+        .with_hint("查看 error.details 中失败步骤的输出并修复后重试")
 }
 
 fn unknown_command_error(name: &str) -> FcmdError {
@@ -427,6 +602,7 @@ fn load_aggregate(bytes: &[u8], tools: &ToolSets, loaded: &mut Loaded) {
                 description: body.description,
                 source: source.to_string(),
                 fcmd: body.fcmd,
+                steps: body.steps,
             },
         );
     }
@@ -494,6 +670,7 @@ fn load_dir(dir: &Path, tools: &ToolSets, loaded: &mut Loaded) -> Result<(), Fcm
                 description: body.description,
                 source,
                 fcmd: body.fcmd,
+                steps: body.steps,
             },
         );
     }
@@ -585,6 +762,7 @@ fn parse_body(
 
     let mut description = None;
     let mut fcmd_value = None;
+    let mut steps_value = None;
     for (key, value) in mapping {
         let Some(field) = yaml_str(key) else {
             problems.push(Problem::new(
@@ -621,7 +799,26 @@ fn parse_body(
                     format!("命令 `{name}` 的 description 必须是字符串"),
                 )),
             },
-            "fcmd" => fcmd_value = Some(value),
+            "fcmd" => {
+                if fcmd_value.replace(value).is_some() {
+                    problems.push(Problem::new(
+                        source,
+                        Some(name.to_string()),
+                        "invalid-schema",
+                        format!("命令 `{name}` 重复定义 fcmd 字段"),
+                    ));
+                }
+            }
+            "steps" => {
+                if steps_value.replace(value).is_some() {
+                    problems.push(Problem::new(
+                        source,
+                        Some(name.to_string()),
+                        "invalid-schema",
+                        format!("命令 `{name}` 重复定义 steps 字段"),
+                    ));
+                }
+            }
             other => problems.push(Problem::new(
                 source,
                 Some(name.to_string()),
@@ -631,57 +828,59 @@ fn parse_body(
         }
     }
 
-    let fcmd = match fcmd_value {
-        None => {
+    let (fcmd, steps) = match (fcmd_value, steps_value) {
+        (Some(_), Some(_)) => {
             problems.push(Problem::new(
                 source,
                 Some(name.to_string()),
                 "invalid-schema",
-                format!("命令 `{name}` 缺少 fcmd 字段"),
+                format!("命令 `{name}` 不能同时定义 fcmd 与 steps 字段"),
             ));
-            None
+            return None;
         }
-        Some(value) => parse_argv(value, source, name, problems),
+        (None, None) => {
+            problems.push(Problem::new(
+                source,
+                Some(name.to_string()),
+                "invalid-schema",
+                format!("命令 `{name}` 缺少 fcmd 或 steps 字段"),
+            ));
+            return None;
+        }
+        (Some(value), None) => {
+            let argv = parse_argv(value, source, name, "fcmd", problems)?;
+            validate_target(&argv, source, name, None, tools, problems);
+            (Some(argv), None)
+        }
+        (None, Some(value)) => {
+            let steps = parse_steps(value, source, name, tools, problems)?;
+            (None, Some(steps))
+        }
     };
     if problems.len() > before {
         return None;
     }
-    let fcmd = fcmd?;
-
-    let target = &fcmd[0];
-    if target == NAME {
-        problems.push(Problem::new(
-            source,
-            Some(name.to_string()),
-            "invalid-schema",
-            format!("命令 `{name}` 的 fcmd 不能指向 `cmd` 自身"),
-        ));
-        return None;
-    }
-    if !tools.targets.contains(target) {
-        problems.push(Problem::new(
-            source,
-            Some(name.to_string()),
-            "unknown-tool",
-            format!("命令 `{name}` 引用了当前构建未编译或不存在的工具 `{target}`"),
-        ));
-        return None;
-    }
-    Some(CommandBody { description, fcmd })
+    Some(CommandBody {
+        description,
+        fcmd,
+        steps,
+    })
 }
 
-fn parse_argv(
+fn parse_steps(
     value: &YamlValue,
     source: &str,
     name: &str,
+    tools: &ToolSets,
     problems: &mut Vec<Problem>,
-) -> Option<Vec<String>> {
+) -> Option<Vec<Step>> {
+    let before = problems.len();
     let YamlValue::Sequence(items) = value else {
         problems.push(Problem::new(
             source,
             Some(name.to_string()),
             "invalid-schema",
-            format!("命令 `{name}` 的 fcmd 必须是字符串数组"),
+            format!("命令 `{name}` 的 steps 必须是数组"),
         ));
         return None;
     };
@@ -690,7 +889,131 @@ fn parse_argv(
             source,
             Some(name.to_string()),
             "invalid-schema",
-            format!("命令 `{name}` 的 fcmd 不能为空数组"),
+            format!("命令 `{name}` 的 steps 不能为空数组"),
+        ));
+        return None;
+    }
+    let mut steps = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let step_no = index + 1;
+        let YamlValue::Mapping(mapping) = item else {
+            problems.push(Problem::new(
+                source,
+                Some(name.to_string()),
+                "invalid-schema",
+                format!("命令 `{name}` 的第 {step_no} 步必须是包含 fcmd 的映射"),
+            ));
+            continue;
+        };
+        let mut fcmd_value = None;
+        for (key, value) in mapping {
+            let Some(field) = yaml_str(key) else {
+                problems.push(Problem::new(
+                    source,
+                    Some(name.to_string()),
+                    "invalid-schema",
+                    format!("命令 `{name}` 的第 {step_no} 步字段名必须是字符串"),
+                ));
+                continue;
+            };
+            match field {
+                "fcmd" => {
+                    if fcmd_value.replace(value).is_some() {
+                        problems.push(Problem::new(
+                            source,
+                            Some(name.to_string()),
+                            "invalid-schema",
+                            format!("命令 `{name}` 的第 {step_no} 步重复定义 fcmd 字段"),
+                        ));
+                    }
+                }
+                other => problems.push(Problem::new(
+                    source,
+                    Some(name.to_string()),
+                    "invalid-schema",
+                    format!("命令 `{name}` 的第 {step_no} 步含未知字段 `{other}`"),
+                )),
+            }
+        }
+        let Some(fcmd_value) = fcmd_value else {
+            problems.push(Problem::new(
+                source,
+                Some(name.to_string()),
+                "invalid-schema",
+                format!("命令 `{name}` 的第 {step_no} 步缺少 fcmd 字段"),
+            ));
+            continue;
+        };
+        let label = format!("第 {step_no} 步 fcmd");
+        let Some(argv) = parse_argv(fcmd_value, source, name, &label, problems) else {
+            continue;
+        };
+        validate_target(&argv, source, name, Some(step_no), tools, problems);
+        steps.push(Step { fcmd: argv });
+    }
+    if problems.len() > before {
+        None
+    } else {
+        Some(steps)
+    }
+}
+
+fn validate_target(
+    argv: &[String],
+    source: &str,
+    name: &str,
+    step: Option<usize>,
+    tools: &ToolSets,
+    problems: &mut Vec<Problem>,
+) {
+    let Some(target) = argv.first() else {
+        return;
+    };
+    let location = match step {
+        Some(step_no) => format!("第 {step_no} 步 fcmd"),
+        None => "fcmd".to_string(),
+    };
+    if target == NAME {
+        problems.push(Problem::new(
+            source,
+            Some(name.to_string()),
+            "invalid-schema",
+            format!("命令 `{name}` 的 {location} 不能指向 `cmd` 自身"),
+        ));
+        return;
+    }
+    if !tools.targets.contains(target) {
+        problems.push(Problem::new(
+            source,
+            Some(name.to_string()),
+            "unknown-tool",
+            format!("命令 `{name}` 的 {location} 引用了当前构建未编译或不存在的工具 `{target}`"),
+        ));
+    }
+}
+
+fn parse_argv(
+    value: &YamlValue,
+    source: &str,
+    name: &str,
+    label: &str,
+    problems: &mut Vec<Problem>,
+) -> Option<Vec<String>> {
+    let YamlValue::Sequence(items) = value else {
+        problems.push(Problem::new(
+            source,
+            Some(name.to_string()),
+            "invalid-schema",
+            format!("命令 `{name}` 的 {label} 必须是字符串数组"),
+        ));
+        return None;
+    };
+    if items.is_empty() {
+        problems.push(Problem::new(
+            source,
+            Some(name.to_string()),
+            "invalid-schema",
+            format!("命令 `{name}` 的 {label} 不能为空数组"),
         ));
         return None;
     }
@@ -703,7 +1026,7 @@ fn parse_argv(
                     source,
                     Some(name.to_string()),
                     "invalid-schema",
-                    format!("命令 `{name}` 的 fcmd 第 {} 项必须是字符串", index + 1),
+                    format!("命令 `{name}` 的 {label} 第 {} 项必须是字符串", index + 1),
                 ));
                 return None;
             }
@@ -847,7 +1170,11 @@ mod tests {
             loaded.commands["alpha"].description.as_deref(),
             Some("最前")
         );
-        assert_eq!(loaded.commands["zeta"].fcmd, ["hash", "README.md"]);
+        assert_eq!(
+            loaded.commands["zeta"].fcmd,
+            Some(vec!["hash".to_string(), "README.md".to_string()])
+        );
+        assert!(loaded.commands["zeta"].steps.is_none());
     }
 
     #[test]
@@ -1007,46 +1334,151 @@ mod tests {
     }
 
     #[test]
-    fn expand_command_replaces_whole_args_tokens() {
-        let command = Command {
-            name: "pretty".to_string(),
-            description: None,
-            source: "commands/pretty.yaml".to_string(),
-            fcmd: vec![
-                "json".to_string(),
-                "--indent".to_string(),
-                "2".to_string(),
-                "{args}".to_string(),
-            ],
-        };
-        let expanded = expand_command(&command, &["a.json".to_string(), "b.json".to_string()])
-            .expect("展开成功");
+    fn expand_argv_replaces_whole_args_tokens() {
+        let argv: Vec<String> = ["json", "--indent", "2", "{args}"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let expanded = expand_argv(
+            &argv,
+            &["a.json".to_string(), "b.json".to_string()],
+            "pretty",
+        )
+        .expect("展开成功");
         assert_eq!(expanded, ["json", "--indent", "2", "a.json", "b.json"]);
-        let expanded = expand_command(&command, &[]).expect("无附加参数可展开");
+        let expanded = expand_argv(&argv, &[], "pretty").expect("无附加参数可展开");
         assert_eq!(expanded, ["json", "--indent", "2"]);
 
-        let twice = Command {
-            fcmd: vec![
-                "json".to_string(),
-                "{args}".to_string(),
-                "--get".to_string(),
-                "{args}".to_string(),
-            ],
-            ..command.clone()
-        };
-        let expanded = expand_command(&twice, &["x".to_string()]).expect("多处占位符都可展开");
+        let twice: Vec<String> = ["json", "{args}", "--get", "{args}"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let expanded =
+            expand_argv(&twice, &["x".to_string()], "twice").expect("多处占位符都可展开");
         assert_eq!(expanded, ["json", "x", "--get", "x"]);
 
-        let fixed = Command {
-            fcmd: vec!["hash".to_string(), "README.md".to_string()],
-            ..command
-        };
-        let err =
-            expand_command(&fixed, &["extra".to_string()]).expect_err("无占位符应拒绝附加参数");
+        let fixed: Vec<String> = ["hash", "README.md"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let err = expand_argv(&fixed, &["extra".to_string()], "fixed")
+            .expect_err("无占位符应拒绝附加参数");
         assert_eq!(err.code(), Some("cmd.unexpected-args"));
         assert_eq!(err.kind(), "data");
         assert_eq!(err.exit_code().as_i32(), 4);
-        assert!(expand_command(&fixed, &[]).is_ok());
+        assert!(expand_argv(&fixed, &[], "fixed").is_ok());
+    }
+
+    #[test]
+    fn steps_body_is_parsed_in_both_layouts_and_serializes_without_fcmd() {
+        let home = TempHome::new("steps");
+        home.write(
+            "commands.yaml",
+            "commands:\n  flow:\n    description: 两步\n    steps:\n      - fcmd: [check]\n      - fcmd: [hash, README.md]\n",
+        );
+        home.write(
+            "commands/pretty.yaml",
+            "steps:\n  - fcmd: [json, --indent, \"2\", \"{args}\"]\n",
+        );
+        let loaded = load_library(home.path()).expect("加载命令库");
+        assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        let flow = &loaded.commands["flow"];
+        assert_eq!(flow.fcmd, None);
+        assert_eq!(
+            flow.steps,
+            Some(vec![
+                Step {
+                    fcmd: vec!["check".to_string()]
+                },
+                Step {
+                    fcmd: vec!["hash".to_string(), "README.md".to_string()]
+                }
+            ])
+        );
+        assert_eq!(loaded.commands["pretty"].source, "commands/pretty.yaml");
+        let value = serde_json::to_value(flow).expect("序列化");
+        assert!(
+            value.get("fcmd").is_none(),
+            "多步不应输出 fcmd 字段：{value}"
+        );
+        assert_eq!(
+            value["steps"],
+            json!([
+                {"fcmd": ["check"]},
+                {"fcmd": ["hash", "README.md"]}
+            ])
+        );
+    }
+
+    #[test]
+    fn fcmd_and_steps_are_mutually_exclusive_and_strictly_typed() {
+        let home = TempHome::new("steps-schema");
+        home.write(
+            "commands.yaml",
+            "commands:\n  both:\n    fcmd: [hash]\n    steps:\n      - fcmd: [hash]\n  neither: {}\n  empty:\n    steps: []\n  notlist:\n    steps:\n      fcmd: [hash]\n  baditem: [hash]\n  unknown-field:\n    steps:\n      - fcmd: [hash]\n        color: red\n  missing-step:\n    steps:\n      - {}\n  empty-step:\n    steps:\n      - fcmd: []\n  bad-step-type:\n    steps:\n      - fcmd: hash\n  number-step:\n    steps:\n      - fcmd: [json, 2]\n",
+        );
+        let loaded = load_library(home.path()).expect("加载命令库");
+        assert_eq!(rules(&loaded.problems), ["invalid-schema"; 10]);
+        assert!(loaded.commands.is_empty());
+        assert!(loaded.problems.iter().all(|problem| problem.name.is_some()));
+    }
+
+    #[test]
+    fn step_targets_are_validated_for_unknown_tool_and_cmd_recursion() {
+        let home = TempHome::new("steps-target");
+        home.write(
+            "commands.yaml",
+            "commands:\n  bad-tool:\n    steps:\n      - fcmd: [hash]\n      - fcmd: [no-such-tool]\n  recursive:\n    steps:\n      - fcmd: [cmd, list]\n  alias:\n    steps:\n      - fcmd: [filesearch]\n",
+        );
+        let loaded = load_library(home.path()).expect("加载命令库");
+        assert_eq!(rules(&loaded.problems), ["unknown-tool", "invalid-schema"]);
+        assert!(loaded.commands.contains_key("alias"));
+    }
+
+    #[test]
+    fn expand_steps_applies_args_to_every_placeholder_and_rejects_unexpected() {
+        let steps = vec![
+            Step {
+                fcmd: vec![
+                    "json".to_string(),
+                    "--get".to_string(),
+                    "a".to_string(),
+                    "{args}".to_string(),
+                ],
+            },
+            Step {
+                fcmd: vec!["hash".to_string(), "{args}".to_string()],
+            },
+        ];
+        let extra = vec!["x.json".to_string(), "y.json".to_string()];
+        let expanded = expand_steps(&steps, &extra, "flow").expect("展开成功");
+        assert_eq!(
+            expanded,
+            vec![
+                vec![
+                    "json".to_string(),
+                    "--get".to_string(),
+                    "a".to_string(),
+                    "x.json".to_string(),
+                    "y.json".to_string()
+                ],
+                vec![
+                    "hash".to_string(),
+                    "x.json".to_string(),
+                    "y.json".to_string()
+                ]
+            ]
+        );
+        assert!(expand_steps(&steps, &[], "flow").is_ok());
+
+        let fixed = vec![Step {
+            fcmd: vec!["hash".to_string(), "README.md".to_string()],
+        }];
+        let err = expand_steps(&fixed, &["extra".to_string()], "fixed")
+            .expect_err("没有占位符应拒绝附加参数");
+        assert_eq!(err.code(), Some("cmd.unexpected-args"));
+        assert_eq!(err.exit_code().as_i32(), 4);
+        assert!(expand_steps(&fixed, &[], "fixed").is_ok());
     }
 
     #[test]

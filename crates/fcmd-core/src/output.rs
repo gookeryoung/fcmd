@@ -10,6 +10,7 @@
 //! 着色只作用于人读文本：`--json` 的字节里永远没有 ANSI。写终端时经过 `anstream`，
 //! 由它负责 Windows 旧控制台的 ANSI → Win32 转换；`color` 为假时直接写，零额外开销。
 
+use std::cell::RefCell;
 use std::io::{self, Write};
 
 use anstream::{AutoStream, ColorChoice};
@@ -19,6 +20,43 @@ use crate::VERSION;
 use crate::context::Ctx;
 use crate::error::FcmdError;
 use crate::style::Style;
+
+thread_local! {
+    /// `cmd run` 多步执行的 JSON 聚合：捕获每步原本要写到 stdout 的信封行。
+    static CAPTURE: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// 在 `f` 执行期间捕获 `--json` 信封文本（不写 stdout），返回 `(f 的返回值, 信封行)`。
+///
+/// 仅供 `fcmd-cli` 的 `cmd run` 多步执行在进程内汇聚原样信封；普通输出路径不启用捕获。
+pub fn capture_json<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            CAPTURE.with(|cell| {
+                let _ = cell.borrow_mut().take();
+            });
+        }
+    }
+
+    let _reset = Reset;
+    CAPTURE.with(|cell| *cell.borrow_mut() = Some(Vec::new()));
+    let value = f();
+    let lines = CAPTURE.with(|cell| cell.borrow_mut().take().unwrap_or_default());
+    (value, lines)
+}
+
+fn capture_line(text: &str) -> bool {
+    CAPTURE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if let Some(lines) = slot.as_mut() {
+            lines.push(text.to_string());
+            true
+        } else {
+            false
+        }
+    })
+}
 
 pub struct Printer {
     json: bool,
@@ -81,7 +119,13 @@ impl Printer {
             data,
         };
         match serde_json::to_string(&envelope) {
-            Ok(text) => self.write_stdout(&format!("{text}\n")),
+            Ok(text) => {
+                let line = format!("{text}\n");
+                if self.json && capture_line(&line) {
+                    return;
+                }
+                self.write_stdout(&line);
+            }
             Err(err) => {
                 let _ = writeln!(io::stderr(), "[fcmd] 序列化输出失败：{err}");
             }
@@ -157,7 +201,11 @@ impl Printer {
                 },
             };
             if let Ok(text) = serde_json::to_string(&envelope) {
-                self.write_stdout(&format!("{text}\n"));
+                let line = format!("{text}\n");
+                if self.json && capture_line(&line) {
+                    return;
+                }
+                self.write_stdout(&line);
             }
             return;
         }
@@ -208,6 +256,26 @@ mod tests {
     fn paint_is_plain_when_color_is_off() {
         let printer = Printer::new(&quiet_ctx(), "test");
         assert_eq!(printer.paint(Style::SUCCESS, "✓"), "✓");
+    }
+
+    #[test]
+    fn capture_json_collects_data_and_error_envelopes() {
+        let ctx = Ctx::without_config(true, false, 0, Some(crate::context::ColorMode::Never));
+        let ((), lines) = capture_json(|| {
+            let printer = Printer::new(&ctx, "hash");
+            printer.data(&serde_json::json!({"items": []}));
+            printer.error(&FcmdError::data("坏了"));
+        });
+        assert_eq!(lines.len(), 2);
+        let first: serde_json::Value = serde_json::from_str(lines[0].trim()).expect("成功信封");
+        assert_eq!(first["ok"], true);
+        assert_eq!(first["tool"], "hash");
+        assert_eq!(first["data"]["items"], serde_json::json!([]));
+        let second: serde_json::Value = serde_json::from_str(lines[1].trim()).expect("错误信封");
+        assert_eq!(second["ok"], false);
+        assert_eq!(second["tool"], "hash");
+        assert_eq!(second["error"]["kind"], "data");
+        assert_eq!(second["error"]["message"], "坏了");
     }
 
     #[test]
