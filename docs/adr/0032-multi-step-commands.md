@@ -1,6 +1,6 @@
 # ADR 0032: 用户命令多步执行（steps 顺序编排）
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-16
 Related: `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`、[ADR 0031](0031-user-command-library.md)、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0012](0012-cli-output-contract.md)、[ADR 0019](0019-dry-run-apply-convention.md)、[ADR 0028](0028-error-self-correction.md)
 
@@ -143,11 +143,11 @@ steps:
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 进行中 | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-core/src/output.rs` | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-core/src/output.rs` | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | b0403e9 |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 实现与文档回填完成，待门禁与提交
-- 已完成：`steps` schema 与校验、顺序执行与停错、单信封 JSON 聚合、dry-run、`list`/`show` 适配、捕获层与单元/E2E 测试、S0001 / S0005 / README / ADR 0031 边界更新
-- 下一步：运行 `make check-fast` 与 `make check`，提交代码并回填本表提交号与 Status
+- 当前阶段：P0 已落地并提交（ADR Implemented）
+- 已完成：`steps` schema 与严格校验、顺序执行与停错、单信封 JSON 聚合、dry-run、`list`/`show` 适配、`fcmd-core` JSON 捕获层、单元与 E2E 测试、S0001 / S0005 / README / ADR 0031 边界更新
+- 下一步：无；后续若需步骤间数据传递、shell / 外部程序、条件或重试，需另立 ADR 并更新边界
 - 已知坑：单步命令必须继续走 `run_embedded` 保持字节级同源；多步失败必须把外层 `error.kind` 与退出码绑定到失败步骤；内层 clap 用法错误不要包装为 `cmd.step-failed`；避免在 `fcmd-core` 普通输出路径启用捕获
