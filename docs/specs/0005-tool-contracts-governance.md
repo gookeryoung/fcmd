@@ -194,14 +194,19 @@ scope = "build"
 ### `info`
 
 ```json
-{"tools":[{"name":"hash","category":"file","about":"计算摘要：文件、目录批量或标准输入"}]}
+{"tools":[{"name":"hash","category":"file","about":"计算摘要：文件、目录批量或标准输入","read_only":true,"mutates":false,"usage":"fcmd hash [OPTIONS] [FILE]...","examples":["fcmd hash README.md"]}]}
 ```
 
 - 位置参数可选：`repo` / `file` / `data` / `calc` / `text` / `image` / `other` / `builtin`，只列该分类；
   非法取值由 clap 报用法错误（退出 2）；文本模式下分类标题写作 `仓库[repo]`，方括号里就是该传的 id；
 - 与 `tools` 同一份数据与顺序（分类顺序 + 组内名称），区别只在文本模式：`info` 带一句话说明，
   `tools` 只平铺名称；
-- 空分类在文本模式下留一行「（该分类暂无工具）」，`--json` 为空数组。
+- `--json` 在 `tools` 的三字段（`name` / `category` / `about`）之上追加 `read_only`、`mutates`、
+  `usage`、`examples`：`read_only` 为真表示任何调用都不写用户文件、仓库或配置（`mutates` 恒为其反值）；
+  `usage` 由 clap 树生成，`examples` 是登记在 registry 的一两行可照跑命令；
+- `--brief` 文本模式退化为与 `tools` 相同的名称索引；配合 `--json` 时只保留
+  `name` / `category` / `read_only` / `mutates`，省略 `about` / `usage` / `examples`；
+- 空分类在文本模式下留一行「（该分类暂无工具）」，`--json` 为空数组；新增字段只增不改。
 
 ### `tools`
 

@@ -68,7 +68,7 @@ sh install.sh
 | `fcmd stat` | 均值、中位数、百分位、样本方差与标准差（文件或标准输入） |
 | `fcmd config` | 读写 `$FCMD_HOME/config.toml`（`output` / `color` / `quiet`） |
 | `fcmd completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
-| `fcmd info` | 全部工具及一句话说明，可按分类筛选（`repo` / `file` / `data` / `calc` / `text` / `builtin`） |
+| `fcmd info` | 全部工具及一句话说明，可按分类筛选（`repo` / `file` / `data` / `calc` / `text` / `builtin`）；`--brief` 只留名称，`--json` 带读写属性、用法与示例 |
 | `fcmd tools` | 工具名称索引：一个分类一行，`--category <id>` 只看一类；`--json` 给脚本 |
 | `fcmd schema` | 机器可读的工具 schema：参数、默认值、可选值与子命令；`fcmd schema <工具>` 看单个工具 |
 

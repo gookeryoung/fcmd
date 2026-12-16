@@ -28,65 +28,230 @@ pub enum Category {
     Builtin,
 }
 
-/// 新增工具时在这里选分类；名称与 clap 子命令一致。
+/// 工具元数据：分类口径见 ADR 0017；`read_only` 为真表示该工具的**任何调用**都不写用户文件、
+/// 仓库或配置（`doctor` 会写数据目录探针、`adr new` 会建文件，因此都不算只读）。
+/// 新增工具时在这里登记；示例是一两行能直接照着跑的命令，不写占位符尖括号。
+pub struct ToolMeta {
+    pub name: &'static str,
+    pub category: Category,
+    pub read_only: bool,
+    pub examples: &'static [&'static str],
+}
+
+/// 新增工具时在这里选分类并补元数据；名称与 clap 子命令一致。
 /// 工具级 feature 与 `Commands` / `tools/mod.rs` 用同一组 cfg（ADR 0014 P1）。
-const CATEGORIES: &[(&str, Category)] = &[
+const CATEGORIES: &[ToolMeta] = &[
     #[cfg(feature = "tool-doctor")]
-    ("doctor", Category::Builtin),
+    ToolMeta {
+        name: "doctor",
+        category: Category::Builtin,
+        read_only: false,
+        examples: &["fcmd doctor --json"],
+    },
     #[cfg(feature = "tool-config")]
-    ("config", Category::Builtin),
+    ToolMeta {
+        name: "config",
+        category: Category::Builtin,
+        read_only: false,
+        examples: &["fcmd config set output json"],
+    },
     #[cfg(feature = "tool-completions")]
-    ("completions", Category::Builtin),
-    ("info", Category::Builtin),
-    ("tools", Category::Builtin),
-    ("schema", Category::Builtin),
-    ("adr", Category::Repo),
+    ToolMeta {
+        name: "completions",
+        category: Category::Builtin,
+        read_only: true,
+        examples: &["fcmd completions bash"],
+    },
+    ToolMeta {
+        name: "info",
+        category: Category::Builtin,
+        read_only: true,
+        examples: &["fcmd info repo"],
+    },
+    ToolMeta {
+        name: "tools",
+        category: Category::Builtin,
+        read_only: true,
+        examples: &["fcmd tools --json"],
+    },
+    ToolMeta {
+        name: "schema",
+        category: Category::Builtin,
+        read_only: true,
+        examples: &["fcmd schema search --json"],
+    },
+    ToolMeta {
+        name: "adr",
+        category: Category::Repo,
+        read_only: false,
+        examples: &["fcmd adr", "fcmd adr check"],
+    },
     #[cfg(feature = "tool-check")]
-    ("check", Category::Repo),
-    ("bump", Category::Repo),
-    ("release", Category::Repo),
+    ToolMeta {
+        name: "check",
+        category: Category::Repo,
+        read_only: true,
+        examples: &["fcmd check"],
+    },
+    ToolMeta {
+        name: "bump",
+        category: Category::Repo,
+        read_only: false,
+        examples: &["fcmd bump --dry-run"],
+    },
+    ToolMeta {
+        name: "release",
+        category: Category::Repo,
+        read_only: false,
+        examples: &["fcmd release --check"],
+    },
     #[cfg(feature = "tool-git")]
-    ("git", Category::Repo),
+    ToolMeta {
+        name: "git",
+        category: Category::Repo,
+        read_only: false,
+        examples: &["fcmd git clean --dry-run"],
+    },
     #[cfg(feature = "tool-toolchain")]
-    ("toolchain", Category::Repo),
+    ToolMeta {
+        name: "toolchain",
+        category: Category::Repo,
+        read_only: true,
+        examples: &["fcmd toolchain"],
+    },
     #[cfg(feature = "tool-diff")]
-    ("diff", Category::File),
+    ToolMeta {
+        name: "diff",
+        category: Category::File,
+        read_only: true,
+        examples: &["fcmd diff file a.txt b.txt"],
+    },
     #[cfg(feature = "tool-hash")]
-    ("hash", Category::File),
+    ToolMeta {
+        name: "hash",
+        category: Category::File,
+        read_only: true,
+        examples: &["fcmd hash README.md"],
+    },
     #[cfg(feature = "tool-path")]
-    ("path", Category::File),
+    ToolMeta {
+        name: "path",
+        category: Category::File,
+        read_only: true,
+        examples: &["fcmd path join a b"],
+    },
     #[cfg(feature = "tool-rename")]
-    ("rename", Category::File),
+    ToolMeta {
+        name: "rename",
+        category: Category::File,
+        read_only: false,
+        examples: &["fcmd rename replace old new *.txt --dry-run"],
+    },
     #[cfg(feature = "tool-search")]
-    ("search", Category::File),
+    ToolMeta {
+        name: "search",
+        category: Category::File,
+        read_only: true,
+        examples: &["fcmd search content src TODO"],
+    },
     #[cfg(feature = "tool-which")]
-    ("which", Category::File),
+    ToolMeta {
+        name: "which",
+        category: Category::File,
+        read_only: true,
+        examples: &["fcmd which git cargo"],
+    },
     #[cfg(feature = "tool-code")]
-    ("code", Category::Data),
+    ToolMeta {
+        name: "code",
+        category: Category::Data,
+        read_only: true,
+        examples: &["fcmd code base64 hello"],
+    },
     #[cfg(feature = "tool-csv")]
-    ("csv", Category::Data),
+    ToolMeta {
+        name: "csv",
+        category: Category::Data,
+        read_only: false,
+        examples: &["fcmd csv show data.csv"],
+    },
     #[cfg(feature = "tool-id")]
-    ("id", Category::Data),
+    ToolMeta {
+        name: "id",
+        category: Category::Data,
+        read_only: true,
+        examples: &["fcmd id uuid"],
+    },
     #[cfg(feature = "tool-json")]
-    ("json", Category::Data),
+    ToolMeta {
+        name: "json",
+        category: Category::Data,
+        read_only: true,
+        examples: &["fcmd json data.json"],
+    },
     #[cfg(feature = "tool-toml")]
-    ("toml", Category::Data),
+    ToolMeta {
+        name: "toml",
+        category: Category::Data,
+        read_only: true,
+        examples: &["fcmd toml get Cargo.toml package.version"],
+    },
     #[cfg(feature = "tool-conv")]
-    ("conv", Category::Calc),
+    ToolMeta {
+        name: "conv",
+        category: Category::Calc,
+        read_only: true,
+        examples: &["fcmd conv temp 100 c f"],
+    },
     #[cfg(feature = "tool-date")]
-    ("date", Category::Calc),
+    ToolMeta {
+        name: "date",
+        category: Category::Calc,
+        read_only: true,
+        examples: &["fcmd date add 2026-01-01 30"],
+    },
     #[cfg(feature = "tool-math")]
-    ("math", Category::Calc),
+    ToolMeta {
+        name: "math",
+        category: Category::Calc,
+        read_only: true,
+        examples: &["fcmd math sqrt 16"],
+    },
     #[cfg(feature = "tool-stat")]
-    ("stat", Category::Calc),
+    ToolMeta {
+        name: "stat",
+        category: Category::Calc,
+        read_only: true,
+        examples: &["fcmd stat summarize data.txt"],
+    },
     #[cfg(feature = "tool-case")]
-    ("case", Category::Text),
+    ToolMeta {
+        name: "case",
+        category: Category::Text,
+        read_only: true,
+        examples: &["fcmd case snake HelloWorld"],
+    },
     #[cfg(feature = "tool-regex")]
-    ("regex", Category::Text),
+    ToolMeta {
+        name: "regex",
+        category: Category::Text,
+        read_only: true,
+        examples: &["fcmd regex find [0-9]+ notes.txt"],
+    },
     #[cfg(feature = "tool-text")]
-    ("text", Category::Text),
+    ToolMeta {
+        name: "text",
+        category: Category::Text,
+        read_only: true,
+        examples: &["fcmd text sort notes.txt"],
+    },
     #[cfg(feature = "tool-wc")]
-    ("wc", Category::Text),
+    ToolMeta {
+        name: "wc",
+        category: Category::Text,
+        read_only: true,
+        examples: &["fcmd wc README.md"],
+    },
 ];
 
 impl Category {
@@ -154,11 +319,13 @@ impl Category {
 
     /// 按工具名查分类；未登记返回 `None`，由调用方决定如何兜底。
     pub fn of(tool: &str) -> Option<Self> {
-        CATEGORIES
-            .iter()
-            .find(|(name, _)| *name == tool)
-            .map(|(_, category)| *category)
+        meta(tool).map(|entry| entry.category)
     }
+}
+
+/// 按工具名取完整元数据；未登记返回 `None`。
+pub fn meta(tool: &str) -> Option<&'static ToolMeta> {
+    CATEGORIES.iter().find(|entry| entry.name == tool)
 }
 
 /// `fcmd info <分类>` 用它解析位置参数：可选值就是 `--json` 里的分类 id，
@@ -193,10 +360,35 @@ mod tests {
 
     #[test]
     fn category_table_has_no_stale_names() {
-        for (name, _) in CATEGORIES {
+        for entry in CATEGORIES {
             assert!(
-                crate::command().find_subcommand(name).is_some(),
-                "CATEGORIES 里的 {name} 已不是子命令"
+                crate::command().find_subcommand(entry.name).is_some(),
+                "CATEGORIES 里的 {} 已不是子命令",
+                entry.name
+            );
+        }
+    }
+
+    #[test]
+    fn every_tool_has_metadata_with_examples() {
+        for sub in crate::command().get_subcommands() {
+            if sub.get_name() == "help" {
+                continue;
+            }
+            let entry = meta(sub.get_name())
+                .unwrap_or_else(|| panic!("子命令 {} 没登记元数据", sub.get_name()));
+            assert!(
+                !entry.examples.is_empty(),
+                "{} 缺少用法示例",
+                sub.get_name()
+            );
+            assert!(
+                entry
+                    .examples
+                    .iter()
+                    .all(|example| example.starts_with("fcmd ")),
+                "{} 的示例应以 fcmd 开头",
+                sub.get_name()
             );
         }
     }

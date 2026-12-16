@@ -63,27 +63,75 @@ pub(crate) struct Report {
     tools: Vec<ToolInfo>,
 }
 
+/// `info --json` 的载荷：在 `tools` 的三字段之上补动作元数据与示例。
+#[derive(Debug, Serialize)]
+pub(crate) struct InfoTool {
+    name: String,
+    category: &'static str,
+    about: String,
+    read_only: bool,
+    mutates: bool,
+    usage: String,
+    examples: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct InfoReport {
+    tools: Vec<InfoTool>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct BriefTool {
+    name: String,
+    category: &'static str,
+    read_only: bool,
+    mutates: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct BriefReport {
+    tools: Vec<BriefTool>,
+}
+
 #[derive(Debug)]
 struct Entry {
     name: String,
     about: String,
     category: Category,
+    read_only: bool,
+    usage: String,
+    examples: Vec<String>,
 }
 
 fn entries() -> Vec<Entry> {
-    let command = crate::command();
+    let mut command = crate::command();
+    command.build();
     let mut entries: Vec<Entry> = command
         .get_subcommands()
         .filter(|sub| sub.get_name() != "help")
-        .map(|sub| Entry {
-            name: sub.get_name().to_string(),
-            about: sub
-                .get_about()
-                .map(|about| about.to_string())
-                .unwrap_or_default(),
-            // 漏登记会被 registry 的 `every_subcommand_has_category` 挡住；
-            // 真漏了归「其他」，索引不能因此少一行，也不会藏进某个真实分类。
-            category: Category::of(sub.get_name()).unwrap_or(Category::Other),
+        .map(|sub| {
+            let meta = crate::registry::meta(sub.get_name());
+            let mut clone = sub.clone();
+            let rendered = clone.render_usage().to_string();
+            let usage = rendered
+                .strip_prefix("Usage: ")
+                .unwrap_or(&rendered)
+                .to_string();
+            Entry {
+                name: sub.get_name().to_string(),
+                about: sub
+                    .get_about()
+                    .map(|about| about.to_string())
+                    .unwrap_or_default(),
+                // 漏登记会被 registry 的 `every_subcommand_has_category` 挡住；
+                // 真漏了归「其他」，索引不能因此少一行，也不会藏进某个真实分类。
+                category: Category::of(sub.get_name()).unwrap_or(Category::Other),
+                read_only: meta.is_some_and(|entry| entry.read_only),
+                usage,
+                examples: meta
+                    .map(|entry| entry.examples.iter().map(|item| item.to_string()).collect())
+                    .unwrap_or_default(),
+            }
         })
         .collect();
 
@@ -247,6 +295,46 @@ pub(crate) fn report(only: Option<Category>) -> Report {
         })
         .collect();
     Report { tools }
+}
+
+fn keep_category(entry: &Entry, only: Option<Category>) -> bool {
+    match only {
+        Some(wanted) => entry.category == wanted,
+        None => true,
+    }
+}
+
+/// `info --json`：带动作元数据与示例的完整清单。
+pub(crate) fn info_report(only: Option<Category>) -> InfoReport {
+    let tools = entries()
+        .into_iter()
+        .filter(|entry| keep_category(entry, only))
+        .map(|entry| InfoTool {
+            name: entry.name,
+            category: entry.category.id(),
+            about: entry.about,
+            read_only: entry.read_only,
+            mutates: !entry.read_only,
+            usage: entry.usage,
+            examples: entry.examples,
+        })
+        .collect();
+    InfoReport { tools }
+}
+
+/// `info --json --brief`：只留名字、分类与读写属性，给上下文敏感的 agent 省 token。
+pub(crate) fn info_brief_report(only: Option<Category>) -> BriefReport {
+    let tools = entries()
+        .into_iter()
+        .filter(|entry| keep_category(entry, only))
+        .map(|entry| BriefTool {
+            name: entry.name,
+            category: entry.category.id(),
+            read_only: entry.read_only,
+            mutates: !entry.read_only,
+        })
+        .collect();
+    BriefReport { tools }
 }
 
 pub fn run(ctx: &Ctx, args: &ToolsArgs) -> ToolResult {
@@ -422,6 +510,38 @@ mod tests {
                 .iter()
                 .all(|tool| tool.category == "repo")
         );
+    }
+
+    #[test]
+    fn info_report_adds_action_metadata_and_examples() {
+        let all = info_report(None);
+        let hash = all.tools.iter().find(|tool| tool.name == "hash").unwrap();
+        assert!(hash.read_only && !hash.mutates);
+        assert_eq!(hash.usage, "fcmd hash [OPTIONS] [FILE]...");
+        assert!(
+            hash.examples
+                .iter()
+                .any(|item| item == "fcmd hash README.md")
+        );
+
+        let bump = all.tools.iter().find(|tool| tool.name == "bump").unwrap();
+        assert!(!bump.read_only && bump.mutates);
+        assert!(all.tools.iter().all(|tool| tool.read_only != tool.mutates));
+        assert!(all.tools.iter().all(|tool| !tool.examples.is_empty()));
+    }
+
+    #[test]
+    fn info_brief_report_drops_details() {
+        let brief = info_brief_report(Some(Category::Data));
+        assert!(!brief.tools.is_empty());
+        assert!(brief.tools.iter().all(|tool| tool.category == "data"));
+        let value = serde_json::to_value(&brief).unwrap();
+        let first = &value["tools"][0];
+        assert!(first.get("about").is_none());
+        assert!(first.get("usage").is_none());
+        assert!(first.get("examples").is_none());
+        assert!(first.get("read_only").is_some());
+        assert!(first.get("mutates").is_some());
     }
 
     #[test]

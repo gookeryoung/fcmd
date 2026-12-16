@@ -16,12 +16,26 @@ pub struct InfoArgs {
     /// 只看一个分类（默认全部）
     #[arg(value_enum)]
     pub category: Option<Category>,
+
+    /// 只输出名称与分类（`--json` 时同时省略说明与示例）
+    #[arg(long)]
+    pub brief: bool,
 }
 
 pub fn run(ctx: &Ctx, args: &InfoArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     if printer.is_json() {
-        printer.data(&list::report(args.category));
+        if args.brief {
+            printer.data(&list::info_brief_report(args.category));
+        } else {
+            printer.data(&list::info_report(args.category));
+        }
+    } else if args.brief {
+        printer.block(&list::render_map(
+            ctx.color,
+            list::terminal_width(),
+            args.category,
+        ));
     } else {
         printer.block(&list::render_detail(ctx.color, args.category));
     }

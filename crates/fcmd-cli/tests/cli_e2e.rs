@@ -316,6 +316,60 @@ fn info_json_matches_the_tools_payload() {
 }
 
 #[test]
+fn info_json_adds_metadata_and_brief_trims_it() {
+    let (code, stdout, _) = run(&["info", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let tools = value["data"]["tools"].as_array().expect("tools 不是数组");
+    let hash = tools
+        .iter()
+        .find(|tool| tool["name"] == "hash")
+        .expect("缺少 hash");
+    assert_eq!(hash["read_only"], true);
+    assert_eq!(hash["mutates"], false);
+    assert!(
+        hash["usage"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("fcmd hash"),
+        "usage 应是可读用法：{hash}"
+    );
+    assert!(
+        hash["examples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item == "fcmd hash README.md")
+    );
+
+    let (code, brief, _) = run(&["info", "--json", "--brief"]);
+    assert_eq!(code, 0);
+    let brief_value: serde_json::Value = serde_json::from_str(&brief).expect("不是合法 JSON");
+    let first = &brief_value["data"]["tools"][0];
+    assert!(first.get("about").is_none(), "brief 应省略 about：{first}");
+    assert!(first.get("usage").is_none(), "brief 应省略 usage：{first}");
+    assert!(
+        first.get("examples").is_none(),
+        "brief 应省略 examples：{first}"
+    );
+    assert!(first.get("read_only").is_some());
+}
+
+#[test]
+fn info_brief_text_is_the_name_map() {
+    let (code, stdout, _) = run(&["info", "--brief", "--color", "never"]);
+    assert_eq!(code, 0);
+    assert!(
+        stdout.contains("仓库[repo]  "),
+        "brief 应复用名称索引：\n{stdout}"
+    );
+    assert!(
+        !stdout.contains("计算摘要"),
+        "brief 不应带说明文字：\n{stdout}"
+    );
+}
+
+#[test]
 fn schema_json_exports_tool_arguments_and_subcommands() {
     let (code, stdout, _) = run(&["schema", "search", "--json"]);
     assert_eq!(code, 0);
