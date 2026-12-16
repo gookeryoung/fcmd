@@ -1,4 +1,4 @@
-//! `fcmd check`：仓库治理门禁——文档质量、硬约束台账与 ADR 落地校验。
+//! `fcmd check`：仓库治理门禁——文档质量、硬约束台账、ADR 落地与文档命令引用校验。
 //!
 //! 前两项原来是 `scripts/check_docs.py` 与 `scripts/check_constraints.py`，
 //! 现在规则只有这一份实现（ADR 0020）：`make doc-lint` / `make constraint-check`
@@ -53,6 +53,8 @@ pub enum Scope {
     Constraints,
     /// ADR 落地表：Status、代码落点、提交号、交接（与 `fcmd adr check` 同一套规则）
     Adr,
+    /// 文档里的 `fcmd <工具> [子命令]` 必须对得上 clap 命令树
+    Commands,
 }
 
 impl Scope {
@@ -62,6 +64,7 @@ impl Scope {
             Self::Docs => "docs",
             Self::Constraints => "constraints",
             Self::Adr => "adr",
+            Self::Commands => "commands",
         }
     }
 
@@ -71,6 +74,7 @@ impl Scope {
             Self::Docs => "文档门禁",
             Self::Constraints => "台账门禁",
             Self::Adr => "ADR 门禁",
+            Self::Commands => "命令门禁",
         }
     }
 
@@ -80,12 +84,13 @@ impl Scope {
             Self::Docs => "个文件",
             Self::Constraints => "条约束",
             Self::Adr => "份 ADR",
+            Self::Commands => "个文件",
         }
     }
 }
 
-/// 缺省顺序：文档 → 台账 → ADR，先查最便宜的。
-const ALL: [Scope; 3] = [Scope::Docs, Scope::Constraints, Scope::Adr];
+/// 缺省顺序：文档 → 台账 → ADR → 命令，先查最便宜的。
+const ALL: [Scope; 4] = [Scope::Docs, Scope::Constraints, Scope::Adr, Scope::Commands];
 
 #[derive(Debug, Args)]
 pub struct CheckArgs {
@@ -209,6 +214,7 @@ pub fn run(ctx: &Ctx, args: &CheckArgs) -> ToolResult {
             Scope::Docs => docs::check(&args.root)?,
             Scope::Constraints => constraints::check(&args.root)?,
             Scope::Adr => adr_scope(&args.root)?,
+            Scope::Commands => commands::check(&args.root)?,
         });
     }
 
@@ -1278,6 +1284,11 @@ mod constraints {
         paths
     }
 }
+
+// ---------------------------------------------------------------- 文档里的命令
+
+#[path = "check_commands.rs"]
+mod commands;
 
 #[cfg(test)]
 mod tests {

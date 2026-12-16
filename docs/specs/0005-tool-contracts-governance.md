@@ -53,25 +53,26 @@
 
 ### `check`
 
-`check` 是仓库治理门禁：文档质量 + 硬约束台账 + ADR 落地表。只读、只报不改（没有 `--fix`）；默认三项都跑。
+`check` 是仓库治理门禁：文档质量 + 硬约束台账 + ADR 落地表 + 文档命令引用。只读、只报不改（没有 `--fix`）；默认四项都跑。
 
 ```text
-fcmd check [--root DIR] [docs|constraints|adr]
+fcmd check [--root DIR] [docs|constraints|adr|commands]
 ```
 
 ```json
-{"ok":true,"tool":"check","version":"0.5.0","data":{"root":".","checks":[{"id":"docs","checked":43,"problems":0},{"id":"constraints","checked":12,"problems":0},{"id":"adr","checked":20,"problems":0}],"problems":[],"warnings":[]}}
+{"ok":true,"tool":"check","version":"0.5.0","data":{"root":".","checks":[{"id":"docs","checked":43,"problems":0},{"id":"constraints","checked":12,"problems":0},{"id":"adr","checked":20,"problems":0},{"id":"commands","checked":17,"problems":0}],"problems":[],"warnings":[]}}
 ```
 
 - `--root` 默认 `.`；不是目录退出 3；
-- `checks[].id` 稳定：`docs` / `constraints` / `adr`；`checked` 是该检查处理的对象数（`docs` 是文件数，`constraints` 是约束条目数，`adr` 是 ADR 份数）；
+- `checks[].id` 稳定：`docs` / `constraints` / `adr` / `commands`；`checked` 是该检查处理的对象数（`docs`、`commands` 是文件数，`constraints` 是约束条目数，`adr` 是 ADR 份数）；
 - 检查不通过退出 5、`error.kind="check_failed"`，`error.details[]` 每项为 `{"check":"docs","level":"error","rule":"link","file":"README.md","line":12,"message":"…"}`；`line` 只在能定位时出现，ADR 明细另带 `phase`；失败时 `details` 先列问题、后列警告；
 - 文档 `rule`：`link` / `anchor` / `table` / `ref` / `size` / `spec`；`docs/releases/**`、`docs/benchmarks/**`、`tests/fixtures/**` 只判 `table` / `size`；
 - 台账 `rule`：`header` / `rule` / `check` / `source` / `table` / `rows` / `duplicate` / `ref`；
 - ADR `rule` 与 `fcmd adr check` 完全同一套：`file-name` / `number-duplicate` / `title-number-mismatch` / `status-missing` / `status-invalid` / `status-retired` / `landing-header` / `landing-empty` / `landing-missing` / `state-invalid` / `commit-empty` / `implemented-in-progress` / `accepted-all-landed` / `proposed-has-landed` / `handover-missing` / `handover-field` / `code-path-absent` / `code-path-missing`；
 - ADR 的 `level="warn"` 只提示（计入 `data.warnings`），不算不通过；
+- 命令 `rule`：`unknown-tool` / `unknown-subcommand`；只扫 `README.md`、`AGENTS.md`、`docs/**`、`.agents/skills/**` 的行内代码与围栏代码块里的 `fcmd <工具> [子命令]`，跳过 `docs/adr/**`、`docs/releases/**`、`docs/benchmarks/**` 等历史记录，接受可见别名，不校验参数与文件名；
 - 缺 `docs/CONSTRAINTS.md`、缺 `docs/adr`、缺 `scripts/make.sh`、`--root` 不存在退出 3；文件不是 UTF-8 退出 4；读失败退出 1；
-- 文本模式：通过时 `✓ 文档门禁通过：…` / `✓ 台账门禁通过：…` / `✓ ADR 门禁通过：…`，警告以 `!` 开头单独一行；不通过时明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细；
+- 文本模式：通过时 `✓ 文档门禁通过：…` / `✓ 台账门禁通过：…` / `✓ ADR 门禁通过：…` / `✓ 命令门禁通过：…`，警告以 `!` 开头单独一行；不通过时明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细；
 - 规则口径与旧脚本一致（[ADR 0020](../adr/0020-check-command.md) D5）；其他仓库用 `fcmd check --root .` 即可，不需要再拷脚本。
 
 ### `bump`

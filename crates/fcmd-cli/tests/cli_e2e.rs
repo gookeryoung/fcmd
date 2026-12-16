@@ -453,6 +453,53 @@ fn tools_json_maps_tools_to_categories() {
 }
 
 #[test]
+fn check_commands_reports_unknown_tool_with_line() {
+    let dir = temp_work("check-commands");
+    std::fs::write(
+        dir.join("README.md"),
+        "正常命令 `fcmd hash --json`\n坏命令 `fcmd nope-tool`\n",
+    )
+    .expect("写 README");
+    let root = dir.to_string_lossy().to_string();
+    let (code, stdout, _) = run(&["check", "commands", "--root", &root, "--json"]);
+    assert_eq!(code, 5, "命令门禁失败应是检查不通过：{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "check_failed");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    let problem = details
+        .iter()
+        .find(|item| item["rule"] == "unknown-tool")
+        .expect("缺少 unknown-tool 明细");
+    assert_eq!(problem["check"], "commands");
+    assert_eq!(problem["file"], "README.md");
+    assert_eq!(problem["line"], 2);
+    assert!(problem["message"].as_str().unwrap().contains("nope-tool"));
+}
+
+#[test]
+fn check_commands_passes_on_clean_document() {
+    let dir = temp_work("check-commands-ok");
+    std::fs::write(
+        dir.join("README.md"),
+        "```sh\n$ fcmd search content src TODO\n```\n见 `fcmd schema --json`。\n",
+    )
+    .expect("写 README");
+    let root = dir.to_string_lossy().to_string();
+    let (code, stdout, _) = run(&["check", "commands", "--root", &root, "--json"]);
+    assert_eq!(code, 0, "合法命令应通过：{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let checks = value["data"]["checks"].as_array().expect("checks 不是数组");
+    let commands = checks
+        .iter()
+        .find(|item| item["id"] == "commands")
+        .expect("缺少 commands 检查");
+    assert_eq!(commands["checked"], 1);
+    assert_eq!(commands["problems"], 0);
+}
+
+#[test]
 fn help_follows_the_color_flag() {
     let (code, stdout, _) = run(&["--color", "always", "--help"]);
     assert_eq!(code, 0);
