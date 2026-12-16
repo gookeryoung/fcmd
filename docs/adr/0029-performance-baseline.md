@@ -1,8 +1,8 @@
 # ADR 0029: 性能基线与回归门禁
 
-Status: Proposed
+Status: Implemented
 Date: 2026-12-16
-Related: `scripts/ci/bench.py`（规划）、`Makefile`、`docs/perf.md`（规划）、`docs/benchmarks/`（规划）、`docs/development.md`、[ADR 0014](0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0017](0017-command-categories.md)
+Related: `scripts/ci/bench.py`、`Makefile`、`docs/perf.md`、`docs/benchmarks/`、`docs/development.md`、`docs/releasing.md`、[ADR 0014](0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0017](0017-command-categories.md)
 
 ## 背景
 
@@ -14,11 +14,11 @@ Related: `scripts/ci/bench.py`（规划）、`Makefile`、`docs/perf.md`（规�
 
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 | --- | --- | --- | --- | --- | --- |
-| D1 | 测试载体 | 新增 `scripts/ci/bench.py`（Python 标准库 only），通过 `cargo build --release -p fcmd-cli --message-format=json` 找到 release 二进制，使用 `subprocess` + `time.perf_counter_ns()` 计时；临时目录中生成固定夹具并设置临时 `FCMD_HOME` | 不新增 Rust benchmark 依赖；Python 3.10+ 已是仓库开发前提；标准库跨 Windows / Linux 都能跑；测的是真实进程启动而非内部函数 | ①`criterion` 基准库：新依赖且不能测进程冷启动；②依赖外部 `hyperfine`：未保证每台开发机与 CI 都安装；③在单元测试里用 `Instant` 断言耗时：受机器负载影响大、必然偶发红；④只记录二进制体积：漏掉解析 / 遍历性能退化 | `scripts/ci/bench.py`（规划）、`Makefile` |
-| D2 | 场景集合 | 固定一组可复现场景：`version`（`fcmd --version` 启动下限）、`info_json`（`fcmd info --json`）、`schema_json`（`fcmd schema --json`）、`hash_4m`（4 MiB 文件 SHA-256）、`json_check_1m`（1 MiB JSON `--check`）、`search_content`（固定 500 个文件 / 每文件 20 行，搜索 `needle --json`）、`yaml_to_json`（固定约 200 行 YAML） | 覆盖启动 + 元命令 + 文件遍历 + 数据解析，都是无网络、确定性的本地操作；每个场景只依赖固定大小夹具；可在一次运行中全部跑完 | ①场景太多：执行慢且维护夹具成本高；②只测启动：漏掉搜索 / 解析退化；③用真实仓库当夹具：随仓库增长基线漂移、结果不可比 | `scripts/ci/bench.py`（规划） |
-| D3 | 统计口径与结果格式 | 每个场景 1 次预热 + 默认 21 次采样，输出中位数（`median_ms`）与 p95（`p95_ms`，nearest-rank）；结果落盘 JSON，顶层 `schema_version: "fcmd-bench/1"`，含时间、`fcmd_version`、os、arch、rustc 版本、二进制字节数与各场景明细 | 中位数抗抖动；p95 暴露偶发卡顿；记录环境元数据避免跨机器误比；JSON 便于归档和程序比较 | ①只报平均值：易被单次抖动拉偏；②只报最快一次：掩盖真实退化；③输出纯文本：难以自动比较；④不记录机器 / 版本：换了机器就误报回归 | `scripts/ci/bench.py`（规划）、`docs/benchmarks/`（规划） |
-| D4 | 存储与门禁位置 | 结果文件存 `docs/benchmarks/YYYY-MM-DD-<os>-<arch>.json`；当前摘要写入 `docs/perf.md`；`make bench` 仅供手动 / 发版前运行，不进入 `make test` / `make check-fast` / 常规 CI；P1 增加 `--compare <baseline.json>` 手动回归比较模式 | `docs/benchmarks/**` 已被 `fcmd check` 豁免内容规则，适合存历史快照；普通门禁保持秒级与确定性；比较模式只在显式指定基线时失败，不把噪声变成默认阻断 | ①每次 CI 跑基准并设硬阈值：共享 runner 噪声导致偶发红；②不落盘基线：无法追踪版本间变化；③把基准塞进 `cargo test`：拖慢日常内环并违反 H7 确定性 | `Makefile`、`docs/perf.md`（规划）、`docs/benchmarks/`（规划） |
-| D5 | 回归比较规则 | `--compare` 仅在环境元数据匹配（os / arch / rustc / fcmd_version 由调用方显式确认）时比较；场景中位数超过基线 1.5 倍且绝对增量 ≥ 5ms（启动场景）或超过 1.3 倍且绝对增量 ≥ 20ms（工作负载场景）才报告回归；发版清单要求记录基线与变化说明 | 双重阈值（相对 + 绝对）过滤极小毫秒数的抖动；分类阈值符合启动与批量负载的噪声特征；版本变化时更新基线随发布说明一起提交 | ①纯相对阈值：1ms → 2ms 也会报红；②纯绝对阈值：大数值退化比例被忽略；③自动覆盖基线不评审：慢性退化被吞掉；④跨机器比较：CPU / 文件系统差异淹没代码影响 | `scripts/ci/bench.py`（规划）、`docs/perf.md`（规划） |
+| D1 | 测试载体 | 新增 `scripts/ci/bench.py`（Python 标准库 only），通过 `cargo build --release -p fcmd-cli --message-format=json` 找到 release 二进制，使用 `subprocess` + `time.perf_counter_ns()` 计时；临时目录中生成固定夹具并设置临时 `FCMD_HOME` | 不新增 Rust benchmark 依赖；Python 3.10+ 已是仓库开发前提；标准库跨 Windows / Linux 都能跑；测的是真实进程启动而非内部函数 | ①`criterion` 基准库：新依赖且不能测进程冷启动；②依赖外部 `hyperfine`：未保证每台开发机与 CI 都安装；③在单元测试里用 `Instant` 断言耗时：受机器负载影响大、必然偶发红；④只记录二进制体积：漏掉解析 / 遍历性能退化 | `scripts/ci/bench.py`、`Makefile` |
+| D2 | 场景集合 | 固定一组可复现场景：`version`（`fcmd --version` 启动下限）、`info_json`（`fcmd info --json`）、`schema_json`（`fcmd schema --json`）、`hash_4m`（4 MiB 文件 SHA-256）、`json_check_1m`（1 MiB JSON `--check`）、`search_content`（固定 500 个文件 / 每文件 20 行，搜索 `needle --json`）、`yaml_to_json`（固定约 200 行 YAML） | 覆盖启动 + 元命令 + 文件遍历 + 数据解析，都是无网络、确定性的本地操作；每个场景只依赖固定大小夹具；可在一次运行中全部跑完 | ①场景太多：执行慢且维护夹具成本高；②只测启动：漏掉搜索 / 解析退化；③用真实仓库当夹具：随仓库增长基线漂移、结果不可比 | `scripts/ci/bench.py` |
+| D3 | 统计口径与结果格式 | 每个场景 1 次预热 + 默认 21 次采样，输出中位数（`median_ms`）与 p95（`p95_ms`，nearest-rank）；结果落盘 JSON，顶层 `schema_version: "fcmd-bench/1"`，含时间、`fcmd_version`、os、arch、rustc 版本、二进制字节数与各场景明细 | 中位数抗抖动；p95 暴露偶发卡顿；记录环境元数据避免跨机器误比；JSON 便于归档和程序比较 | ①只报平均值：易被单次抖动拉偏；②只报最快一次：掩盖真实退化；③输出纯文本：难以自动比较；④不记录机器 / 版本：换了机器就误报回归 | `scripts/ci/bench.py`、`docs/benchmarks/` |
+| D4 | 存储与门禁位置 | 结果文件存 `docs/benchmarks/YYYY-MM-DD-<os>-<arch>.json`；当前摘要写入 `docs/perf.md`；`make bench` 仅供手动 / 发版前运行，不进入 `make test` / `make check-fast` / 常规 CI；P1 增加 `--compare <baseline.json>` 手动回归比较模式 | `docs/benchmarks/**` 已被 `fcmd check` 豁免内容规则，适合存历史快照；普通门禁保持秒级与确定性；比较模式只在显式指定基线时失败，不把噪声变成默认阻断 | ①每次 CI 跑基准并设硬阈值：共享 runner 噪声导致偶发红；②不落盘基线：无法追踪版本间变化；③把基准塞进 `cargo test`：拖慢日常内环并违反 H7 确定性 | `Makefile`、`scripts/make.sh`、`docs/perf.md`、`docs/benchmarks/` |
+| D5 | 回归比较规则 | `--compare` 仅在环境元数据匹配（os / arch / rustc / fcmd_version 由调用方显式确认）时比较；场景中位数超过基线 1.5 倍且绝对增量 ≥ 5ms（启动场景）或超过 1.3 倍且绝对增量 ≥ 20ms（工作负载场景）才报告回归；发版清单要求记录基线与变化说明 | 双重阈值（相对 + 绝对）过滤极小毫秒数的抖动；分类阈值符合启动与批量负载的噪声特征；版本变化时更新基线随发布说明一起提交 | ①纯相对阈值：1ms → 2ms 也会报红；②纯绝对阈值：大数值退化比例被忽略；③自动覆盖基线不评审：慢性退化被吞掉；④跨机器比较：CPU / 文件系统差异淹没代码影响 | `scripts/ci/bench.py`、`docs/perf.md`、`docs/releasing.md` |
 
 ## 不变量
 
@@ -72,7 +72,7 @@ python3 scripts/ci/bench.py --compare docs/benchmarks/<baseline>.json
 
 | 层 | 覆盖 | 位置 |
 | --- | --- | --- |
-| 脚本自检 | `python3 -m py_compile scripts/ci/bench.py`；`--runs 1 --scenarios version` 在临时目录跑通并输出合法 JSON；不联网 / 临时目录清理 | `scripts/ci/bench.py`（规划） |
+| 脚本自检 | `python3 -m py_compile scripts/ci/bench.py`；`--runs 1 --scenarios version` 在临时目录跑通并输出合法 JSON；不联网 / 临时目录清理 | `scripts/ci/bench.py` |
 | CI E2E | `make bench` 目标可手动触发；`make test` 与 `make check-fast` 不调用 bench（检查 Makefile 依赖） | `Makefile`、`scripts/make.sh` |
 | 文档 | `docs/perf.md` 基线表存在且 `docs/benchmarks/*.json` 符合 `fcmd-bench/1`；`make check-fast` 通过 | `make check-fast` |
 
@@ -93,12 +93,12 @@ python3 scripts/ci/bench.py --compare docs/benchmarks/<baseline>.json
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 未开始 | — | — | — |
-| P1 | 未开始 | — | — | — |
+| P0 | 已落地 | `scripts/ci/bench.py`、`Makefile`、`scripts/make.sh`、`docs/perf.md`、`docs/benchmarks/2026-12-16-windows-x86_64.json`、`docs/development.md` | `python -m py_compile scripts/ci/bench.py`；`--runs 1 --scenarios version --json`；全场景 `--runs 3` 冒烟；`make bench RUNS=2 SCENARIOS=version` | `80e173c` |
+| P1 | 已落地 | `scripts/ci/bench.py`（`--compare` 环境匹配与双重阈值）、`scripts/make.sh`（`bench-compare`）、`docs/releasing.md` 发版清单 | 同环境基线对比退出 0；改写 `os` 的基线对比退出 2（拒绝比较） | `80e173c` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：等待人工评审（Proposed）
-- 已完成：场景、统计口径、存储路径与比较阈值草案
-- 下一步：评审通过后先实现 `scripts/ci/bench.py` 与 `make bench`，在目标机器生成首份基线并记录到 `docs/perf.md`
-- 已知坑：不要在 `make test` 或普通 CI 里加耗时断言；结果必须带环境元数据；比较前确认同 OS / 架构 / rustc / fcmd 版本；不要编造未实测的体积或耗时数字
+- 当前阶段：已落地（Implemented）；P0 与 P1 全部完成（2026-12-16 用户确认依次完成 0027–0030）
+- 已完成：`bench.py` 固定 7 场景、1 预热 + 21 采样、median/p95、`fcmd-bench/1` 结果 JSON 与元数据；`--compare` 校验 os/arch/rustc/fcmd_version 并按启动 / 工作负载双重阈值判回归；`make bench` / `make bench-compare BASELINE=...`；首发 Windows x86_64 基线（实测写入 JSON 与 `docs/perf.md`）；发版清单补充基线条目
+- 下一步：发版前在目标平台跑 `make bench` 并在环境一致时对比最近基线；有意性能变化时提交新基线 JSON、更新 `docs/perf.md` 摘要表并在发布说明写明原因
+- 已知坑：不要在 `make test` 或普通 CI 里加耗时断言；比较前确认同 OS / 架构 / rustc / fcmd 版本；不要编造未实测的体积或耗时数字；`--runs 1` 的 p95 等于单次采样，只用于冒烟
