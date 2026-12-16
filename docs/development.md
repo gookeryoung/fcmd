@@ -43,7 +43,7 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 | 路径 | 职责 | 边界 |
 | --- | --- | --- |
 | `crates/fcmd-core` | `Ctx` / `Printer` / `ExitCode` / `FcmdError` / `Runtime` | 不依赖 clap、pyo3；不放工具逻辑 |
-| `crates/fcmd-cli` | clap 命令树、`tools/mod.rs` 单表注册与分发、按分类（`builtin` / `repo` / `file` / `data` / `calc` / `text`）组织的工具模块 | 只做解析与分发；业务在各工具模块；跨工具助手在 `tools/*.rs`（`common` / `io` / `gitops` / `repo_profile` 等） |
+| `crates/fcmd-cli` | clap 命令树、`tools/mod.rs` 单表注册与分发、按分类（`builtin` / `repo` / `file` / `data` / `calc` / `text` / `system`）组织的工具模块 | 只做解析与分发；业务在各工具模块；跨工具助手在 `tools/*.rs`（`common` / `io` / `gitops` / `repo_profile` 等） |
 | `crates/fcmd-py` | PyO3 薄壳，产出 `fcmd._fcmd` | 不写任何业务分支（H4） |
 | `python/fcmd` | `__init__`、console script 与 `api.py` SDK | 只转调 `_fcmd.main` / 调 `--json`；不写业务 |
 | `python/tests` | `fcmd.api` 契约测试 | 纯 stdlib unittest，不联网（H7） |
@@ -54,7 +54,7 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 
 1. 在 `crates/fcmd-cli/src/tools/<分类>/` 建 `<tool>.rs`（需要拆子模块时建 `<tool>/mod.rs`），
    照同分类的邻居写 `NAME`、`Args`、`run(ctx, args)`、`#[cfg(test)]`；分类目录与 `Category` 一致
-   （`builtin` / `repo` / `file` / `data` / `calc` / `text`）。
+   （`builtin` / `repo` / `file` / `data` / `calc` / `text` / `system`）。
 2. 在 `crates/fcmd-cli/Cargo.toml` 加 `tool-<name> = []`，并加进 `full`；用到的依赖改成 `optional` 挂到该 feature。
 3. 在 `tools/mod.rs` 的 `tools!` 表对应分类块加一行（模块名、`Args`、说明、`read_only`、别名、示例；带同一组 cfg）。
    模块声明、`Commands` 枚举、`name()`、`dispatch()` 与 `CATEGORIES` 都由这张表一次展开，不再逐处同步。

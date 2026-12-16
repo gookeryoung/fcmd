@@ -2,7 +2,7 @@
 //!
 //! 分类按「工具」登记在 [`CATEGORIES`]，`fcmd tools` 与裸 `fcmd` 共用同一张表；
 //! 漏登记会被 `every_subcommand_has_category` 测试挡住。展示顺序由 [`Category::ALL`]
-//! 决定：按工作对象从「仓库」排到「文本」，内置命令垫底——它们是元命令，不该占住最常用的位置。
+//! 决定：按工作对象从「仓库」排到「文本」「系统」，内置命令垫底——它们是元命令，不该占住最常用的位置。
 //!
 //! 分类口径、归属理由与配色见 ADR 0017；新增工具先在这里选分类，再同步 S0001 的命令树表。
 
@@ -22,6 +22,8 @@ pub enum Category {
     Calc,
     /// 文本内容：行、命名、正则、计数。
     Text,
+    /// 系统进程：按名称 / 端口 / PID 管理进程（ADR 0034）。
+    System,
     /// 图像处理（暂无工具，空分类不展示）。
     Image,
     /// 漏登记的兜底：正常构建里不该有工具落到这里（测试断言）。
@@ -43,13 +45,14 @@ pub struct ToolMeta {
 }
 
 impl Category {
-    /// 展示顺序：按工作对象从仓库排到文本，兜底与内置收尾。
-    pub const ALL: [Self; 8] = [
+    /// 展示顺序：按工作对象从仓库排到文本、系统，兜底与内置收尾。
+    pub const ALL: [Self; 9] = [
         Self::Repo,
         Self::File,
         Self::Data,
         Self::Calc,
         Self::Text,
+        Self::System,
         Self::Image,
         Self::Other,
         Self::Builtin,
@@ -63,6 +66,7 @@ impl Category {
             Self::Data => "data",
             Self::Calc => "calc",
             Self::Text => "text",
+            Self::System => "system",
             Self::Image => "image",
             Self::Other => "other",
             Self::Builtin => "builtin",
@@ -77,6 +81,7 @@ impl Category {
             Self::Data => "数据",
             Self::Calc => "计算",
             Self::Text => "文本",
+            Self::System => "系统",
             Self::Image => "图像",
             Self::Other => "其他",
             Self::Builtin => "内置",
@@ -91,6 +96,7 @@ impl Category {
             Self::Data => Style::fg(33),
             Self::Calc => Style::fg(35),
             Self::Text => Style::fg(36),
+            Self::System => Style::fg(96),
             Self::Image => Style::fg(95),
             Self::Other => Style::fg(37),
             Self::Builtin => Style::fg(90),

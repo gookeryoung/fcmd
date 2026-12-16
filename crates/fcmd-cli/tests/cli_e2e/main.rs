@@ -16,5 +16,6 @@ mod git;
 mod json_contract;
 mod release;
 mod rename;
+mod system;
 mod toolchain;
 mod values;

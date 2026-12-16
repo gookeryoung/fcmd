@@ -37,6 +37,7 @@
 | [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具契约 | `code` / `url` / `xml` / `regex` / `toml` / `yaml` / `env` / `ini` / `path` / `stat` / `wc` / `csv` / `diff` / `id` / `rand` / `date` / `conv` / `color` / `case` / `text` / `math` / `ip` 的 `data` 与错误语义 | `crates/fcmd-cli/src/tools/*.rs` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具契约 | `hash` / `filetime` / `json` / `which` / `search` / `rename` / `git` 的 `data` 与错误语义 | `crates/fcmd-cli/src/tools/*.rs` |
 | [S0005](0005-tool-contracts-governance.md) | 治理与发布工具契约 | `doctor` / `adr` / `check` / `bump` / `release` / `toolchain` / `config` / `completions` / `info` / `tools` / `schema` 的 `data` 与错误语义 | `crates/fcmd-cli/src/tools/*.rs` |
+| [S0006](0006-tool-contracts-system.md) | 系统工具契约 | `taskk` 的 `data` 与错误语义 | `crates/fcmd-cli/src/tools/system/taskk.rs` |
 
 ## 什么时候写规格书
 

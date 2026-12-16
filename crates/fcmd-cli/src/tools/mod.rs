@@ -1,7 +1,7 @@
 //! 工具目录与总表。
 //!
 //! 工具按 [`crate::registry::Category`] 分组放在子目录里（`builtin/`、`repo/`、`file/`、
-//! `data/`、`calc/`、`text/`）；跨工具复用的助手（`common` / `io` / `gitops` /
+//! `data/`、`calc/`、`text/`、`system/`）；跨工具复用的助手（`common` / `io` / `gitops` /
 //! `repo_profile` / `fnmatch` / `replacement`）留在本层。每个工具模块暴露 `NAME` / `Args` /
 //! `run(ctx, args)`。
 //!
@@ -17,7 +17,7 @@
 
 // 跨工具复用的助手：不属于任何单个工具，feature 门控按被谁使用来定（ADR 0014 P1）。
 pub(crate) mod common;
-#[cfg(any(feature = "tool-search", feature = "tool-diff"))]
+#[cfg(any(feature = "tool-search", feature = "tool-diff", feature = "tool-taskk"))]
 pub(crate) mod fnmatch;
 pub(crate) mod gitops;
 pub(crate) mod io;
@@ -429,6 +429,19 @@ tools! {
             read_only: true,
             aliases: [],
             examples: ["fcmd wc README.md"],
+        }
+    }
+    system: System {
+        #[cfg(feature = "tool-taskk")]
+        Taskk(taskk::TaskkArgs) {
+            doc: "按命令名模式、监听端口或 PID 终止进程",
+            read_only: false,
+            aliases: [],
+            examples: [
+                "fcmd taskk py --dry-run",
+                "fcmd taskk -P 8080",
+                "fcmd taskk -I 12345",
+            ],
         }
     }
 }

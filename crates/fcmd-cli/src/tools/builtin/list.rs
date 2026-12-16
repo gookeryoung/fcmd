@@ -349,7 +349,7 @@ pub fn run(ctx: &Ctx, args: &ToolsArgs) -> ToolResult {
 mod tests {
     use super::*;
 
-    /// 地图里非空行的顺序：标题、六个分类、页脚。
+    /// 地图里非空行的顺序：标题、七个分类、页脚。
     fn map_rows(text: &str) -> Vec<&str> {
         text.lines().filter(|line| !line.is_empty()).collect()
     }
@@ -358,11 +358,12 @@ mod tests {
     fn map_has_one_row_per_category() {
         let text = render_map(false, 120, None);
         let rows = map_rows(&text);
-        assert_eq!(rows.len(), 8, "应为「标题 + 六个分类 + 页脚」：\n{text}");
+        assert_eq!(rows.len(), 9, "应为「标题 + 七个分类 + 页脚」：\n{text}");
         assert!(rows[1].starts_with("仓库[repo]  adr"), "仓库行：\n{text}");
         assert!(rows[2].starts_with("文件[file]  diff"), "文件行：\n{text}");
-        assert!(rows[6].starts_with("内置[builtin]  "), "内置行：\n{text}");
-        assert!(rows[7].starts_with("fcmd info "), "页脚：\n{text}");
+        assert!(rows[6].starts_with("系统[system]  taskk"), "系统行：\n{text}");
+        assert!(rows[7].starts_with("内置[builtin]  "), "内置行：\n{text}");
+        assert!(rows[8].starts_with("fcmd info "), "页脚：\n{text}");
     }
 
     #[test]
@@ -374,7 +375,8 @@ mod tests {
         };
         assert!(position("仓库[repo]  ") < position("文件[file]  "));
         assert!(position("文件[file]  ") < position("数据[data]  "));
-        assert!(position("文本[text]  ") < position("内置[builtin]  "));
+        assert!(position("文本[text]  ") < position("系统[system]  "));
+        assert!(position("系统[system]  ") < position("内置[builtin]  "));
     }
 
     #[test]
@@ -439,10 +441,12 @@ mod tests {
         let repo = text.find("\n仓库[repo]\n").expect("缺少仓库分组");
         let file = text.find("\n文件[file]\n").expect("缺少文件分组");
         let text_group = text.find("\n文本[text]\n").expect("缺文本分组");
+        let system = text.find("\n系统[system]\n").expect("缺系统分组");
         let builtin = text.find("\n内置[builtin]\n").expect("缺少内置分组");
         assert!(repo < file, "仓库应在文件之前：\n{text}");
         assert!(file < text_group, "文件应在文本之前：\n{text}");
-        assert!(text_group < builtin, "内置应垫底：\n{text}");
+        assert!(text_group < system, "系统应在文本之后：\n{text}");
+        assert!(system < builtin, "内置应垫底：\n{text}");
         assert!(text.contains("\n  hash "), "命令应缩进两格：\n{text}");
     }
 

@@ -46,6 +46,7 @@ full = [
   "tool-rename",
   "tool-search",
   "tool-stat",
+  "tool-taskk",
   "tool-text",
   "tool-toml",
   "tool-toolchain",
@@ -85,6 +86,7 @@ tool-regex = ["dep:regex-lite"]
 tool-rename = ["dep:regex-lite"]
 tool-search = ["dep:regex-lite"]
 tool-stat = []
+tool-taskk = []
 tool-text = []
 tool-toml = []
 tool-toolchain = []

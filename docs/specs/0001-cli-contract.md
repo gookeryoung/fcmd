@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`crates/fcmd-cli/src/tools/repo/check/mod.rs`、`crates/fcmd-cli/src/tools/repo/bump.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0031](../adr/0031-user-command-library.md)、[ADR 0032](../adr/0032-multi-step-commands.md)、[ADR 0033](../adr/0033-orchestration-data-conditions-retries-exec.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0031](../adr/0031-user-command-library.md)、[ADR 0032](../adr/0032-multi-step-commands.md)、[ADR 0033](../adr/0033-orchestration-data-conditions-retries-exec.md)、[ADR 0035](../adr/0035-taskk-process-tool-and-system-category.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -51,6 +51,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `regex` | 文本 | 正则匹配、查找、替换与分割 | P1 |
 | `text` | 文本 | 文本文件行排序、去重与大小写转换 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
+| `taskk` | 系统 | 按命令名模式（前缀 / 通配）、监听端口或 PID 终止进程（`--dry-run` 预演） | P1 |
 | `cmd` | 内置 | 持久化用户命令库：`$FCMD_HOME/commands.yaml` 与 `commands/` 的 path / list / show / validate / run（进程内转派；`exec`/数据传递/条件/重试） | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
@@ -73,12 +74,12 @@ fcmd [全局开关] <工具> [工具参数]
 
 ## 命令分类与颜色
 
-- 分类 id 稳定：`repo` / `file` / `data` / `calc` / `text` / `image` / `builtin`
+- 分类 id 稳定：`repo` / `file` / `data` / `calc` / `text` / `system` / `image` / `builtin`
   （另有 `other` 只作漏登记兜底，正常构建里不出现）；中文标题只用于人读展示。
-- 展示顺序固定：仓库 → 文件 → 数据 → 计算 → 文本 → 图像 → 其他 → 内置（内置是元命令，垫底）；
+- 展示顺序固定：仓库 → 文件 → 数据 → 计算 → 文本 → 系统 → 图像 → 其他 → 内置（内置是元命令，垫底）；
   空分类不渲染，组内按名称排序。
 - 颜色只出现在人读文本；`--json` 的任何字节都不含 ANSI。
-- 只用基础 ANSI 16 色（仓库绿、文件蓝、数据黄、计算品红、文本青、图像亮品红、内置亮黑），
+- 只用基础 ANSI 16 色（仓库绿、文件蓝、数据黄、计算品红、文本青、系统亮青、图像亮品红、内置亮黑），
   颜色跟随终端主题，不用 256 色或 truecolor。
 - `auto` 判定顺序：`NO_COLOR`（非空即禁用）→ `CLICOLOR_FORCE`（非空且非 `0` 强制）→ `TERM=dumb` / stdout 非终端（无色）。
 - `--color always|never` 通过解析前预扫描生效，因此 `fcmd --help`、用法错误与工具输出用同一套策略；配置文件里的 `color` 只作用于 fcmd 自己的输出，不参与预扫描（解析前不读配置，坏配置也要能看到帮助）。
@@ -127,6 +128,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `env set` / `env unset` | 执行 | `--dry-run` | 默认 |
 | `ini set` | 执行 | `--dry-run` | 默认 |
 | `filetime set` | 执行 | `--dry-run` | 默认 |
+| `taskk` | 执行 | `--dry-run`（只列出将终止的进程，不终止） | 默认 |
 | `cmd run` | 执行 | `--dry-run`（只打印展开后的 `fcmd`/`exec` 计划，不转派也不执行外部程序） | 默认 |
 
 - 一义一名：`--dry-run` 不得表示执行，`--apply` 只表示从预演转入执行；
@@ -214,6 +216,7 @@ fcmd [全局开关] <工具> [工具参数]
 | [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`url`、`xml`、`regex`、`toml`、`yaml`、`env`、`ini`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`rand`、`date`、`conv`、`color`、`case`、`text`、`math`、`ip` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具 | `hash`、`json`、`filetime`、`which`、`search`、`rename`、`git` |
 | [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`check`、`bump`、`release`、`toolchain`、`config`、`cmd`、`completions`、`info`、`tools`、`schema` |
+| [S0006](0006-tool-contracts-system.md) | 系统工具 | `taskk` |
 
 新增工具时：在「命令树」表加一行，并把该工具的 `data` / 错误 / 退出码写进对应规格；
 信封字段与退出码本身仍以本文件为准。
@@ -240,7 +243,7 @@ fcmd [全局开关] <工具> [工具参数]
 
 - 新增工具：不改本规格的结构，在「命令树」表加一行，并在 `registry.rs` 选分类；工具级 `data` 写进
   [S0003](0003-tool-contracts-text-data.md) / [S0004](0004-tool-contracts-dev-files.md) /
-  [S0005](0005-tool-contracts-governance.md) 中对应的一份。
+  [S0005](0005-tool-contracts-governance.md) / [S0006](0006-tool-contracts-system.md) 中对应的一份。
 - `data` 内新增字段（如 `tools.category`）属兼容扩展，同轮更新本节与测试。
 - 改信封字段、退出码、全局开关：属于 S2，先改本规格 + ADR，再改代码。
 - 文案（`error.message`、帮助文本）可自由改，但 `kind` 与退出码不行。

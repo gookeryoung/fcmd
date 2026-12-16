@@ -266,7 +266,7 @@ YAML 为单文档 UTF-8（可带 BOM / CRLF）。命令名匹配 `^[a-z][a-z0-9_
 {"tools":[{"name":"hash","category":"file","about":"计算摘要：文件、目录批量或标准输入","read_only":true,"mutates":false,"usage":"fcmd hash [OPTIONS] [FILE]...","examples":["fcmd hash README.md"]}]}
 ```
 
-- 位置参数可选：`repo` / `file` / `data` / `calc` / `text` / `image` / `other` / `builtin`，只列该分类；
+- 位置参数可选：`repo` / `file` / `data` / `calc` / `text` / `system` / `image` / `other` / `builtin`，只列该分类；
   非法取值由 clap 报用法错误（退出 2）；文本模式下分类标题写作 `仓库[repo]`，方括号里就是该传的 id；
 - 与 `tools` 同一份数据与顺序（分类顺序 + 组内名称），区别只在文本模式：`info` 带一句话说明，
   `tools` 只平铺名称；
@@ -287,8 +287,8 @@ YAML 为单文档 UTF-8（可带 BOM / CRLF）。命令名匹配 `^[a-z][a-z0-9_
   说明见 `info`；
 - `--category <id>` 只列该分类，文本与 `--json` 一起生效；可选值与 `info` 的位置参数相同，非法 id 由 clap
   报用法错误（退出 2）；点名空分类时文本模式留一行「（该分类暂无工具）」、`--json` 为空数组；
-- 数组顺序与文本索引一致：先按分类（仓库 → 文件 → 数据 → 计算 → 文本 → 图像 → 内置），组内按名称；
-- `category` 是稳定 id（`repo` / `file` / `data` / `calc` / `text` / `image` / `builtin`），中文标题只用于文本模式；
+- 数组顺序与文本索引一致：先按分类（仓库 → 文件 → 数据 → 计算 → 文本 → 系统 → 图像 → 内置），组内按名称；
+- `category` 是稳定 id（完整列表见 S0001「命令分类与颜色」），中文标题只用于文本模式；
   分类口径与归属见 [ADR 0017](../adr/0017-command-categories.md)；
 - 新增字段按兼容扩展处理，不改变信封与退出码。
 
