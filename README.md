@@ -63,7 +63,9 @@ sh install.sh
 | `fcmd date` | ISO 日期加减、工作日、差值与比较（对标旧版 `calcdate`） |
 | `fcmd conv` | 长度、重量、温度与数据大小换算（对标旧版 `convtool`） |
 | `fcmd color` | HEX / RGB / HSL 颜色换算（对标旧版 `colortool`） |
+| `fcmd ascii` | 字符与 Unicode 码点互查、码点表（对标旧版 `asciitool`） |
 | `fcmd case` | snake / camel / pascal / kebab 命名风格转换（对标旧版 `casetool`） |
+| `fcmd pad` | 文本左 / 右 / 居中 / 两端对齐（对标旧版 `padtool`） |
 | `fcmd text` | 文本文件行排序、去重与大小写转换（对标旧版 `txttool`） |
 | `fcmd math` | 安全表达式求值、平方根、幂与阶乘（对标旧版 `mathtool`） |
 | `fcmd which` | 跨平台查找可执行命令路径，一次可查多个 |

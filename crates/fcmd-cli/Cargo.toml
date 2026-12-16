@@ -19,6 +19,7 @@ path = "src/main.rs"
 default = ["full"]
 # wheel 与默认二进制都走 full；只有独立二进制可以 `--no-default-features` 裁剪。
 full = [
+  "tool-ascii",
   "tool-case",
   "tool-check",
   "tool-cmd",
@@ -40,6 +41,7 @@ full = [
   "tool-ip",
   "tool-json",
   "tool-math",
+  "tool-pad",
   "tool-path",
   "tool-rand",
   "tool-regex",
@@ -59,6 +61,7 @@ full = [
 ]
 # 一个工具一个开关，名称与 clap 子命令一致。
 # `tool-tools` 只是对称写法：`tools` 命令始终编译，索引不能为空（ADR 0014 I4）。
+tool-ascii = []
 tool-case = []
 tool-check = []
 tool-cmd = ["dep:serde_yaml_ng"]
@@ -80,6 +83,7 @@ tool-ini = []
 tool-ip = []
 tool-json = []
 tool-math = []
+tool-pad = []
 tool-path = []
 tool-rand = ["dep:getrandom", "dep:base64"]
 tool-regex = ["dep:regex-lite"]

@@ -402,12 +402,26 @@ tools! {
         }
     }
     text: Text {
+        #[cfg(feature = "tool-ascii")]
+        Ascii(ascii::AsciiArgs) {
+            doc: "字符与 Unicode 码点互查、码点表",
+            read_only: true,
+            aliases: ["asciitool"],
+            examples: ["fcmd ascii char A", "fcmd ascii table"],
+        }
         #[cfg(feature = "tool-case")]
         Case(case::CaseArgs) {
             doc: "命名风格转换：snake / camel / pascal / kebab",
             read_only: true,
             aliases: ["casetool"],
             examples: ["fcmd case snake HelloWorld"],
+        }
+        #[cfg(feature = "tool-pad")]
+        Pad(pad::PadArgs) {
+            doc: "文本左 / 右 / 居中 / 两端对齐",
+            read_only: true,
+            aliases: ["padtool"],
+            examples: ["fcmd pad left hi --width 10", "fcmd pad center hi --width 10"],
         }
         #[cfg(feature = "tool-regex")]
         Regex(regex::RegexArgs) {

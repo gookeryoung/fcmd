@@ -103,6 +103,84 @@ fn case_contract_and_old_alias() {
 }
 
 #[test]
+fn ascii_contract_and_old_alias() {
+    let (code, stdout, stderr) = run(&["ascii", "char", "A", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["tool"], "ascii");
+    assert_eq!(value["data"]["action"], "char");
+    assert_eq!(value["data"]["char"], "A");
+    assert_eq!(value["data"]["code"], 65);
+    assert_eq!(value["data"]["hex"], "0x41");
+
+    let (code, stdout, stderr) = run(&["asciitool", "code", "0x41", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["action"], "code");
+    assert_eq!(value["data"]["char"], "A");
+
+    let (code, stdout, stderr) = run(&["ascii", "table", "--start", "65", "--end", "66", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["action"], "table");
+    let entries = value["data"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["code"], 65);
+    assert_eq!(entries[0]["char"], "A");
+    assert_eq!(entries[1]["hex"], "0x42");
+
+    let (code, stdout, _) = run(&["ascii", "char", "AB", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "ascii.invalid-char");
+
+    let (code, stdout, _) = run(&["ascii", "code", "0xD800", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["code"], "ascii.invalid-code");
+
+    let (code, stdout, _) = run(&["ascii", "table", "--start", "126", "--end", "65", "--json"]);
+    assert_eq!(code, 4);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["error"]["code"], "ascii.invalid-range");
+}
+
+#[test]
+fn pad_contract_and_old_alias() {
+    let (code, stdout, stderr) = run(&["pad", "left", "hi", "--width", "5", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["tool"], "pad");
+    assert_eq!(value["data"]["action"], "left");
+    assert_eq!(value["data"]["width"], 5);
+    assert_eq!(value["data"]["result"], "hi   ");
+
+    let (code, stdout, stderr) = run(&["padtool", "right", "hi", "--width", "5", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["action"], "right");
+    assert_eq!(value["data"]["result"], "   hi");
+
+    let (code, stdout, stderr) = run(&["pad", "center", "hi", "--width", "5", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["result"], " hi  ");
+
+    let (code, stdout, stderr) = run(&["pad", "justify", "a b\nc d e", "--width", "7", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(value["data"]["result"], "a     b\nc d e  ");
+
+    let (code, stdout, _) = run(&["pad", "left", "hi", "--width", "5"]);
+    assert_eq!(code, 0);
+    assert_eq!(stdout.trim_end_matches(['\r', '\n']), "hi   ");
+
+    let (code, _, _) = run(&["pad", "left", "hi", "--width", "-1"]);
+    assert_eq!(code, 2, "负宽度是用法错误");
+}
+
+#[test]
 fn text_contract_covers_sort_unique_and_case() {
     let dir = temp_work("text-contract");
     let file = dir.join("sample.txt");
