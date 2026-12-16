@@ -238,7 +238,8 @@ fcmd release --ci verify-windows
 ## 7. 已知缺口
 
 - Windows 交叉产物用 Wine + Windows embeddable Python 冒烟，不等于真实 Windows 内核/系统组件；
-  首个迁移版本需真实 Windows 复核，`cargo-xwin` 首次构建依赖微软 CRT / SDK 下载源（ADR 0022）；
+  v0.5.5 已在真实 Windows 复核 `make wheel-smoke` 与 `install.ps1`，之后 CI 冒烟作为常态门禁；
+  `cargo-xwin` 首次构建依赖微软 CRT / SDK 下载源（ADR 0022）；
 - CNB 产线产出 `manylinux_2_34`（glibc 2.34+，已按 ADR 0010 定为唯一基线）；Ubuntu 20.04 等老发行版只能从 sdist 构建；
 - PyPI 的 sdist：旧项目占用了 0.1.0–0.3.22，这些版本发不了源码包；0.4.0 起恢复（`fcmd-0.4.0.tar.gz` 已上传）；
 - aarch64 / musllinux 已接入流水线（`release-aarch64` / `release-musllinux`），首个 tag 实跑通过后才算

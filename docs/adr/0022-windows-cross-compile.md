@@ -75,9 +75,10 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build
 - CLI 新增的 `--target` 是隐藏参数，既有 `--ci wheel` / `--ci binary` 缺省行为不变；`--publish` 的
   CLI 形态、`--json` 信封与退出码不变，但语义改为「只发布 PyPI、不构建/签名/上传附件」。
 - 本机开发仍可 `make wheel` / `make binary` 自测；发版不再依赖它们。
-- 下个 tag 是首次全链路实跑：需观察 `release-windows` 的 `build`（cargo-xwin 下载 CRT/SDK）与
-  `smoke`（Wine）是否稳定；首个迁移版本另在真实 Windows 上复核一次 `make wheel-smoke` /
-  `installer-smoke`。
+- v0.5.5 是首次全链路实跑，已通过：实测暴露并修复了 bookworm 缺 `clang-cl`、Debian `wine64` 不在
+  PATH、`WINEPREFIX` 需绝对路径，以及 bookworm Wine 8 缺 `bcryptprimitives.dll`（冒烟镜像改用
+  `debian:trixie` 的 Wine 10）；首个迁移版本已在真实 Windows 上复核 `make wheel-smoke` 与
+  `install.ps1` 安装 / 运行 / 卸载。
 - 回退路径：若交叉编译流水线在迁移版本上不可用，回退为 `git revert` 本 ADR 的改动恢复本机构建；
   不保留双轨默认路径（避免两套产物来源漂移）。
 
@@ -95,9 +96,12 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build
   15 附件/5 文件文案）、`publish_without_pypi_credentials_skips_collect_publish_and_verify`、
   `cross_target_helpers_resolve_and_reject_unknown_triples`（`resolve_target` / `is_cross_compile` / `archive_spec`）。
 - 脚本语法：`bash -n scripts/ci/build-windows.sh scripts/ci/windows-smoke.sh`。
-- CI（待下个 tag 实跑）：`release-windows` 的 `build` → `smoke` → `checksum` → `sign` → `wait-release` →
-  `upload-release-assets` → `verify-release-assets` 全绿，Release 含 Windows 4 个附件。
-- 手动：真实 Windows 上对首个迁移版本的 `win_amd64` wheel 跑 `make wheel-smoke`，并对 zip 跑 `installer-smoke`。
+- CI（v0.5.5 实跑通过，2026-12-16）：`release-windows` 的 `build` → `smoke` → `checksum` → `sign` →
+  `wait-release` → `upload-release-assets` → `verify-release-assets` 全绿，Release 含 Windows 4 个附件；
+  PyPI 一次性发布 5 个文件，`release --status` 退 0。
+- 手动（v0.5.5 真机复核，2026-12-16）：真实 Windows 上 `make wheel-smoke` 通过（四路安装 + 8 个 SDK 测试 +
+  17 组同源对照）；`install.ps1` 从 CNB Release 下载、校验、安装、运行 `fcmd 0.5.5` 并卸载通过；
+  `uvx --from fcmd==0.5.5 fcmd --version` 输出 `fcmd 0.5.5`。
 - 文档：`make doc-lint` + `make constraint-check` + `make adr-check`。
 
 ## 分期
@@ -121,11 +125,14 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 已落地 | `.cnb.yml`、`scripts/ci/build-windows.sh`、`scripts/ci/windows-smoke.sh`、`crates/fcmd-cli/src/tools/release.rs` | `crates/fcmd-cli/src/tools/release.rs` 的 `mod tests` | `b71c81c` |
+| P0 实跑修复 | 已落地 | `.cnb.yml`、`scripts/ci/build-windows.sh`、`scripts/ci/windows-smoke.sh` | v0.5.5 tag 实跑 + 真机 `make wheel-smoke` / `install.ps1` | `bb7e0e4` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 已落地（`b71c81c`）；本地门禁全绿，CNB 全链路待下个 tag 实跑验证
-- 下一步：下一个 tag 观察 `release-windows` 全链路（build/smoke/verify-windows），并在真实 Windows 上复核首个迁移版本
+- 当前阶段：P0 已落地并在 v0.5.5 实跑通过（`b71c81c` + 修复 `bb7e0e4`）；Release 15 个附件齐全，
+  PyPI 5 个文件已发布，`release --status` 退 0
+- 已复核：真实 Windows `make wheel-smoke`、`install.ps1` 安装/运行/卸载、PyPI `uvx --from fcmd==0.5.5`
+- 下一步：后续发版按常态 `tag_push` 自动走 `release-windows`，无需本机编译或补传
 - 已知坑：CNB 没有 Windows 节点，MSVC 目标依赖 cargo-xwin 下载微软 SDK；bookworm 的 `clang` 包没有
   `clang-cl`，需 symlink；bookworm 的 Wine 8 缺 `bcryptprimitives.dll`，冒烟改用 `debian:trixie` 的
   Wine 10；Debian 的 `wine64` 可执行文件在 `/usr/lib/wine/wine64` 不一定在 PATH，`WINEPREFIX` 必须是
