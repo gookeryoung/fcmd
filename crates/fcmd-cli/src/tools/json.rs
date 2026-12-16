@@ -12,6 +12,8 @@ use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::tools::common::strip_bom;
+
 pub const NAME: &str = "json";
 
 #[derive(Debug, Args)]
@@ -235,11 +237,6 @@ fn read_stdin() -> Result<(String, String), FcmdError> {
                 .with_hint("检查标准输入是否可读后重试")
         })?;
     Ok(("-".to_string(), text))
-}
-
-/// UTF-8 BOM 会让 serde_json 在第一个字符就报错，先剥掉；这是编辑器常见残留。
-fn strip_bom(text: &str) -> &str {
-    text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
 #[cfg(test)]

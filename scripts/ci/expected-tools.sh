@@ -2,8 +2,8 @@
 # 默认构建（full）里应当出现在 `fcmd tools` 中的工具名，一行一个、已排序。
 #
 # 唯一真实来源是 crates/fcmd-cli/Cargo.toml：`full` feature 列表里的每个 `tool-<名字>`
-# 对应一个子命令，再加上始终编译的治理 / 索引命令——`adr` / `bump` / `release` / `info`
-# 与 `tools` 都没有 feature 开关（S0002）。脚本里不再手抄一份名单：
+# 对应一个子命令（`tools` 由占位的 `tool-tools` 带出），再加上没有 feature 开关、
+# 始终编译的 `adr` / `bump` / `release` / `info` / `schema`（S0002）。脚本里不再手抄一份名单：
 # v0.5.0 发版就是因为 wheel 冒烟里抄漏了新增的 `check`，L3 门禁红在 tag 上。
 #
 # 用法：sh scripts/ci/expected-tools.sh

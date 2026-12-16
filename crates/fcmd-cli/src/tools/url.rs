@@ -8,6 +8,8 @@ use clap::{Args, Subcommand};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
 
+use crate::tools::common::hex_value;
+
 pub const NAME: &str = "url";
 
 #[derive(Debug, Args)]
@@ -226,15 +228,6 @@ fn unsplit(parts: &UrlParts, query: &str) -> String {
         out.push_str(&parts.fragment);
     }
     out
-}
-
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }
 
 fn decode_component(raw: &str) -> Result<String, FcmdError> {

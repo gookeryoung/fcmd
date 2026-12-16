@@ -92,12 +92,13 @@ make version          # 确认所有 crate 都继承 workspace 版本
 ## 2. 门禁
 
 ```bash
-make check           # fmt + clippy + 单测 + feature 矩阵
+make check           # check-fast + cargo test（含 fmt / clippy）
+make feature-matrix  # 工具级 feature 矩阵（full / 最小 / 零工具 / 单工具）
 make wheel-smoke     # wheel 构建 + uvx / python -m / import / fcmd.api
 make installer-smoke # 安装器安装 / 卸载 / 三种拒绝路径（Linux）
 make sdist           # sdist 构建 + 必需文件校验
 make binary          # 独立二进制归档（当前平台）
-make doc-lint        # 文档链接、表格、引用
+make doc-lint        # 文档链接、锚点、表格、引用、体积
 ```
 
 全绿再往下。失败项如实写在发布说明里，不要藏。

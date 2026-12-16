@@ -3,13 +3,14 @@
 //! `format` 沿用旧版语义：把 TOML 文档转成 JSON 缩进输出，而不是重排 TOML。
 //! 这样不会丢注释，也不会因为序列化改变键顺序。
 
-use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
+
+use crate::tools::common;
 
 pub const NAME: &str = "toml";
 
@@ -119,21 +120,8 @@ pub fn run(ctx: &Ctx, args: &TomlArgs) -> ToolResult {
 }
 
 fn read_document(path: &Path) -> Result<(String, toml::Value), FcmdError> {
-    let (source, text) = if path == Path::new("-") {
-        let mut text = String::new();
-        io::stdin()
-            .lock()
-            .read_to_string(&mut text)
-            .map_err(|err| FcmdError::failure(format!("读取标准输入失败：{err}")))?;
-        ("-".to_string(), text)
-    } else {
-        let text = std::fs::read_to_string(path)
-            .map_err(|err| FcmdError::failure(format!("无法读取 {}：{err}", path.display())))?;
-        (path.display().to_string(), text)
-    };
-
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let document: toml::Value = toml::from_str(text).map_err(|err| {
+    let (source, text) = common::read_source(path)?;
+    let document: toml::Value = toml::from_str(&text).map_err(|err| {
         FcmdError::data(format!("{source} 不是合法 TOML：{err}"))
             .with_code("toml.invalid-syntax")
             .with_hint("检查表头、键名与引号是否完整后重试")

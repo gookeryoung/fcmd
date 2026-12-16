@@ -8,6 +8,8 @@ use clap::{Args, Subcommand};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
 
+use crate::tools::common::format_float;
+
 pub const NAME: &str = "math";
 
 const MAX_FACTORIAL: u32 = 20;
@@ -183,14 +185,6 @@ fn format_eval(value: f64) -> String {
     let value = if value == 0.0 { 0.0 } else { value };
     if value.fract() == 0.0 && value.abs() < 1e15 {
         format!("{value:.0}")
-    } else {
-        format!("{value}")
-    }
-}
-
-fn format_float(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{value:.1}")
     } else {
         format!("{value}")
     }

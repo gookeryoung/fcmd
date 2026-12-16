@@ -7,6 +7,8 @@ use clap::{Args, Subcommand};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
 
+use crate::tools::common;
+
 pub const NAME: &str = "date";
 
 #[derive(Debug, Args)]
@@ -159,7 +161,7 @@ fn parse_date(input: &str) -> Result<Date, FcmdError> {
     if !(1..=9999).contains(&year)
         || !(1..=12).contains(&month)
         || day == 0
-        || day > days_in_month(year, month)
+        || day > common::days_in_month(i64::from(year), month)
     {
         return Err(invalid_date(input));
     }
@@ -184,58 +186,20 @@ fn invalid_date(input: &str) -> FcmdError {
     ))
 }
 
-fn is_leap_year(year: i32) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
-
-fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        _ => 0,
-    }
-}
-
 fn format_date(date: Date) -> String {
     format!("{:04}-{:02}-{:02}", date.year, date.month, date.day)
 }
 
-/// 前推格里历日期到「1970-01-01 起的天数」，Howard Hinnant 的 `days_from_civil`。
 fn days_from_civil(date: Date) -> i64 {
-    let year = i64::from(date.year) - i64::from(date.month <= 2);
-    let era = if year >= 0 { year } else { year - 399 } / 400;
-    let year_of_era = year - era * 400;
-    let month_prime = (i64::from(date.month) + 9) % 12;
-    let day_of_year = (153 * month_prime + 2) / 5 + i64::from(date.day) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
+    common::days_from_civil(i64::from(date.year), date.month, date.day)
 }
 
 fn civil_from_days(days: i64) -> Date {
-    let shifted = days + 719_468;
-    let era = if shifted >= 0 {
-        shifted
-    } else {
-        shifted - 146_096
-    } / 146_097;
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let year = year_of_era + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_prime = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
-    let month = if month_prime < 10 {
-        month_prime + 3
-    } else {
-        month_prime - 9
-    };
+    let (year, month, day) = common::civil_from_days(days);
     Date {
-        year: (year + i64::from(month <= 2)) as i32,
-        month: month as u32,
-        day: day as u32,
+        year: year as i32,
+        month,
+        day,
     }
 }
 

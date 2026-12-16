@@ -75,10 +75,9 @@ wheel 与默认 `cargo build` 始终全量（`full`）；只有独立二进制�
 
 | feature | 作用 |
 | --- | --- |
-| `tool-doctor` / `tool-check` / `tool-hash` / `tool-json` / `tool-code` / `tool-case` / `tool-conv` / `tool-date` / `tool-path` / `tool-regex` / `tool-search` / `tool-rename` / `tool-stat` / `tool-text` / `tool-math` / `tool-toml` / `tool-which` / `tool-csv` / `tool-diff` / `tool-id` / `tool-wc` / `tool-config` / `tool-completions` / `tool-git` / `tool-toolchain` | 编译对应子命令 |
+| `full` | 聚合 `Cargo.toml` 里的全部 `tool-*` feature（每个工具一个，名字与 clap 子命令一致），默认开启 |
 | `tool-tools` | 对称写法；`tools` 命令始终编译，本 feature 不控制任何东西 |
-| — | `adr`（ADR 0015）、`bump`、`release`（ADR 0016）、`info` 与 `tools` 始终编译，没有开关 |
-| `full` | 聚合全部工具，默认开启 |
+| — | `adr`（ADR 0015）、`bump`、`release`（ADR 0016）、`info`、`schema` 与 `tools` 始终编译，没有开关 |
 
 ```bash
 # 最小构建：只留 hash、tools 与 adr
@@ -89,7 +88,7 @@ cargo build --release --no-default-features --features tool-hash,tool-tools
 `--features full`，`uvx fcmd` 的行为不随构建变化（ADR 0014 I3）。
 CI 用 `scripts/ci/check-features.sh` 同时验证 full、最小、零工具与单工具四种构建。
 期望的工具清单由 `scripts/ci/expected-tools.sh` 从 `full` feature 推导（外加始终编译的
-`adr` / `bump` / `release` / `info`），验收脚本里不再手抄名单——手抄的清单会漏，漏了就是发版红。
+`adr` / `bump` / `release` / `info` / `schema`），验收脚本里不再手抄名单——手抄的清单会漏，漏了就是发版红。
 
 ## 版本
 

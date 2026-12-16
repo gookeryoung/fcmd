@@ -20,6 +20,7 @@ pub mod check;
 pub mod code;
 #[cfg(feature = "tool-color")]
 pub mod color;
+pub(crate) mod common;
 #[cfg(feature = "tool-completions")]
 pub mod completions;
 #[cfg(feature = "tool-config")]

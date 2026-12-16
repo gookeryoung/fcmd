@@ -7,6 +7,8 @@ use clap::{Args, ValueEnum};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
 
+use crate::tools::common::format_float;
+
 pub const NAME: &str = "conv";
 
 const LENGTH_UNITS: &[(&str, f64)] = &[
@@ -286,14 +288,6 @@ fn ensure_finite(value: f64, label: &str) -> Result<(), FcmdError> {
         Ok(())
     } else {
         Err(FcmdError::data(format!("{label}不是有限数值")))
-    }
-}
-
-fn format_float(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{value:.1}")
-    } else {
-        format!("{value}")
     }
 }
 

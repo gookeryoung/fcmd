@@ -3,12 +3,14 @@
 //! 输入格式与旧版 `stattool` 一致：每行一个数字，空行与 `#` 注释行忽略。
 //! 支持文件、`-` 和管道；百分位采用线性插值（与 numpy 默认 `linear` 一致）。
 
-use std::io::{self, IsTerminal, Read};
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
+
+use crate::tools::common::{self, format_float};
 
 pub const NAME: &str = "stat";
 
@@ -172,12 +174,7 @@ fn read_text(input: &StatInput) -> Result<String, FcmdError> {
         ));
     }
 
-    let mut text = String::new();
-    io::stdin()
-        .lock()
-        .read_to_string(&mut text)
-        .map_err(|err| FcmdError::failure(format!("读取标准输入失败：{err}")))?;
-    Ok(text)
+    common::read_stdin()
 }
 
 fn parse_numbers(text: &str) -> Result<Vec<f64>, FcmdError> {
@@ -288,14 +285,6 @@ fn summarize(numbers: &[f64]) -> Result<Summary, FcmdError> {
         stddev: deviation,
         variance: spread,
     })
-}
-
-fn format_float(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{value:.1}")
-    } else {
-        format!("{value}")
-    }
 }
 
 #[cfg(test)]

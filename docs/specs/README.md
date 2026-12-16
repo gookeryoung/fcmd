@@ -34,9 +34,9 @@
 | --- | --- | --- | --- |
 | [S0001](0001-cli-contract.md) | CLI 契约 | 命令树、全局开关、退出码、JSON 信封、环境变量 | `crates/fcmd-cli/src/lib.rs`、`crates/fcmd-core/src/output.rs` |
 | [S0002](0002-distribution.md) | 分发与版本 | 发行名、wheel 矩阵、uvx 用法、版本源、Python API | `pyproject.toml`、`crates/fcmd-py/src/lib.rs` |
-| [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具契约 | `code` / `regex` / `toml` / `path` / `stat` / `wc` / `csv` / `diff` / `id` / `date` / `conv` / `case` / `text` / `math` / `ip` 的 `data` 与错误语义 | `crates/fcmd-cli/src/tools/*.rs` |
+| [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具契约 | `code` / `url` / `xml` / `regex` / `toml` / `yaml` / `env` / `ini` / `path` / `stat` / `wc` / `csv` / `diff` / `id` / `rand` / `date` / `conv` / `color` / `case` / `text` / `math` / `ip` 的 `data` 与错误语义 | `crates/fcmd-cli/src/tools/*.rs` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具契约 | `hash` / `filetime` / `json` / `which` / `search` / `rename` / `git` 的 `data` 与错误语义 | `crates/fcmd-cli/src/tools/*.rs` |
-| [S0005](0005-tool-contracts-governance.md) | 治理与发布工具契约 | `doctor` / `adr` / `check` / `bump` / `release` / `toolchain` / `config` / `completions` / `tools` 的 `data` 与错误语义 | `crates/fcmd-cli/src/tools/*.rs` |
+| [S0005](0005-tool-contracts-governance.md) | 治理与发布工具契约 | `doctor` / `adr` / `check` / `bump` / `release` / `toolchain` / `config` / `completions` / `info` / `tools` / `schema` 的 `data` 与错误语义 | `crates/fcmd-cli/src/tools/*.rs` |
 
 ## 什么时候写规格书
 

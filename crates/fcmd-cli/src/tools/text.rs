@@ -4,13 +4,15 @@
 //! 写 stdout 时只输出转换结果，不修改源文件。
 
 use std::collections::HashSet;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand, ValueEnum};
 use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
+
+use crate::tools::common;
 
 pub const NAME: &str = "text";
 
@@ -121,12 +123,7 @@ pub fn run(ctx: &Ctx, args: &TextArgs) -> ToolResult {
 
 fn read_input(path: &Path) -> Result<(String, String), FcmdError> {
     if path == Path::new("-") {
-        let mut text = String::new();
-        io::stdin()
-            .lock()
-            .read_to_string(&mut text)
-            .map_err(|err| FcmdError::failure(format!("读取标准输入失败：{err}")))?;
-        return Ok(("-".to_string(), text));
+        return Ok(("-".to_string(), common::read_stdin()?));
     }
 
     match std::fs::read_to_string(path) {

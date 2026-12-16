@@ -7,13 +7,14 @@
 //! 以及 `/@attr` 属性提取。
 
 use std::collections::HashSet;
-use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
+
+use crate::tools::common;
 
 pub const NAME: &str = "xml";
 
@@ -126,19 +127,7 @@ fn invalid_xpath(message: impl Into<String>) -> FcmdError {
 }
 
 fn read_source(path: &Path) -> Result<(String, String), FcmdError> {
-    let (source, text) = if path == Path::new("-") {
-        let mut text = String::new();
-        io::stdin()
-            .lock()
-            .read_to_string(&mut text)
-            .map_err(|err| FcmdError::failure(format!("读取标准输入失败：{err}")))?;
-        ("-".to_string(), text)
-    } else {
-        let text = std::fs::read_to_string(path)
-            .map_err(|err| FcmdError::failure(format!("无法读取 {}：{err}", path.display())))?;
-        (path.display().to_string(), text)
-    };
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let (source, text) = common::read_source(path)?;
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     Ok((source, normalized))
 }

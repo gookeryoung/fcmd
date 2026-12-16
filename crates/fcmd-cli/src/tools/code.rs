@@ -3,13 +3,15 @@
 //! 默认编码，`--decode` 解码；文本可以放在参数里，也可以从标准输入读。
 //! 解码结果按 UTF-8 解释，二进制内容请先落到文件再处理。
 
-use std::io::{self, IsTerminal, Read};
+use std::io::{self, IsTerminal};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use clap::{Args, Subcommand};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
+
+use crate::tools::common::{self, hex_value};
 
 pub const NAME: &str = "code";
 
@@ -113,7 +115,7 @@ fn emit(printer: &Printer, action: &str, decode: bool, result: String) -> ToolRe
 
 fn read_input(text: Option<&str>) -> Result<String, FcmdError> {
     match text {
-        Some("-") => read_stdin(),
+        Some("-") => common::read_stdin(),
         Some(value) => Ok(value.to_string()),
         None => {
             if io::stdin().is_terminal() {
@@ -121,18 +123,9 @@ fn read_input(text: Option<&str>) -> Result<String, FcmdError> {
                     "没有输入：传入 TEXT，或用 `-` / 管道喂数据",
                 ));
             }
-            read_stdin()
+            common::read_stdin()
         }
     }
-}
-
-fn read_stdin() -> Result<String, FcmdError> {
-    let mut text = String::new();
-    io::stdin()
-        .lock()
-        .read_to_string(&mut text)
-        .map_err(|err| FcmdError::failure(format!("读取标准输入失败：{err}")))?;
-    Ok(text)
 }
 
 fn trim_trailing_newline(text: &str) -> &str {
@@ -213,15 +206,6 @@ fn decode_url(text: &str) -> Result<String, FcmdError> {
     }
     String::from_utf8(result)
         .map_err(|err| FcmdError::data(format!("URL 解码结果不是 UTF-8: {err}")))
-}
-
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }
 
 fn escape_html(text: &str) -> String {

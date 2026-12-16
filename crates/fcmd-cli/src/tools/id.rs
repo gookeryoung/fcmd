@@ -10,6 +10,8 @@ use clap::{Args, Subcommand, ValueEnum};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
+use crate::tools::common::format_iso;
+
 pub const NAME: &str = "id";
 
 const UUID_EPOCH_OFFSET_100NS: u64 = 122_192_928_000_000_000;
@@ -229,31 +231,7 @@ fn now_unix() -> Result<u64, FcmdError> {
 }
 
 fn now_iso() -> Result<String, FcmdError> {
-    Ok(format_iso(now_unix()?))
-}
-
-fn format_iso(seconds: u64) -> String {
-    let days = (seconds / 86_400) as i64;
-    let seconds_of_day = seconds % 86_400;
-    let (year, month, day) = civil_from_days(days);
-    let hour = seconds_of_day / 3_600;
-    let minute = (seconds_of_day % 3_600) / 60;
-    let second = seconds_of_day % 60;
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
-}
-
-/// Howard Hinnant 的 civil_from_days：Unix 天数 → 公历日期（UTC）。
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let year = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if month <= 2 { year + 1 } else { year }, month, day)
+    Ok(format_iso(now_unix()? as i64))
 }
 
 #[cfg(test)]

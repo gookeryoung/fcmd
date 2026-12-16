@@ -4,12 +4,14 @@
 //! 不支持反向引用和 lookaround（Python `re` 的这两项也不在轻量引擎范围内）。
 //! 文本可以放在参数里，也可以从标准输入读。
 
-use std::io::{self, IsTerminal, Read};
+use std::io::{self, IsTerminal};
 
 use clap::{Args, Subcommand};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use regex_lite::Regex;
 use serde_json::json;
+
+use crate::tools::common;
 
 pub const NAME: &str = "regex";
 
@@ -119,7 +121,7 @@ fn compile(pattern: &str) -> Result<Regex, FcmdError> {
 
 fn read_text(text: Option<&str>) -> Result<String, FcmdError> {
     match text {
-        Some("-") => read_stdin(),
+        Some("-") => common::read_stdin(),
         Some(value) => Ok(value.to_string()),
         None => {
             if io::stdin().is_terminal() {
@@ -127,18 +129,9 @@ fn read_text(text: Option<&str>) -> Result<String, FcmdError> {
                     "没有输入：传入 TEXT，或用 `-` / 管道喂数据",
                 ));
             }
-            read_stdin()
+            common::read_stdin()
         }
     }
-}
-
-fn read_stdin() -> Result<String, FcmdError> {
-    let mut text = String::new();
-    io::stdin()
-        .lock()
-        .read_to_string(&mut text)
-        .map_err(|err| FcmdError::failure(format!("读取标准输入失败：{err}")))?;
-    Ok(text)
 }
 
 fn emit_match(printer: &Printer, regex: &Regex, text: &str) -> ToolResult {

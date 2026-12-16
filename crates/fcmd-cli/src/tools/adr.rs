@@ -12,6 +12,8 @@ use fcmd_core::style::Style;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
+use crate::tools::common::strip_bom;
+
 pub const NAME: &str = "adr";
 
 /// 不是 ADR 的两份说明文件。
@@ -410,10 +412,6 @@ fn display_path(root: &Path, path: &Path) -> String {
 }
 
 // ---------------------------------------------------------------- Markdown 解析
-
-fn strip_bom(text: &str) -> &str {
-    text.strip_prefix('\u{feff}').unwrap_or(text)
-}
 
 /// 二级标题匹配：`## 落地状态` / `## 交接（…）`。`###` 不算。
 fn h2_heading(line: &str) -> Option<&str> {

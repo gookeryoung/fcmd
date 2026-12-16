@@ -3,7 +3,6 @@
 //! 只解析单个 YAML 文档；映射里的标量键转成字符串后作为 JSON 对象键，
 //! 标签（`!Tag`）保留其底层值，非有限数字无法表示为 JSON 时按数据错误处理。
 
-use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
@@ -11,6 +10,8 @@ use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::{Map, Number as JsonNumber, Value as JsonValue, json};
 use serde_yaml_ng::Value as YamlValue;
+
+use crate::tools::common;
 
 pub const NAME: &str = "yaml";
 
@@ -117,21 +118,8 @@ pub fn run(ctx: &Ctx, args: &YamlArgs) -> ToolResult {
 }
 
 fn read_document(path: &Path) -> Result<(String, YamlValue), FcmdError> {
-    let (source, text) = if path == Path::new("-") {
-        let mut text = String::new();
-        io::stdin()
-            .lock()
-            .read_to_string(&mut text)
-            .map_err(|err| FcmdError::failure(format!("读取标准输入失败：{err}")))?;
-        ("-".to_string(), text)
-    } else {
-        let text = std::fs::read_to_string(path)
-            .map_err(|err| FcmdError::failure(format!("无法读取 {}：{err}", path.display())))?;
-        (path.display().to_string(), text)
-    };
-
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let document: YamlValue = serde_yaml_ng::from_str(text).map_err(|err| {
+    let (source, text) = common::read_source(path)?;
+    let document: YamlValue = serde_yaml_ng::from_str(&text).map_err(|err| {
         FcmdError::data(format!("{source} 不是合法 YAML：{err}"))
             .with_code("yaml.invalid-syntax")
             .with_hint("检查 YAML 缩进、冒号后空格与括号是否配对后重试")
