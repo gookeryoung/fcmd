@@ -1,6 +1,6 @@
 # ADR 0028: 错误自纠：稳定 `error.code` 与可执行 `error.hint`
 
-Status: Proposed
+Status: Implemented
 Date: 2026-12-16
 Related: `crates/fcmd-core/src/error.rs`、`crates/fcmd-core/src/output.rs`、各 `crates/fcmd-cli/src/tools/*.rs`、[S0001](../specs/0001-cli-contract.md)、[ADR 0012](0012-cli-output-contract.md)、[ADR 0018](0018-check-failed-exit-code.md)
 
@@ -106,12 +106,12 @@ impl FcmdError {
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 未开始 | — | — | — |
-| P1 | 未开始 | — | — | — |
+| P0 | 已落地 | `crates/fcmd-core/src/error.rs`、`crates/fcmd-core/src/output.rs`、`docs/specs/0001-cli-contract.md` | `crates/fcmd-core/src/error.rs`、`crates/fcmd-core/src/output.rs` | `2b7e1c1` |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/`（yaml / json / toml / search / check / adr / release / config）、`crates/fcmd-core/src/config.rs`、`docs/specs/0003-tool-contracts-text-data.md`、`docs/specs/0004-tool-contracts-dev-files.md`、`docs/specs/0005-tool-contracts-governance.md` | `crates/fcmd-cli/tests/cli_e2e.rs`（`error_envelope_code_and_hint_for_key_tools`、`error_envelope_without_code_keeps_old_shape`） | `2b7e1c1` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：等待人工评审（Proposed）
-- 已完成：现状问题梳理、字段形状与 code / hint 口径草案
-- 下一步：人工评审通过后先改 S0001 与 `fcmd-core` 的 `FcmdError` / `ErrorBody`，再按 P1 清单逐工具迁移并补 E2E
-- 已知坑：字段必须可选且缺省省略，否则破坏旧错误信封；clap 用法错误不注入该字段；hint 不可写成多行教程或包含敏感信息；`code` 一旦发布不可重命名或改义
+- 当前阶段：已落地（Implemented）；P0 与 P1 全部完成（2026-12-16 用户确认依次完成 0027–0030）
+- 已完成：`FcmdError` 增加 `with_code` / `with_hint` 可选字段；`ErrorBody` 按 `kind`、`message`、`code`、`hint`、`details` 顺序序列化、缺省省略；文本模式在错误行后输出 `提示：<hint>`；高频工具迁移 40 余个 code 与对应 hint；S0001 与 S0003 / S0004 / S0005 同轮更新
+- 下一步：后续新增错误路径优先调用 `with_code`（命名 `<tool>.<reason>`，发布后只增不改）；需要结构化下一步动作时另走 `details` 提案
+- 已知坑：字段必须可选且缺省省略，否则破坏旧错误信封；clap 用法错误不注入该字段；hint 不可写成多行教程或包含敏感信息；`code` 一旦发布不可重命名或改义；`bump` 与 `release` 共用函数中的未分类错误保持无 code
