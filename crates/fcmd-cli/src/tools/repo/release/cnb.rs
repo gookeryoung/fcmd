@@ -90,7 +90,7 @@ pub(super) fn env_value(name: &str) -> Option<String> {
 }
 
 pub(super) fn git_remote_url(root: &Path, remote: &str) -> Result<String, FcmdError> {
-    let output = gitops::run_git(root, &["remote", "get-url", remote])?;
+    let output = gitops::run_git(root, ["remote", "get-url", remote])?;
     if !output.success() {
         return Err(FcmdError::precondition(format!(
             "读不到远端 {remote}：{}",

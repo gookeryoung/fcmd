@@ -4,7 +4,7 @@ use super::*;
 
 /// 未指定 `--remote` 时的默认远端：`cnb`（本仓库群的主远端）> `origin` > 唯一远端。
 pub(super) fn detect_remote(root: &Path) -> Option<String> {
-    let output = gitops::run_git(root, &["remote"]).ok()?;
+    let output = gitops::run_git(root, ["remote"]).ok()?;
     if !output.success() {
         return None;
     }
@@ -21,7 +21,7 @@ pub(super) fn detect_remote(root: &Path) -> Option<String> {
 }
 
 pub(super) fn ensure_git_repo(root: &Path) -> Result<(), FcmdError> {
-    let output = gitops::run_git(root, &["rev-parse", "--is-inside-work-tree"])?;
+    let output = gitops::run_git(root, ["rev-parse", "--is-inside-work-tree"])?;
     if output.success() && String::from_utf8_lossy(&output.stdout).trim() == "true" {
         Ok(())
     } else {
@@ -33,11 +33,11 @@ pub(super) fn ensure_git_repo(root: &Path) -> Result<(), FcmdError> {
 }
 
 pub(super) fn git_branch(root: &Path) -> Result<String, FcmdError> {
-    let symbolic = gitops::run_git(root, &["symbolic-ref", "--short", "HEAD"])?;
+    let symbolic = gitops::run_git(root, ["symbolic-ref", "--short", "HEAD"])?;
     if symbolic.success() {
         return Ok(String::from_utf8_lossy(&symbolic.stdout).trim().to_string());
     }
-    let detached = gitops::run_git(root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    let detached = gitops::run_git(root, ["rev-parse", "--abbrev-ref", "HEAD"])?;
     if detached.success() {
         return Ok(String::from_utf8_lossy(&detached.stdout).trim().to_string());
     }
@@ -45,7 +45,7 @@ pub(super) fn git_branch(root: &Path) -> Result<String, FcmdError> {
 }
 
 pub(super) fn git_dirty(root: &Path) -> Result<usize, FcmdError> {
-    let output = gitops::run_git(root, &["status", "--porcelain"])?;
+    let output = gitops::run_git(root, ["status", "--porcelain"])?;
     if !output.success() {
         return Err(FcmdError::precondition(format!(
             "git status 失败：{}",
@@ -59,7 +59,7 @@ pub(super) fn git_dirty(root: &Path) -> Result<usize, FcmdError> {
 }
 
 pub(super) fn tag_exists(root: &Path, tag: &str) -> Result<bool, FcmdError> {
-    let output = gitops::run_git(root, &["tag", "-l", tag])?;
+    let output = gitops::run_git(root, ["tag", "-l", tag])?;
     if !output.success() {
         return Err(FcmdError::precondition(format!(
             "git tag -l 失败：{}",
@@ -71,8 +71,8 @@ pub(super) fn tag_exists(root: &Path, tag: &str) -> Result<bool, FcmdError> {
 
 /// tag 是否已经指向当前提交：是的话 `--apply` 重跑可以直接复用，不重复打。
 pub(super) fn tag_points_head(root: &Path, tag: &str) -> Result<bool, FcmdError> {
-    let tag_commit = gitops::run_git(root, &["rev-list", "-n", "1", tag])?;
-    let head = gitops::run_git(root, &["rev-parse", "HEAD"])?;
+    let tag_commit = gitops::run_git(root, ["rev-list", "-n", "1", tag])?;
+    let head = gitops::run_git(root, ["rev-parse", "HEAD"])?;
     if !tag_commit.success() || !head.success() {
         return Ok(false);
     }
@@ -92,7 +92,7 @@ pub(super) fn remote_snapshot(
     branch: &str,
     tag: &str,
 ) -> Result<RemoteState, String> {
-    let fetch = gitops::run_git(root, &["fetch", remote, "--tags", "--quiet"])
+    let fetch = gitops::run_git(root, ["fetch", remote, "--tags", "--quiet"])
         .map_err(|err| err.to_string())?;
     if !fetch.success() {
         return Err(format!(
@@ -104,7 +104,7 @@ pub(super) fn remote_snapshot(
     let upstream = format!("{remote}/{branch}");
     let counts = gitops::run_git(
         root,
-        &[
+        [
             "rev-list",
             "--left-right",
             "--count",
@@ -126,7 +126,7 @@ pub(super) fn remote_snapshot(
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
 
-    let tags = gitops::run_git(root, &["ls-remote", "--tags", remote, tag])
+    let tags = gitops::run_git(root, ["ls-remote", "--tags", remote, tag])
         .map_err(|err| err.to_string())?;
     if !tags.success() {
         return Err(format!(
@@ -157,7 +157,7 @@ pub(super) fn git_commit(root: &Path, paths: &[String], message: &str) -> Result
             gitops::output_summary(&added)
         )));
     }
-    let staged = gitops::run_git(root, &["diff", "--cached", "--quiet"])?;
+    let staged = gitops::run_git(root, ["diff", "--cached", "--quiet"])?;
     match staged.code {
         Some(0) => return Ok(false),
         Some(1) => {}
@@ -168,7 +168,7 @@ pub(super) fn git_commit(root: &Path, paths: &[String], message: &str) -> Result
             )));
         }
     }
-    let committed = gitops::run_git(root, &["commit", "-m", message])?;
+    let committed = gitops::run_git(root, ["commit", "-m", message])?;
     if !committed.success() {
         return Err(FcmdError::failure(format!(
             "git commit 失败：{}",
@@ -180,7 +180,7 @@ pub(super) fn git_commit(root: &Path, paths: &[String], message: &str) -> Result
 
 pub(super) fn git_tag(root: &Path, tag: &str) -> Result<(), FcmdError> {
     let message = format!("release {tag}");
-    let output = gitops::run_git(root, &["tag", "-a", tag, "-m", &message])?;
+    let output = gitops::run_git(root, ["tag", "-a", tag, "-m", &message])?;
     if !output.success() {
         return Err(FcmdError::failure(format!(
             "git tag 失败：{}",

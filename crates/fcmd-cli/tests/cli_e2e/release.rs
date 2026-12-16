@@ -1,0 +1,424 @@
+//! 版本与发版：bump 与 release 的预演、同步、说明与 speeda 画像。
+
+use crate::common::*;
+use std::process::Command;
+
+#[test]
+fn bump_defaults_to_next_patch_and_syncs_lock() {
+    let root = release_fixture("bump-default");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) = run(&["bump", "--root", root_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "bump");
+    assert_eq!(value["data"]["from"], "0.1.0");
+    assert_eq!(value["data"]["to"], "0.1.1");
+    assert_eq!(value["data"]["dry_run"], false);
+    let files: Vec<&str> = value["data"]["files"]
+        .as_array()
+        .expect("files 不是数组")
+        .iter()
+        .map(|item| item.as_str().expect("files 元素不是字符串"))
+        .collect();
+    assert_eq!(files, ["Cargo.toml", "Cargo.lock"]);
+
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(cargo.contains("version = \"0.1.1\""));
+    let lock = std::fs::read_to_string(root.join("Cargo.lock")).expect("读 Cargo.lock");
+    assert!(lock.contains("name = \"fcmd-core\"\nversion = \"0.1.1\""));
+}
+
+#[test]
+fn bump_explicit_version_dry_run_does_not_write() {
+    let root = release_fixture("bump-dry-run");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) =
+        run(&["bump", "1.2.3", "--root", root_text, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["from"], "0.1.0");
+    assert_eq!(value["data"]["to"], "1.2.3");
+    assert_eq!(value["data"]["dry_run"], true);
+    assert_eq!(
+        value["data"]["files"].as_array().map(Vec::len),
+        Some(2),
+        "预演应列出 Cargo.toml 与 Cargo.lock"
+    );
+
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(cargo.contains("version = \"0.1.0\""), "预演不能写盘");
+    let lock = std::fs::read_to_string(root.join("Cargo.lock")).expect("读 Cargo.lock");
+    assert!(lock.contains("version = \"0.1.0\""), "预演不能写盘");
+}
+
+#[test]
+fn bump_rejects_downgrade_without_force() {
+    let root = release_fixture("bump-downgrade");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, _) = run(&["bump", "0.0.9", "--root", root_text, "--json"]);
+    assert_eq!(code, 4, "降级是数据错误");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "bump");
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn release_plans_fixture_project() {
+    let root = release_fixture("plan");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&["release", "--root", root_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "release");
+    assert_eq!(value["data"]["project"], "fcmd");
+    assert_eq!(value["data"]["stage"], "plan");
+    assert_eq!(value["data"]["version"]["from"], "0.1.0");
+    assert_eq!(value["data"]["version"]["to"], "0.1.1");
+    assert_eq!(value["data"]["steps"][0]["id"], "bump");
+    assert_eq!(value["data"]["steps"][0]["status"], "planned");
+    let checks = value["data"]["checks"].as_array().expect("checks 不是数组");
+    assert!(
+        checks
+            .iter()
+            .any(|check| check["id"] == "tag" && check["level"] == "ok"),
+        "tag 预检应通过：{checks:?}"
+    );
+}
+
+#[test]
+fn release_check_runs_prechecks_without_plan() {
+    let root = release_fixture("check");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&["release", "--root", root_text, "--check", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "release");
+    assert_eq!(value["data"]["stage"], "check");
+    assert_eq!(value["data"]["version"]["from"], "0.1.0");
+    assert_eq!(value["data"]["version"]["to"], "0.1.1");
+    assert_eq!(value["data"]["steps"], serde_json::json!([]));
+    assert_eq!(value["data"]["next"], serde_json::json!([]));
+    let checks = value["data"]["checks"].as_array().expect("checks 不是数组");
+    assert!(
+        checks
+            .iter()
+            .any(|check| check["id"] == "project" && check["level"] == "ok"),
+        "check 也要跑完整预检：{checks:?}"
+    );
+}
+
+#[test]
+fn release_check_rejects_apply() {
+    let root = release_fixture("check-conflict");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, _, stderr) = run(&["release", "--root", root_text, "--check", "--apply"]);
+    assert_eq!(code, 2, "stderr：{stderr}");
+    assert!(
+        stderr.contains("--check"),
+        "stderr 应点名冲突参数：{stderr}"
+    );
+}
+
+#[test]
+fn release_check_reports_blocking_precondition() {
+    let root = release_fixture("check-blocked");
+    std::fs::write(
+        root.join("Cargo.lock"),
+        "[[package]]\nname = \"fcmd-core\"\nversion = \"0.0.9\"\n",
+    )
+    .expect("写 Cargo.lock");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, _) = run(&["release", "--root", root_text, "--check", "--json"]);
+    assert_eq!(code, 3);
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["error"]["kind"], "precondition");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert!(
+        details.iter().any(|detail| detail["id"] == "version"),
+        "version 预检应进入 details：{details:?}"
+    );
+}
+
+#[test]
+fn release_apply_runs_every_step() {
+    let root = release_fixture("apply");
+    commit_all(&root, "chore: init");
+    commit_all(&root, "feat(cli): 新增 demo 子命令");
+    commit_all(&root, "fix(cli): 修正 demo 的空输入");
+    commit_all(&root, "docs(adr): 回填 demo 落地状态");
+    let bare = add_bare_remote(&root, "apply");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        root_text,
+        "--apply",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["stage"], "apply");
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    for id in ["bump", "notes", "commit", "tag", "push"] {
+        let step = steps
+            .iter()
+            .find(|step| step["id"] == id)
+            .unwrap_or_else(|| panic!("缺少 {id} 步骤"));
+        assert_eq!(step["status"], "done", "{id} 未执行：{step:?}");
+    }
+    let gates = steps
+        .iter()
+        .find(|step| step["id"] == "gates")
+        .expect("缺少 gates 步骤");
+    assert_eq!(gates["status"], "skipped", "--no-gates 应跳过门禁");
+
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(
+        cargo.contains("version = \"0.1.1\""),
+        "Cargo.toml 未升级：{cargo}"
+    );
+    let lock = std::fs::read_to_string(root.join("Cargo.lock")).expect("读 Cargo.lock");
+    assert!(
+        lock.contains("version = \"0.1.1\""),
+        "Cargo.lock 未升级：{lock}"
+    );
+    let notes =
+        std::fs::read_to_string(root.join("docs/releases/v0.1.1.md")).expect("缺少发布说明");
+    assert!(
+        notes.contains("fcmd:release-draft"),
+        "说明应是自动草稿：{notes}"
+    );
+    assert!(
+        notes.contains("- **cli**：新增 demo 子命令"),
+        "草稿没收集到 feat：{notes}"
+    );
+    assert!(
+        notes.contains("- **cli**：修正 demo 的空输入"),
+        "草稿没收集到 fix：{notes}"
+    );
+    assert!(
+        !notes.contains("fcmd:release-skeleton"),
+        "有提交时不该退回骨架：{notes}"
+    );
+    assert!(
+        !notes.contains("chore(release)"),
+        "发版提交不该进说明：{notes}"
+    );
+    assert!(notes.contains("items=4"), "草稿条数不对：{notes}");
+
+    let subject = Command::new("git")
+        .args(["log", "-1", "--format=%s"])
+        .current_dir(&root)
+        .output()
+        .expect("读提交信息");
+    assert_eq!(
+        String::from_utf8_lossy(&subject.stdout).trim(),
+        "chore(release): v0.1.1"
+    );
+    let status = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(&root)
+        .output()
+        .expect("读工作区状态");
+    assert!(
+        String::from_utf8_lossy(&status.stdout).trim().is_empty(),
+        "提交后工作区应干净：{}",
+        String::from_utf8_lossy(&status.stdout)
+    );
+
+    let remote_tags = Command::new("git")
+        .arg(format!("--git-dir={}", bare.display()))
+        .args(["tag", "-l"])
+        .output()
+        .expect("读远端 tag");
+    assert!(
+        String::from_utf8_lossy(&remote_tags.stdout).contains("v0.1.1"),
+        "远端没有收到 tag：{}",
+        String::from_utf8_lossy(&remote_tags.stdout)
+    );
+}
+
+#[test]
+fn release_notes_refresh_fills_skeleton() {
+    let root = release_fixture("notes-refresh");
+    commit_all(&root, "feat(cli): 新增 demo 子命令");
+    std::fs::create_dir_all(root.join("docs/releases")).expect("建说明目录");
+    std::fs::write(
+        root.join("docs/releases/v0.1.1.md"),
+        "# v0.1.1\n\n一句话概括这个版本。\n\n<!-- fcmd:release-skeleton 写完删掉本行。-->\n",
+    )
+    .expect("预置骨架");
+    commit_all(&root, "docs: 预置说明骨架");
+    add_bare_remote(&root, "notes-refresh");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        root_text,
+        "--apply",
+        "--no-gates",
+        "--notes-refresh",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let notes = std::fs::read_to_string(root.join("docs/releases/v0.1.1.md")).expect("缺说明");
+    assert!(
+        notes.contains("fcmd:release-draft"),
+        "应刷新成草稿：{notes}"
+    );
+    assert!(
+        notes.contains("- **cli**：新增 demo 子命令"),
+        "没收集到 feat：{notes}"
+    );
+    assert!(
+        !notes.contains("fcmd:release-skeleton"),
+        "旧骨架标记应消失：{notes}"
+    );
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let step = value["data"]["steps"]
+        .as_array()
+        .expect("steps 不是数组")
+        .iter()
+        .find(|step| step["id"] == "notes")
+        .expect("缺少 notes 步骤");
+    assert_eq!(step["status"], "done");
+    assert!(
+        step["detail"].as_str().unwrap_or("").contains("刷新"),
+        "notes 步骤应说明是刷新：{step:?}"
+    );
+}
+
+#[test]
+fn release_unknown_project_is_precondition() {
+    let root = temp_home("dev-unknown");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, _) = run(&["release", "--root", root_text, "--json"]);
+    assert_eq!(code, 3, "未知项目是前置条件错误");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "release");
+    assert_eq!(value["error"]["kind"], "precondition");
+    let message = value["error"]["message"].as_str().expect("缺少 message");
+    assert!(
+        message.contains("既不是 fcmd 也不是 speeda"),
+        "实际：{message}"
+    );
+}
+
+#[test]
+fn release_speeda_syncs_every_version_location() {
+    let root = speeda_fixture("sync");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        root_text,
+        "--version",
+        "0.2.0",
+        "--apply",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["project"], "speeda");
+    for rel in [
+        "Cargo.toml",
+        "Cargo.lock",
+        "apps/desktop/src-tauri/Cargo.toml",
+        "apps/desktop/src-tauri/Cargo.lock",
+        "apps/desktop/package.json",
+        "apps/desktop/src-tauri/tauri.conf.json",
+    ] {
+        let text = std::fs::read_to_string(root.join(rel)).expect("读版本文件");
+        assert!(text.contains("0.2.0"), "{rel} 未升级：{text}");
+    }
+    let app = std::fs::read_to_string(root.join("apps/desktop/src/App.svelte")).expect("读界面");
+    assert!(app.contains("v0.2.0"), "界面版本文案未升级：{app}");
+    // README 的下载链接属于人工步骤，工具不碰。
+    let readme = std::fs::read_to_string(root.join("README.md")).expect("读 README");
+    assert!(readme.contains("v0.1.0"), "README 不应被自动改写：{readme}");
+}
+
+#[test]
+fn release_prefers_cnb_remote() {
+    let root = release_fixture("remote");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let status = Command::new("git")
+        .args(["remote", "add", "cnb", "https://example.invalid/x.git"])
+        .current_dir(&root)
+        .status()
+        .expect("无法执行 git remote add");
+    assert!(status.success(), "git remote add 失败");
+
+    let (code, stdout, stderr) = run(&["release", "--root", root_text, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    let push = steps
+        .iter()
+        .find(|step| step["id"] == "push")
+        .expect("缺少 push 步骤");
+    let detail = push["detail"].as_str().expect("缺少 detail");
+    assert!(detail.starts_with("cnb 的"), "默认远端应是 cnb：{detail}");
+}
+
+#[test]
+fn release_speeda_apply_stops_at_commit() {
+    let root = speeda_fixture("commit");
+    commit_all(&root, "chore: init");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        root_text,
+        "--version",
+        "0.2.0",
+        "--apply",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    for id in ["bump", "notes", "commit"] {
+        let step = steps
+            .iter()
+            .find(|step| step["id"] == id)
+            .unwrap_or_else(|| panic!("缺少 {id} 步骤"));
+        assert_eq!(step["status"], "done", "{id} 未执行：{step:?}");
+    }
+    for id in ["tag", "push"] {
+        let step = steps
+            .iter()
+            .find(|step| step["id"] == id)
+            .unwrap_or_else(|| panic!("缺少 {id} 步骤"));
+        assert_eq!(step["status"], "skipped", "{id} 应留给 make release");
+    }
+
+    let tags = Command::new("git")
+        .args(["tag", "-l"])
+        .current_dir(&root)
+        .output()
+        .expect("读 tag");
+    assert!(
+        String::from_utf8_lossy(&tags.stdout).trim().is_empty(),
+        "speeda 不应有本地 tag：{}",
+        String::from_utf8_lossy(&tags.stdout)
+    );
+}

@@ -138,11 +138,7 @@ pub fn run(ctx: &Ctx, args: &DateArgs) -> ToolResult {
 }
 
 fn emit(printer: &Printer, data: serde_json::Value, text: &str) {
-    if printer.is_json() {
-        printer.data(&data);
-    } else {
-        printer.line(text);
-    }
+    printer.emit(&data, |printer| printer.line(text));
 }
 
 fn parse_date(input: &str) -> Result<Date, FcmdError> {

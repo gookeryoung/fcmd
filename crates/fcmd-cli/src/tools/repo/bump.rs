@@ -41,35 +41,31 @@ pub fn run(ctx: &Ctx, args: &BumpArgs) -> ToolResult {
         args.force,
     )?;
 
-    if printer.is_json() {
-        printer.data(&outcome);
-        return Ok(());
-    }
-
-    let prefix = if outcome.dry_run { "[dry-run] " } else { "" };
-    if outcome.from == outcome.to {
-        printer.line(format!("{prefix}版本已是 {}", outcome.to));
-    } else {
-        printer.line(format!("{prefix}bump {} -> {}", outcome.from, outcome.to));
-    }
-
-    if outcome.files.is_empty() {
-        printer.line("没有需要改写的版本落点");
-    } else {
-        let label = if outcome.dry_run {
-            "将改写"
+    printer.emit(&outcome, |printer| {
+        let prefix = if outcome.dry_run { "[dry-run] " } else { "" };
+        if outcome.from == outcome.to {
+            printer.line(format!("{prefix}版本已是 {}", outcome.to));
         } else {
-            "已改写"
-        };
-        printer.line(format!("{label}：{}", outcome.files.join("、")));
-    }
+            printer.line(format!("{prefix}bump {} -> {}", outcome.from, outcome.to));
+        }
 
-    if !outcome.dry_run && outcome.project == "fcmd" && !outcome.files.is_empty() {
-        printer.line(format!(
-            "下一步：补 docs/releases/v{}.md，再按 docs/releasing.md 发版。",
-            outcome.to
-        ));
-    }
+        if outcome.files.is_empty() {
+            printer.line("没有需要改写的版本落点");
+        } else {
+            let label = if outcome.dry_run {
+                "将改写"
+            } else {
+                "已改写"
+            };
+            printer.line(format!("{label}：{}", outcome.files.join("、")));
+        }
 
+        if !outcome.dry_run && outcome.project == "fcmd" && !outcome.files.is_empty() {
+            printer.line(format!(
+                "下一步：补 docs/releases/v{}.md，再按 docs/releasing.md 发版。",
+                outcome.to
+            ));
+        }
+    });
     Ok(())
 }

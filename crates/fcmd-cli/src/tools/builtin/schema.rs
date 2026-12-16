@@ -211,11 +211,7 @@ fn render_tool(tool: &ToolSchema, depth: usize, out: &mut String) {
 pub fn run(ctx: &Ctx, args: &SchemaArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let report = report(args.tool.as_deref())?;
-    if printer.is_json() {
-        printer.data(&report);
-    } else {
-        printer.block(&render_text(&report));
-    }
+    printer.emit(&report, |printer| printer.block(&render_text(&report)));
     Ok(())
 }
 

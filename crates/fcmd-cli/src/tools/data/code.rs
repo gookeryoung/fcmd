@@ -101,15 +101,12 @@ pub fn run(ctx: &Ctx, args: &CodeArgs) -> ToolResult {
 }
 
 fn emit(printer: &Printer, action: &str, decode: bool, result: String) -> ToolResult {
-    if printer.is_json() {
-        printer.data(&json!({
-            "action": action,
-            "decode": decode,
-            "result": result,
-        }));
-    } else {
-        printer.line(result);
-    }
+    let data = json!({
+        "action": action,
+        "decode": decode,
+        "result": &result,
+    });
+    printer.emit(&data, |printer| printer.line(result));
     Ok(())
 }
 

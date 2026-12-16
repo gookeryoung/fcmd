@@ -89,7 +89,7 @@ pub(super) fn draft_items(text: &str) -> usize {
 pub(super) fn last_release_tag(root: &Path) -> Option<String> {
     let output = gitops::run_git(
         root,
-        &["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
+        ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
     )
     .ok()?;
     if !output.success() {
@@ -100,7 +100,7 @@ pub(super) fn last_release_tag(root: &Path) -> Option<String> {
 }
 
 pub(super) fn shallow_repo(root: &Path) -> bool {
-    gitops::run_git(root, &["rev-parse", "--is-shallow-repository"])
+    gitops::run_git(root, ["rev-parse", "--is-shallow-repository"])
         .ok()
         .filter(|output| output.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).trim() == "true")
@@ -128,7 +128,7 @@ pub(super) fn collect_commits(root: &Path, baseline: Option<&str>) -> Vec<Commit
         .unwrap_or_else(|| "HEAD".to_string());
     let output = match gitops::run_git(
         root,
-        &["log", "--no-merges", "--format=%h%x1f%s%x1f%b%x1e", &range],
+        ["log", "--no-merges", "--format=%h%x1f%s%x1f%b%x1e", &range],
     ) {
         Ok(output) if output.success() => output,
         _ => return Vec::new(),

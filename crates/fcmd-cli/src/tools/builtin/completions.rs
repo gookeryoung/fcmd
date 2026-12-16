@@ -31,13 +31,16 @@ pub fn run(ctx: &Ctx, args: &CompletionsArgs) -> ToolResult {
     let mut buffer = Vec::new();
     generate(args.shell, &mut command, "fcmd", &mut buffer);
 
-    if printer.is_json() {
-        printer.data(&Report {
+    printer.emit(
+        &Report {
             shell: args.shell.to_string(),
             script: String::from_utf8_lossy(&buffer).into_owned(),
-        });
-    } else if !ctx.quiet {
-        let _ = std::io::stdout().write_all(&buffer);
-    }
+        },
+        |_| {
+            if !ctx.quiet {
+                let _ = std::io::stdout().write_all(&buffer);
+            }
+        },
+    );
     Ok(())
 }

@@ -132,6 +132,18 @@ impl Printer {
         }
     }
 
+    /// 按输出模式二选一：`--json` 时写成功信封，否则把输出交给 `text` 闭包。
+    ///
+    /// 用于把一个动作的「结构化结果 + 人读文本」放在同一处，避免各工具重复写
+    /// `if printer.is_json() { printer.data(...); return Ok(()); }` 分支。
+    pub fn emit<T: Serialize>(&self, data: &T, text: impl FnOnce(&Printer)) {
+        if self.json {
+            self.data(data);
+        } else {
+            text(self);
+        }
+    }
+
     /// 一行给人看的正文。
     pub fn line(&self, message: impl AsRef<str>) {
         if self.quiet || self.json {
@@ -250,6 +262,30 @@ mod tests {
         printer.line("不会输出");
         printer.ok("不会输出");
         printer.block("不会输出\n");
+    }
+
+    #[test]
+    fn emit_picks_json_or_text_branch() {
+        let json_ctx = Ctx::without_config(true, false, 0, Some(crate::context::ColorMode::Never));
+        let ((), lines) = capture_json(|| {
+            let printer = Printer::new(&json_ctx, "hash");
+            printer.emit(&serde_json::json!({"items": [1]}), |_| {
+                panic!("--json 分支不该调用文本闭包");
+            });
+        });
+        assert_eq!(lines.len(), 1);
+        let value: serde_json::Value = serde_json::from_str(lines[0].trim()).expect("成功信封");
+        assert_eq!(value["tool"], "hash");
+        assert_eq!(value["data"]["items"], serde_json::json!([1]));
+
+        let text_ctx = Ctx::without_config(false, false, 0, Some(crate::context::ColorMode::Never));
+        let printer = Printer::new(&text_ctx, "hash");
+        let mut called = false;
+        printer.emit(&serde_json::json!({"items": [1]}), |printer| {
+            assert!(!printer.is_json());
+            called = true;
+        });
+        assert!(called);
     }
 
     #[test]

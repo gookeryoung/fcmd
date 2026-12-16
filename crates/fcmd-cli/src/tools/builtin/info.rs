@@ -24,20 +24,18 @@ pub struct InfoArgs {
 
 pub fn run(ctx: &Ctx, args: &InfoArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
-    if printer.is_json() {
-        if args.brief {
-            printer.data(&list::info_brief_report(args.category));
-        } else {
-            printer.data(&list::info_report(args.category));
-        }
-    } else if args.brief {
-        printer.block(&list::render_map(
-            ctx.color,
-            list::terminal_width(),
-            args.category,
-        ));
+    if args.brief {
+        printer.emit(&list::info_brief_report(args.category), |printer| {
+            printer.block(&list::render_map(
+                ctx.color,
+                list::terminal_width(),
+                args.category,
+            ));
+        });
     } else {
-        printer.block(&list::render_detail(ctx.color, args.category));
+        printer.emit(&list::info_report(args.category), |printer| {
+            printer.block(&list::render_detail(ctx.color, args.category));
+        });
     }
     Ok(())
 }

@@ -339,11 +339,9 @@ pub(crate) fn info_brief_report(only: Option<Category>) -> BriefReport {
 
 pub fn run(ctx: &Ctx, args: &ToolsArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
-    if printer.is_json() {
-        printer.data(&report(args.category));
-    } else {
+    printer.emit(&report(args.category), |printer| {
         printer.block(&render_map(ctx.color, terminal_width(), args.category));
-    }
+    });
     Ok(())
 }
 

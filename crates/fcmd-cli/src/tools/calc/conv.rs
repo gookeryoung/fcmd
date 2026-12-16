@@ -170,11 +170,7 @@ pub fn run(ctx: &Ctx, args: &ConvArgs) -> ToolResult {
 }
 
 fn emit(printer: &Printer, data: serde_json::Value, result: f64) {
-    if printer.is_json() {
-        printer.data(&data);
-    } else {
-        printer.line(format_float(result));
-    }
+    printer.emit(&data, |printer| printer.line(format_float(result)));
 }
 
 fn convert_length(value: f64, from: &str, to: &str) -> Result<f64, FcmdError> {

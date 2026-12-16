@@ -8,11 +8,9 @@ pub(super) fn run_view(ctx: &Ctx, root: &Path, dir: Option<&Path>, all: bool) ->
     let sources = load(&dir)?;
     let report = build_view(root, &dir, &sources);
 
-    if printer.is_json() {
-        printer.data(&report);
-    } else {
-        printer.block(&render_view(&report, all, &printer));
-    }
+    printer.emit(&report, |printer| {
+        printer.block(&render_view(&report, all, printer));
+    });
     Ok(())
 }
 
