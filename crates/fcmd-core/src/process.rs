@@ -4,7 +4,7 @@
 //! 命令挂死。本模块用 `try_wait` 轮询截止时间，超时后 kill 并回收子进程；
 //! stdout/stderr 用独立线程读取，避免管道写满造成死锁。
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -87,6 +87,97 @@ pub fn output_with_timeout(command: &mut Command, timeout: Duration) -> io::Resu
     })
 }
 
+#[derive(Debug)]
+pub struct LimitedOutput {
+    /// 退出码；被信号终止或超时后拿不到时为 `None`。
+    pub code: Option<i32>,
+    pub timed_out: bool,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    /// 任一输出流超过捕获上限时为真（只保留前 `limit` 字节，继续排空管道）。
+    pub truncated: bool,
+}
+
+/// 运行外部命令并限制每条流最多保留 `limit` 字节；可选向 stdin 写入原始字节。
+pub fn output_limited(
+    command: &mut Command,
+    timeout: Duration,
+    limit: usize,
+    stdin: Option<&[u8]>,
+) -> io::Result<LimitedOutput> {
+    command
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn()?;
+    let stdin_pipe = child.stdin.take();
+    let input = stdin.map(<[u8]>::to_vec);
+    let stdin_writer = thread::spawn(move || {
+        if let (Some(mut pipe), Some(bytes)) = (stdin_pipe, input) {
+            let _ = pipe.write_all(&bytes);
+        }
+    });
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout = thread::spawn(move || read_all_limited(stdout_pipe, limit));
+    let stderr = thread::spawn(move || read_all_limited(stderr_pipe, limit));
+
+    let deadline = Instant::now() + timeout;
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait()? {
+            Some(status) => break Some(status),
+            None if Instant::now() >= deadline => {
+                timed_out = true;
+                let _ = child.kill();
+                break child.wait().ok();
+            }
+            None => thread::sleep(Duration::from_millis(10)),
+        }
+    };
+    let _ = stdin_writer.join();
+    let (stdout, stdout_truncated) = stdout.join().unwrap_or_default();
+    let (stderr, stderr_truncated) = stderr.join().unwrap_or_default();
+    Ok(LimitedOutput {
+        code: if timed_out {
+            None
+        } else {
+            status.and_then(|status| status.code())
+        },
+        timed_out,
+        stdout,
+        stderr,
+        truncated: stdout_truncated || stderr_truncated,
+    })
+}
+
+fn read_all_limited<R: Read>(pipe: Option<R>, limit: usize) -> (Vec<u8>, bool) {
+    let mut buffer = Vec::new();
+    let mut truncated = false;
+    if let Some(mut pipe) = pipe {
+        let mut chunk = [0u8; 8192];
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => {
+                    let remaining = limit.saturating_sub(buffer.len());
+                    let keep = remaining.min(read);
+                    buffer.extend_from_slice(&chunk[..keep]);
+                    if keep < read {
+                        truncated = true;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    }
+    (buffer, truncated)
+}
+
 fn read_all<R: Read>(pipe: Option<R>) -> Vec<u8> {
     let mut buffer = Vec::new();
     if let Some(mut pipe) = pipe {
@@ -128,6 +219,36 @@ mod tests {
         let err = output_with_timeout(&mut command, Duration::from_secs(2))
             .expect_err("不存在的程序应报错");
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn limited_output_caps_streams_and_feeds_stdin() {
+        let mut command = echo_command("hello");
+        let output =
+            output_limited(&mut command, Duration::from_secs(2), 2, None).expect("运行 echo");
+        assert_eq!(output.code, Some(0));
+        assert_eq!(output.stdout, b"he");
+        assert!(output.truncated);
+        assert!(!output.timed_out);
+
+        #[cfg(windows)]
+        let mut reader = {
+            let mut command = Command::new("cmd");
+            command.args(["/C", "findstr", "hello"]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut reader = Command::new("cat");
+        let output = output_limited(
+            &mut reader,
+            Duration::from_secs(2),
+            1024,
+            Some(b"hello input\n"),
+        )
+        .expect("运行 stdin 读取器");
+        assert_eq!(output.code, Some(0));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("hello input"));
+        assert!(!output.truncated);
     }
 
     #[cfg(windows)]

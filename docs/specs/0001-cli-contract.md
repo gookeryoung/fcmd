@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0031](../adr/0031-user-command-library.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0031](../adr/0031-user-command-library.md)、[ADR 0032](../adr/0032-multi-step-commands.md)、[ADR 0033](../adr/0033-orchestration-data-conditions-retries-exec.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -51,7 +51,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `regex` | 文本 | 正则匹配、查找、替换与分割 | P1 |
 | `text` | 文本 | 文本文件行排序、去重与大小写转换 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
-| `cmd` | 内置 | 持久化用户命令库：`$FCMD_HOME/commands.yaml` 与 `commands/` 的 path / list / show / validate / run（进程内转派） | P1 |
+| `cmd` | 内置 | 持久化用户命令库：`$FCMD_HOME/commands.yaml` 与 `commands/` 的 path / list / show / validate / run（进程内转派；`exec`/数据传递/条件/重试） | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
 | `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
@@ -106,7 +106,7 @@ fcmd [全局开关] <工具> [工具参数]
   不翻译 `/mnt/<盘>` 与 `C:\` 路径；权限复制与 `0600` 在 DrvFs 上尽力而为，不提供跨系统文件锁。
 - CLI 调用的外部命令（git、curl、tar、构建工具等）统一经 `fcmd_core::process`：
   stdin 固定关闭，默认 300 秒超时，超时即终止并返回可读的失败说明，不等待交互输入。
-- `cmd` 只读、不写命令库，也不启动 shell 或外部程序；`cmd run` 把单步或多步用户命令预设展开后在进程内转派给已编译的内置工具（多步按序执行，契约见 S0005）。
+- `cmd` 只读、不写命令库，不启动 shell；`cmd run` 的内置 `fcmd` 步骤进程内转派，`exec` 步骤按显式 argv 直接启动外部程序（不经 shell，可限时/重试；步骤间可传 `exec` 输出并条件执行，契约见 S0005）；`path`/`list`/`show`/`validate`/`--dry-run` 永不执行外部程序。
 
 ## 变更类工具开关
 
@@ -127,7 +127,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `env set` / `env unset` | 执行 | `--dry-run` | 默认 |
 | `ini set` | 执行 | `--dry-run` | 默认 |
 | `filetime set` | 执行 | `--dry-run` | 默认 |
-| `cmd run` | 执行 | `--dry-run`（只打印展开后的 `fcmd <工具> ...`，不转派） | 默认 |
+| `cmd run` | 执行 | `--dry-run`（只打印展开后的 `fcmd`/`exec` 计划，不转派也不执行外部程序） | 默认 |
 
 - 一义一名：`--dry-run` 不得表示执行，`--apply` 只表示从预演转入执行；
   `--force` 不承担确认语义（`bump --force` 仍是「允许同版本 / 降级」）。

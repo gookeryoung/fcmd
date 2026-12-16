@@ -192,9 +192,9 @@ scope = "build"
 
 ### `cmd`
 
-`cmd` 管理并执行 `$FCMD_HOME` 下的持久化用户命令库（[ADR 0031](../adr/0031-user-command-library.md)、[ADR 0032](../adr/0032-multi-step-commands.md)），子命令：
+`cmd` 管理并执行 `$FCMD_HOME` 下的持久化用户命令库（[ADR 0031](../adr/0031-user-command-library.md)、[ADR 0032](../adr/0032-multi-step-commands.md)、[ADR 0033](../adr/0033-orchestration-data-conditions-retries-exec.md)），子命令：
 `path` / `list` / `show <NAME>` / `validate` / `run <NAME> [--dry-run] [-- <ARG>...]`。默认构建包含，独立二进制用 feature `tool-cmd` 裁剪；
-命令库只由 `cmd` 按需加载，损坏不影响其它工具；`cmd` 只读，不提供写命令库的子命令，也不启动 shell 或外部程序。
+命令库按需加载，损坏不影响其它工具；`cmd` 只读，不提供写命令库的子命令；`run` 的 `exec` 可显式执行外部程序（不经 shell），`path`/`list`/`show`/`validate`/`--dry-run` 零执行。
 
 存储两种等价形态（可并存）：
 
@@ -203,10 +203,23 @@ scope = "build"
   文件名主干即命令名，文件正文即命令体；子目录与其它扩展名忽略，非 UTF-8 文件名记 `invalid-name`。
 
 命令体除可选的 `description`（单行字符串，trim 后为空视为缺省，含换行拒绝）外，必须有且仅有 `fcmd` 或 `steps` 之一
-（未知字段、两者并存/皆无、类型错均为 `invalid-schema`）：
+（未知字段/并存/皆无/类型错均 `invalid-schema`）：
 
-- `fcmd`：非空字符串数组，第 1 项为当前构建已编译的内置工具名或可见别名（不能是 `cmd` 自身），其余为固定参数；单步命令。
-- `steps`：非空数组，每项只能是只含 `fcmd` 键的映射；该 `fcmd` 规则同上且不能指向 `cmd` 自身；按数组顺序多步执行。
+- `fcmd`：非空字符串数组，第 1 项为当前构建已编译的内置工具名或可见别名（不能是 `cmd` 自身），其余为固定参数；可作单步命令或 `steps` 的一项。
+- `steps`：非空数组；每项必须有且仅有一个 `fcmd` 或 `exec`，可选 `id`（`^[a-z][a-z0-9_-]{0,31}$` 且命令内唯一）、`when`、`retry`、`allow_failure`；
+  仅 `exec` 可用 `stdin`（值恰为 `{steps.<id>.stdout}`，传原始字节）与 `timeout_ms`（1..=3_600_000，缺省 300000）；未知字段/误用/类型错均 `invalid-schema`。
+- `exec`：非空字符串数组，首项程序名或路径且禁止占位符，其余为参数；**不经 shell**、不做通配符/重定向/引号拆分，继承 cwd/env；
+  单流捕获上限 1 MiB（超限 `truncated:true` 不终止子进程），记录文本为 UTF-8 有损解码；
+  退出码归一：0 成功，非 0 → `failure`/退出 1/`cmd.external-failed`（记录 `program_exit_code`），超时 → `failure`/退出 1/`cmd.external-timeout`/`timed_out:true`/`program_exit_code:null`，
+  启动失败 → `precondition`/退出 3/`cmd.external-spawn-failed`；原始退出码绝不作为 fcmd 退出码。
+- 占位符与引用：整元素 `{args}` 与 `{steps.<id>.stdout|stderr}`；后者及 `stdin`/`when.step` 只能引用更早的、有 `id` 的 `exec` 步骤
+  （未知/前向/自引用/指向 `fcmd` 步骤加载期 `invalid-schema`）；文本值严格 UTF-8 解码并删除末尾所有 CR/LF；
+  引用已跳过或失败步骤的值运行期 `cmd.step-value-unavailable`（退出 4），非 UTF-8/截断/超限引用 `cmd.step-output-invalid`（退出 4）；`fcmd` 步骤不提供 stdout 变量。
+- `when`：严格四键 `{step, field, op, value}`；`field` 为 `exit_code`（全部步骤，取归一化退出码，仅 `eq`/`ne` 整数）或 `stdout`/`stderr`（仅 `exec`，支持 `eq`/`ne`/`contains`/`starts_with`/`ends_with` 字符串）；
+  条件假 → `status:"skipped"`,`reason:"condition"` 且不执行；引用已跳过步骤时条件为假，`allow_failure` 失败步骤仍可读取可用字段。
+- `allow_failure`：布尔缺省 false；失败不终止命令，记 `status:"failed"` 与 `error`，计入 `summary.failed`；整体 `ok:true` 当且仅当无未豁免失败。
+- `retry`：仅 `max_attempts`(1..=10，缺省 2) 与 `delay_ms`(0..=30_000，缺省 0)；失败后固定延迟重试且每次完整重跑，仅最终结果生效；
+  步骤记录带 `attempts`（无 retry 为 1）；clap 用法错误（退出 2）不重试；`--dry-run` 不执行不等待。
 
 YAML 为单文档 UTF-8（可带 BOM / CRLF）。命令名匹配 `^[a-z][a-z0-9_-]{0,31}$`，不得与内置工具名、可见别名或 `help` 重名；
 同一命令名在单文件重复键、目录内或跨来源重复一律报错，不覆盖。整元素等于 `{args}` 的参数在 `run` 时展开为 `--` 后的全部附加参数；
@@ -217,27 +230,26 @@ YAML 为单文档 UTF-8（可带 BOM / CRLF）。命令名匹配 `^[a-z][a-z0-9_
 ```
 
 - `path`：不解析命令库，`data` 为 `{"home":"…","file":{"path":"…","exists":false},"dir":{"path":"…","exists":false}}`；文本模式输出两行路径；
-- `list`：按 `name` 升序，`data.commands[]` 每项 `{name, description, source, fcmd}` 或 `{name, description, source, steps:[{fcmd:[…]}]}`（单步不出现 `steps`，多步不出现 `fcmd`；`description` 缺省为 `null`，`source` 相对 `$FCMD_HOME`）；
+- `list`：按 `name` 升序，`data.commands[]` 每项 `{name, description, source, fcmd|steps}`（单步无 `steps`，多步无 `fcmd`；`description` 缺省 `null`；`source` 相对 home；步骤回显已选字段）；
   空库返回空数组，文本模式打印「无自定义命令」；文本行格式 `name  说明  [source]`（无说明省略说明）；
-- `show <NAME>`：`data` 为单个同形对象；多步命令文本模式逐行打印 `步骤 N：fcmd …`；未知命令 `cmd.unknown-command`（退出 4）；
-- `validate`：成功 `data` 为 `{"valid":true,"count":N}`；发现问题时退出 4，错误码 `cmd.validate-failed`，
-  `error.details[]` 每项 `{file, name?, rule, message}`，`rule` 取 `invalid-utf8` / `invalid-yaml` / `invalid-schema` /
-  `invalid-name` / `reserved-name` / `unknown-tool` / `duplicate-name`（`steps` 的问题消息带步骤序号）；文本模式逐条把问题打印到 stderr；
-- `run <NAME>`：成功校验并展开后，经同一棵 clap 命令树与工具实现**进程内转派**。
-  - 单步 `fcmd`：输出、JSON 信封的 `tool` 字段与退出码与直接执行展开后的 `fcmd <tool> <args...>` 一致，外层不二次包装；内层错误不重复打印。
-  - 多步 `steps`：按顺序执行，遇首个非 0 退出码即停止，后续步骤不执行，最终退出码取失败步骤的退出码（全部成功为 0）；
-    文本模式按顺序流式输出各步骤文本；JSON 模式捕获各步信封后只输出一个 `tool:"cmd"` 信封：
-    成功 `data` 为 `action:"run"` / `name` / `source` / `steps[]`（每项 `index`(1 起) / `fcmd`(已展开) / `tool` / `status:"ok"` / `exit_code:0` / `data`）/ `summary{total,ok,failed,skipped}`；
-    失败时 `ok:false`，`error.kind` 与退出码沿用失败步骤，`error.code:"cmd.step-failed"`，`error.details[]` 为全部步骤记录：
-    成功项同 `steps[]`，失败项 `status:"failed"` 带 `exit_code` 与 `error`，未执行项仅 `{index, fcmd, status:"skipped"}`；
+- `show <NAME>`：`data` 为单个同形对象；多步命令文本模式逐行打印 `步骤 N：…`（含 `[id]`、`fcmd`/`exec` 及已选字段）；未知命令 `cmd.unknown-command`（退出 4）；
+- `validate`：成功 `data` 为 `{"valid":true,"count":N}`；失败退出 4，错误码 `cmd.validate-failed`，
+  `error.details[]` 每项 `{file, name?, rule, message}`，`rule` 取 `invalid-utf8` / `invalid-yaml` / `invalid-schema` / `invalid-name` / `reserved-name` / `unknown-tool` / `duplicate-name`（步骤消息带序号）；文本模式逐条打印到 stderr；
+- `run <NAME>`：成功校验并展开后执行；单步 `fcmd` 仍进程内转派，输出、JSON 信封 `tool` 字段与退出码与直接执行一致，外层不二次包装；
+  - 多步 `steps`：按序执行；占位符/条件解析失败按步骤错误（`kind:"data"`，退出 4，不再启动该步）；`when` 假记 `skipped`/`condition`；
+    失败若配置 `retry` 且非 clap 用法错误则固定延迟重试，`allow_failure` 失败继续，否则停止并将后续步骤记 `skipped`/`reason:"upstream-failed"`；最终退出码取失败步骤归一化退出码（无未豁免失败为 0）。
+    文本模式按序输出，`exec` 在最终尝试后写 stdout/stderr；JSON 模式只输出一个 `tool:"cmd"` 信封：
+    成功 `data` 为 `action:"run"`/`name`/`source`/`steps[]`/`summary{total,ok,failed,skipped}`；步骤记录含 `index`、`id?`、`fcmd?`/`exec?`（已展开）、`tool`（`exec` 为 `"exec"`）、`status`、`attempts`、`exit_code`、成功 `data` 或失败 `error`；
+    `exec` 成功 `data` 为 `{stdout,stderr,program_exit_code,timed_out,truncated}`；失败时 `error` 为 `{kind,message,code,hint?,details?}`；
+    外层失败 `ok:false`，`error.kind` 与退出码沿用失败步骤，`error.code:"cmd.step-failed"`，`error.details[]` 为全部步骤记录（未执行项 `status:"skipped"` 带 `reason`）；
     内层 clap 用法错误保留退出 2 且只走 stderr（不输出外层 JSON 信封）；
-  - `--dry-run`：不调用任何工具；单步 `data` 为 `action:"run"` / `name` / `source` / `dry_run:true` / `fcmd:[…]`，
-    多步 `data` 为同形但用 `steps:[{index, fcmd}]` 代替 `fcmd`；文本模式逐行打印 `fcmd <展开后的参数>`；
+  - `--dry-run`：不调用任何工具或外部程序；单步 `data` 为 `action:"run"`/`name`/`source`/`dry_run:true`/`fcmd:[…]`；
+    多步 `steps[]` 每项含 `index`、`id?`、`fcmd`/`exec`（展开 `{args}`，`{steps.*}` 保留字面）、`when?`、`retry?`、`allow_failure?`、`stdin?`、`timeout_ms?`；文本模式逐行打印 `fcmd …` 或 `exec …`；
 - `list` / `show` / `run` 遇坏命令库时返回首个问题对应的错误码 `cmd.<rule>`（退出 4，`kind:"data"`）；
-- 错误码：上述 `cmd.<rule>`、`cmd.unknown-command`、`cmd.unexpected-args`、`cmd.validate-failed`（退出 4，`kind:"data"`）；
-  `cmd.step-failed`（多步执行失败，`kind` 与退出码沿用失败步骤，不是新退出码）；`cmd.read-failed`（读取失败，退出 1，`kind:"failure"`）；
-  `cmd.invalid-path`（`commands.yaml` 不是普通文件或 `commands` 不是目录，退出 3，`kind:"precondition"`）；
-- 全部路径基于 `ctx.home`；JSON 路径字段用 `/`；错误带 `code` 与单句 `hint`（ADR 0028）。
+- 错误码：上述 `cmd.<rule>`、`cmd.unknown-command`、`cmd.unexpected-args`、`cmd.validate-failed`（退出 4/`data`）；`cmd.step-failed`（多步失败，`kind`/退出码沿用失败步骤）；
+  `cmd.external-failed`（非 0，退出 1/`failure`）、`cmd.external-timeout`（退出 1/`failure`）、`cmd.external-spawn-failed`（退出 3/`precondition`）、`cmd.step-output-invalid`（退出 4/`data`）、`cmd.step-value-unavailable`（退出 4/`data`）；
+  `cmd.read-failed`（退出 1/`failure`）；`cmd.invalid-path`（退出 3/`precondition`）；
+- 路径基于 `ctx.home`；JSON 路径用 `/`；错误带 `code` 与单句 `hint`（ADR 0028）。
 
 ### `completions`
 

@@ -76,7 +76,7 @@ sh install.sh
 | `fcmd wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
 | `fcmd stat` | 均值、中位数、百分位、样本方差与标准差（文件或标准输入） |
 | `fcmd config` | 读写 `$FCMD_HOME/config.toml`（`output` / `color` / `quiet`） |
-| `fcmd cmd` | 持久化用户命令库：管理并执行 `$FCMD_HOME/commands.yaml` 与 `commands/<name>.yaml` 里的内置工具预设（`path` / `list` / `show` / `validate` / `run`） |
+| `fcmd cmd` | 持久化用户命令库：管理并执行 `$FCMD_HOME/commands.yaml` 与 `commands/<name>.yaml` 里的内置工具/外部程序编排（`path` / `list` / `show` / `validate` / `run`；数据传递、条件、重试） |
 | `fcmd completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
 | `fcmd info` | 全部工具及一句话说明，可按分类筛选（`repo` / `file` / `data` / `calc` / `text` / `builtin`）；`--brief` 只留名称，`--json` 带读写属性、用法与示例 |
 | `fcmd tools` | 工具名称索引：一个分类一行，`--category <id>` 只看一类；`--json` 给脚本 |
@@ -112,9 +112,11 @@ else:
 
 - 单文件 `$FCMD_HOME/commands.yaml`：顶层 `commands:` 下按命令名列出 `description`（可选）与命令体；
 - 目录 `$FCMD_HOME/commands/<名字>.yaml`：一命令一文件，文件正文同样是 `description` 与命令体；
-- 命令体需且只能有 `fcmd`（单步）或 `steps`（多步顺序执行）之一；`steps` 每项是只含 `fcmd` 的映射，遇首个失败步骤即停止并沿用其退出码；
-- 命令名只能是小写字母、数字、`_`、`-`（以字母开头，最长 32 字符），不能与内置工具、别名或 `help` 重名；两处同名会报错而不是覆盖；
-- `fcmd` 第 1 项是内置工具名或可见别名（不能是 `cmd`），整元素 `{args}` 会替换成 `--` 后的全部参数（多步中每个步骤都会展开）；不执行 shell 或外部程序。
+- 命令体需且只能有 `fcmd`（单步）或 `steps`（多步顺序执行）之一；`steps` 每项必须有且仅有一个 `fcmd` 或 `exec`，可选 `id`（供后续步骤引用）、`when`、`retry`、`allow_failure`；仅 `exec` 可用 `stdin` 与 `timeout_ms`；
+- `fcmd` 第 1 项是内置工具名或可见别名（不能是 `cmd`）；`exec` 是程序名/路径加参数的显式 argv，**不经 shell**（不做通配符、重定向或引号拆分），继承当前目录与环境变量；整元素 `{args}` 会替换成 `--` 后的全部参数（多步中每个步骤都会展开）；
+- 步骤间数据：`id` 后的 `exec` 可被后续步骤用整元素 `{steps.<id>.stdout}` / `{steps.<id>.stderr}` 引用（不能嵌入字符串；严格 UTF-8 并删除末尾 CR/LF），`exec.stdin` 可传前置步骤原始 stdout；只能引用更早的 `exec` 步骤，`fcmd` 步骤不提供 stdout 变量；单流捕获上限 1 MiB，超限标记 `truncated:true` 且禁止被引用；
+- 条件与重试：`when` 按前置步骤的归一化 `exit_code` 或 `exec` 的 `stdout`/`stderr` 比较（单条件）；`allow_failure: true` 允许该步失败后继续；`retry` 以固定间隔重试（`max_attempts` 1..=10，`delay_ms` 0..=30000）；外部程序非 0/超时归一为退出码 1，启动失败为 3，原始退出码只进步骤记录；
+- 命令名只能是小写字母、数字、`_`、`-`（以字母开头，最长 32 字符），不能与内置工具、别名或 `help` 重名；两处同名会报错而不是覆盖。
 
 ```bash
 # ~/.fcmd/commands/json.yaml 或 commands.yaml 里 commands.json 的值
@@ -126,14 +128,25 @@ else:
 #   - fcmd: [json, --check, "{args}"]
 #   - fcmd: [json, --get, "a", "{args}"]
 
+# 编排示例：外部程序产出关键字，条件执行并允许单步失败（请按平台替换命令）
+# steps:
+#   - id: word
+#     exec: [printf, "%s", "TODO"]
+#   - id: hits
+#     fcmd: [search, content, ".", "{steps.word.stdout}"]
+#   - fcmd: [wc, README.md]
+#     when: {step: word, field: stdout, op: eq, value: TODO}
+
 uvx fcmd cmd list
 uvx fcmd cmd validate
 uvx fcmd cmd run json -- data.json     # 等价于 fcmd json --indent 2 data.json
 uvx fcmd cmd run json --dry-run -- data.json
 ```
 
-`fcmd cmd` 只读命令库，`cmd run` 在进程内转派；单步命令的输出、JSON 信封与退出码和直接执行展开后的命令一致，多步命令在 JSON 模式下输出单个 `tool:"cmd"` 聚合信封（`steps[]` / `summary`，失败时 `error.details[]` 带每步状态）；
-命令库损坏不影响其它工具（`cmd path` 仍可用）。完整契约见 `docs/specs/0005-tool-contracts-governance.md`、ADR 0031 与 ADR 0032。
+`fcmd cmd` 只读命令库，`cmd run` 的内置 `fcmd` 步骤进程内转派，`exec` 步骤按显式 argv 启动外部程序；单步命令的输出、JSON 信封与退出码和直接执行展开后的命令一致，多步命令在 JSON 模式下输出单个 `tool:"cmd"` 聚合信封（`steps[]` / `summary`，失败时 `error.details[]` 带每步状态与 `attempts`）；
+命令库损坏不影响其它工具（`cmd path` 仍可用）。完整契约见 `docs/specs/0005-tool-contracts-governance.md`、ADR 0031、ADR 0032 与 ADR 0033。
+
+> 安全提示：`exec` 只来自 `$FCMD_HOME` 用户命令库，fcmd 不提供沙箱，外部程序可能访问文件与网络；`path`/`list`/`show`/`validate`/`--dry-run` 永不执行外部程序。配置 `retry` 的写盘或外部命令步骤会重复执行副作用，请自行保证幂等。
 
 ## WSL 与 `uvx fcmd` 配置
 

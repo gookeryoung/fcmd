@@ -115,7 +115,7 @@ fcmd cmd run json -- data.json     # 展开为 fcmd json --indent 2 data.json
 
 ### 边界与例外
 
-- 非目标（P0 不做）：外部程序或脚本执行、shell 语法（管道 / 重定向 / 变量展开）、环境变量与工作目录字段、交互式命令、命令库写入子命令、项目本地命令库、命令名动态补全、`doctor` 检查命令库。`steps` 多步已由 [ADR 0032](0032-multi-step-commands.md) 扩展，不再属于本 ADR 的非目标；其余扩展仍需要新的决策，不得用「顺手加字段」的方式塞进当前 schema。
+- 非目标（P0 不做）：外部程序或脚本执行、shell 语法（管道 / 重定向 / 变量展开）、环境变量与工作目录字段、交互式命令、命令库写入子命令、项目本地命令库、命令名动态补全、`doctor` 检查命令库。`steps` 多步已由 [ADR 0032](0032-multi-step-commands.md) 扩展，`exec` 外部程序、步骤间数据传递、条件与重试已由 [ADR 0033](0033-orchestration-data-conditions-retries-exec.md) 扩展，不再属于本 ADR 的非目标；其余扩展仍需要新的决策，不得用「顺手加字段」的方式塞进当前 schema。
 - `commands.yaml` 与 `commands/` 可以并存；同名冲突报错并列出两个来源路径。
 - 只读文件：跟随符号链接读取；不写命令库，不涉及 ADR 0030 的写盘/符号链接替换规则。
 - `FCMD_HOME` / WSL / Windows 边界沿用 ADR 0030：不自动探测、不翻译路径；命令名统一小写以避免大小写不敏感文件系统的折叠冲突。
@@ -152,5 +152,5 @@ fcmd cmd run json -- data.json     # 展开为 fcmd json --indent 2 data.json
 
 - 当前阶段：P0 已落地并提交（ADR Implemented）
 - 已完成：`cmd` 工具与双布局严格校验、`run` 进程内转派（`fcmd-core` 错误透传 + `fcmd-cli` `run_embedded`）、feature `tool-cmd` 与注册表、13 项单元测试与 4 项 CLI E2E、S0001 / S0005 / README 回填
-- 下一步：无；`steps` 多步已由 [ADR 0032](0032-multi-step-commands.md) 扩展；外部程序、命令库写入或项目本地命令库仍需另立 ADR 并更新本 ADR 的边界
+- 下一步：无；`steps` 多步已由 [ADR 0032](0032-multi-step-commands.md) 扩展，外部程序、步骤间数据传递、条件与重试已由 [ADR 0033](0033-orchestration-data-conditions-retries-exec.md) 扩展；命令库写入或项目本地命令库仍需另立 ADR 并更新本 ADR 的边界
 - 已知坑：`cmd run` 内层错误必须保持被调工具的 `tool` 字段与退出码且不重复打印；`validate` 多问题统一用 `cmd.validate-failed` + `details[]`；测试必须设临时 `FCMD_HOME`；`cmd` 目标允许可见别名但禁止 `cmd` 自身

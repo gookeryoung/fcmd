@@ -5544,3 +5544,302 @@ fn cmd_validate_collects_problems_and_broken_library_is_isolated() {
     assert_eq!(code, 0, "坏命令库不影响其它工具：{stderr}");
     assert_eq!(parse_json(&stdout)["tool"], "config");
 }
+
+fn cmd_yaml_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+#[test]
+fn cmd_exec_runs_external_normalizes_failures_and_passes_data() {
+    let home = temp_home("cmd-exec");
+    let work = temp_work("cmd-exec");
+    let success = if cfg!(windows) {
+        "exec: [cmd, /C, echo, hello]"
+    } else {
+        "exec: [echo, hello]"
+    };
+    let copy = if cfg!(windows) {
+        "exec: [cmd, /C, echo, \"{steps.hello.stdout}\"]"
+    } else {
+        "exec: [echo, \"{steps.hello.stdout}\"]"
+    };
+    let stdin_step = if cfg!(windows) {
+        "exec: [findstr, hello]\n        stdin: \"{steps.hello.stdout}\""
+    } else {
+        "exec: [cat]\n        stdin: \"{steps.hello.stdout}\""
+    };
+    let nonzero = if cfg!(windows) {
+        "exec: [cmd, /C, exit, \"7\"]"
+    } else {
+        "exec: [sh, -c, \"exit 7\"]"
+    };
+    let slow = if cfg!(windows) {
+        "exec: [ping, -n, \"5\", \"127.0.0.1\"]\n        timeout_ms: 50"
+    } else {
+        "exec: [sleep, \"5\"]\n        timeout_ms: 50"
+    };
+    let mut yaml = String::from("commands:\n");
+    yaml.push_str("  hello:\n    steps:\n");
+    yaml.push_str(&format!("      - id: hello\n        {success}\n"));
+    yaml.push_str(&format!("      - id: copy\n        {copy}\n"));
+    yaml.push_str(&format!("      - {stdin_step}\n"));
+    yaml.push_str(&format!("  fail:\n    steps:\n      - {nonzero}\n"));
+    yaml.push_str(&format!("  slow:\n    steps:\n      - {slow}\n"));
+    yaml.push_str("  missing:\n    steps:\n      - exec: [no-such-fcmd-program-xyz]\n");
+    std::fs::write(home.join("commands.yaml"), yaml).expect("写命令库");
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "hello"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["data"]["summary"]["total"], 3);
+    assert_eq!(value["data"]["summary"]["ok"], 3);
+    assert_eq!(value["data"]["summary"]["failed"], 0);
+    assert_eq!(value["data"]["summary"]["skipped"], 0);
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    assert_eq!(steps.len(), 3);
+    assert_eq!(steps[0]["id"], "hello");
+    assert_eq!(steps[0]["tool"], "exec");
+    assert_eq!(steps[0]["status"], "ok");
+    assert_eq!(steps[0]["attempts"], 1);
+    assert_eq!(steps[0]["exit_code"], 0);
+    assert_eq!(steps[0]["data"]["program_exit_code"], 0);
+    assert_eq!(steps[0]["data"]["timed_out"], false);
+    assert_eq!(steps[0]["data"]["truncated"], false);
+    assert_eq!(
+        steps[0]["data"]["stdout"].as_str().expect("stdout").trim(),
+        "hello"
+    );
+    assert_eq!(steps[1]["id"], "copy");
+    assert_eq!(
+        steps[1]["data"]["stdout"].as_str().expect("stdout").trim(),
+        "hello",
+        "占位符应作为单个参数传入并删除末尾换行：{stdout}"
+    );
+    assert_eq!(
+        steps[2]["data"]["stdout"].as_str().expect("stdout").trim(),
+        "hello"
+    );
+
+    let (code, stdout, stderr) = run_in(&home, &["cmd", "run", "hello"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert!(
+        stdout.contains("hello"),
+        "文本模式应输出 exec stdout：{stdout}"
+    );
+    assert!(
+        !stdout.contains("\"tool\""),
+        "文本模式不应是 JSON：{stdout}"
+    );
+
+    let (code, stdout, _) = run_in(&home, &["--json", "cmd", "run", "hello", "--dry-run"]);
+    assert_eq!(code, 0);
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["dry_run"], true);
+    assert_eq!(value["data"]["steps"][0]["id"], "hello");
+    assert_eq!(
+        value["data"]["steps"][0]["exec"][0],
+        if cfg!(windows) { "cmd" } else { "echo" }
+    );
+    assert_eq!(
+        value["data"]["steps"][1]["exec"]
+            .as_array()
+            .expect("exec")
+            .last()
+            .expect("末项"),
+        "{steps.hello.stdout}"
+    );
+    assert_eq!(value["data"]["steps"][2]["stdin"], "{steps.hello.stdout}");
+    let (code, stdout, stderr) = run_in(&home, &["cmd", "run", "missing", "--dry-run"]);
+    assert_eq!(code, 0, "dry-run 不执行外部程序：{stderr}");
+    assert_eq!(stdout.trim(), "exec no-such-fcmd-program-xyz");
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "fail"]);
+    assert_eq!(code, 1, "外部程序非 0 归一为退出码 1，stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["tool"], "cmd");
+    assert_eq!(value["error"]["kind"], "failure");
+    assert_eq!(value["error"]["code"], "cmd.step-failed");
+    let details = value["error"]["details"].as_array().expect("details");
+    assert_eq!(details[0]["tool"], "exec");
+    assert_eq!(details[0]["status"], "failed");
+    assert_eq!(details[0]["exit_code"], 1);
+    assert_eq!(details[0]["attempts"], 1);
+    assert_eq!(details[0]["error"]["code"], "cmd.external-failed");
+    assert_eq!(details[0]["data"]["program_exit_code"], 7);
+    assert_eq!(details[0]["data"]["timed_out"], false);
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "slow"]);
+    assert_eq!(code, 1, "超时归一为退出码 1，stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["kind"], "failure");
+    assert_eq!(value["error"]["code"], "cmd.step-failed");
+    let details = value["error"]["details"].as_array().expect("details");
+    assert_eq!(details[0]["error"]["code"], "cmd.external-timeout");
+    assert_eq!(details[0]["data"]["timed_out"], true);
+    assert_eq!(
+        details[0]["data"]["program_exit_code"],
+        serde_json::Value::Null
+    );
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "missing"]);
+    assert_eq!(code, 3, "启动失败应是前置条件错误，stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["kind"], "precondition");
+    assert_eq!(value["error"]["code"], "cmd.step-failed");
+    let details = value["error"]["details"].as_array().expect("details");
+    assert_eq!(details[0]["exit_code"], 3);
+    assert_eq!(details[0]["error"]["code"], "cmd.external-spawn-failed");
+
+    let _ = work;
+}
+
+#[test]
+fn cmd_steps_conditions_allow_failure_and_retry() {
+    let home = temp_home("cmd-orchestrate");
+    let work = temp_work("cmd-orchestrate");
+    let echo = |text: &str| {
+        if cfg!(windows) {
+            format!("exec: [cmd, /C, echo, {text}]")
+        } else {
+            format!("exec: [echo, {text}]")
+        }
+    };
+    let nonzero = if cfg!(windows) {
+        "exec: [cmd, /C, exit, \"7\"]"
+    } else {
+        "exec: [sh, -c, \"exit 7\"]"
+    };
+    let unavailable_ref = if cfg!(windows) {
+        "exec: [cmd, /C, echo, \"{steps.skipped.stdout}\"]"
+    } else {
+        "exec: [echo, \"{steps.skipped.stdout}\"]"
+    };
+
+    #[cfg(windows)]
+    let (script_name, script_body) = (
+        "retry.cmd",
+        "@echo off\r\nif exist \"%~1\" (\r\n  echo ok\r\n  exit /B 0\r\n)\r\ntype nul > \"%~1\"\r\necho first 1>&2\r\nexit /B 3\r\n",
+    );
+    #[cfg(not(windows))]
+    let (script_name, script_body) = (
+        "retry.sh",
+        "#!/bin/sh\nif [ -f \"$1\" ]; then echo ok; exit 0; else touch \"$1\"; echo first >&2; exit 3; fi\n",
+    );
+    let script = work.join(script_name);
+    let marker = work.join("marker.txt");
+    std::fs::write(&script, script_body).expect("写重试脚本");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(&script)
+            .expect("脚本元数据")
+            .permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&script, permissions).expect("设置脚本可执行");
+    }
+    let script_arg = cmd_yaml_quote(&script.display().to_string());
+    let marker_arg = cmd_yaml_quote(&marker.display().to_string());
+    let retry_exec = if cfg!(windows) {
+        format!("exec: [cmd, /C, {script_arg}, {marker_arg}]")
+    } else {
+        format!("exec: [{script_arg}, {marker_arg}]")
+    };
+
+    let mut yaml = String::from("commands:\n");
+    yaml.push_str("  cond:\n    steps:\n      - id: word\n");
+    yaml.push_str(&format!("        {}\n", echo("TODO")));
+    yaml.push_str(&format!("      - {}\n", echo("should-not-run")));
+    yaml.push_str("        when: {step: word, field: stdout, op: ne, value: TODO}\n");
+    yaml.push_str(&format!("      - {}\n", echo("ran")));
+    yaml.push_str("        when: {step: word, field: exit_code, op: eq, value: 0}\n");
+    yaml.push_str("  guard:\n    steps:\n      - id: failstep\n");
+    yaml.push_str(&format!("        {nonzero}\n"));
+    yaml.push_str("        allow_failure: true\n");
+    yaml.push_str(&format!("      - {}\n", echo("fallback")));
+    yaml.push_str("        when: {step: failstep, field: exit_code, op: eq, value: 1}\n");
+    yaml.push_str(&format!("      - {}\n", echo("bad")));
+    yaml.push_str("        when: {step: failstep, field: exit_code, op: eq, value: 7}\n");
+    yaml.push_str("  unavailable:\n    steps:\n      - id: seed\n");
+    yaml.push_str(&format!("        {}\n", echo("hi")));
+    yaml.push_str("      - id: skipped\n");
+    yaml.push_str(&format!("        {}\n", echo("nope")));
+    yaml.push_str("        when: {step: seed, field: stdout, op: eq, value: nope}\n");
+    yaml.push_str(&format!("      - {unavailable_ref}\n"));
+    yaml.push_str("  retry:\n    steps:\n      - ");
+    yaml.push_str(&retry_exec);
+    yaml.push_str("\n        retry: {max_attempts: 2, delay_ms: 0}\n");
+    yaml.push_str("  retryfail:\n    steps:\n      - ");
+    yaml.push_str(nonzero);
+    yaml.push_str("\n        retry: {max_attempts: 2, delay_ms: 0}\n");
+    std::fs::write(home.join("commands.yaml"), yaml).expect("写编排命令库");
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "cond"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["summary"]["total"], 3);
+    assert_eq!(value["data"]["summary"]["ok"], 2);
+    assert_eq!(value["data"]["summary"]["skipped"], 1);
+    assert_eq!(value["data"]["steps"][1]["status"], "skipped");
+    assert_eq!(value["data"]["steps"][1]["reason"], "condition");
+    assert!(value["data"]["steps"][1].get("attempts").is_none());
+    assert_eq!(value["data"]["steps"][2]["status"], "ok");
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "guard"]);
+    assert_eq!(code, 0, "allow_failure 后整体应成功，stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["data"]["summary"]["total"], 3);
+    assert_eq!(value["data"]["summary"]["ok"], 1);
+    assert_eq!(value["data"]["summary"]["failed"], 1);
+    assert_eq!(value["data"]["summary"]["skipped"], 1);
+    assert_eq!(value["data"]["steps"][0]["status"], "failed");
+    assert_eq!(value["data"]["steps"][0]["exit_code"], 1);
+    assert_eq!(
+        value["data"]["steps"][0]["error"]["code"],
+        "cmd.external-failed"
+    );
+    assert_eq!(value["data"]["steps"][0]["data"]["program_exit_code"], 7);
+    assert_eq!(value["data"]["steps"][1]["status"], "ok");
+    assert_eq!(value["data"]["steps"][2]["status"], "skipped");
+    assert_eq!(value["data"]["steps"][2]["reason"], "condition");
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "unavailable"]);
+    assert_eq!(code, 4, "引用已跳过步骤的值应是数据错误，stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "cmd.step-failed");
+    let details = value["error"]["details"].as_array().expect("details");
+    assert_eq!(details[1]["status"], "skipped");
+    assert_eq!(details[2]["status"], "failed");
+    assert_eq!(details[2]["attempts"], 0);
+    assert_eq!(details[2]["exit_code"], 4);
+    assert_eq!(details[2]["error"]["code"], "cmd.step-value-unavailable");
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "retry"]);
+    assert_eq!(code, 0, "重试后成功应整体成功，stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["summary"]["ok"], 1);
+    let step = &value["data"]["steps"][0];
+    assert_eq!(step["status"], "ok");
+    assert_eq!(step["attempts"], 2);
+    assert_eq!(step["exit_code"], 0);
+    assert_eq!(step["data"]["program_exit_code"], 0);
+    assert_eq!(
+        step["data"]["stdout"].as_str().expect("stdout").trim(),
+        "ok"
+    );
+
+    let (code, stdout, stderr) = run_in(&home, &["--json", "cmd", "run", "retryfail"]);
+    assert_eq!(code, 1, "重试耗尽应失败，stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["kind"], "failure");
+    let details = value["error"]["details"].as_array().expect("details");
+    assert_eq!(details[0]["status"], "failed");
+    assert_eq!(details[0]["attempts"], 2);
+    assert_eq!(details[0]["exit_code"], 1);
+    assert_eq!(details[0]["error"]["code"], "cmd.external-failed");
+    assert_eq!(details[0]["data"]["program_exit_code"], 7);
+}
