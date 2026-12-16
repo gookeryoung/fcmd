@@ -39,6 +39,24 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 
 `make doctor` 只列工具链版本；`make gate-report` 看最近几次快速门禁的耗时趋势。
 
+### CI 流水线（`.cnb.yml`）
+
+PR 与 `main` push 按改动路径并行跑四条流水线，各自只做一件事：
+
+| 流水线 | 触发面 | 做什么 |
+| --- | --- | --- |
+| `ci-governance` | `x-governance_paths`（代码 + 文档并集） | `fcmd check` 五项治理门禁，只编译一次 fcmd |
+| `ci-static` | `x-code_paths` | 格式、clippy、feature 矩阵 |
+| `ci-test` | `x-code_paths` | 全量单测与 CLI E2E |
+| `ci-python` | `x-py_paths` | wheel 构建与四路冒烟（L3） |
+
+- 治理是单独的 2 核流水线：`fcmd check` 本来就包含 ADR 校验，以前 `ci-static` / `ci-check` /
+  `ci-adr` 在「代码 + 文档一起改」的提交上会三路重复编译同一份 fcmd，合并后每次提交只编一次。
+- 耗时命令都经 `scripts/ci/run-timed.sh` 带单步超时预算（治理 10 分钟、clippy / 单测 15 分钟、
+  feature 每组 8 分钟），卡住时单步失败并打印耗时，不用等整段 stage 超时；stage 超时只是兜底。
+- cargo 依赖下载带 HTTP 超时与低速阈值（`CARGO_HTTP_TIMEOUT` / `CARGO_HTTP_LOW_SPEED_LIMIT`），
+  镜像站半卡死时尽快报错，不把时间耗在无输出的等待上。
+
 Windows 上本机 `cargo clippy` 只编译 Windows 分支，`#[cfg(target_os = "linux")]` / `#[cfg(unix)]`
 的代码与测试要等到 Linux CI 才会暴露编译或 clippy 错误。为此非 Linux 主机的 `make clippy` /
 `make check-fast` 会追加一次 `cargo clippy -p fcmd-core -p fcmd-cli --all-targets --target

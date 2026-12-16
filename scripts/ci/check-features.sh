@@ -56,14 +56,22 @@ absent_except() {
   done
 }
 
+# 每组 feature 的编译/运行都套 8 分钟看门狗：卡住时尽快报出是哪一组，不拖满 stage 超时。
+budget=${FCMD_CI_FEATURE_TIMEOUT:-480}
+run_step() {
+  label=$1
+  shift
+  sh scripts/ci/run-timed.sh "$label" "$budget" "$@"
+}
+
 echo "== 1/4 full：$all_count 个工具都在"
-cargo run --quiet -p fcmd-cli -- tools --json >"$tmp/full.json"
+run_step "full 构建" cargo run --quiet -p fcmd-cli -- tools --json >"$tmp/full.json"
 # shellcheck disable=SC2086
 assert_tools "$tmp/full.json" $all_tools
 
 echo "== 2/4 最小：hash + tools + adr + bump + release + info + schema"
-cargo check -p fcmd-cli --no-default-features --features tool-hash,tool-tools
-cargo run --quiet -p fcmd-cli --no-default-features --features tool-hash,tool-tools -- \
+run_step "最小 feature 检查" cargo check -p fcmd-cli --no-default-features --features tool-hash,tool-tools
+run_step "最小 feature 运行" cargo run --quiet -p fcmd-cli --no-default-features --features tool-hash,tool-tools -- \
   tools --json >"$tmp/min.json"
 assert_tools "$tmp/min.json" hash info tools adr bump release schema
 # shellcheck disable=SC2046
@@ -74,13 +82,13 @@ if cargo run --quiet -p fcmd-cli --no-default-features --features tool-hash,tool
 fi
 
 echo "== 3/4 零工具：只剩 tools + adr + bump + release + info + schema 索引"
-cargo run --quiet -p fcmd-cli --no-default-features -- tools --json >"$tmp/zero.json"
+run_step "零工具运行" cargo run --quiet -p fcmd-cli --no-default-features -- tools --json >"$tmp/zero.json"
 assert_tools "$tmp/zero.json" info tools adr bump release schema
 # shellcheck disable=SC2046
 assert_absent "$tmp/zero.json" $(absent_except info tools adr bump release schema)
 
 echo "== 4/4 单工具：json 独立成立"
-cargo run --quiet -p fcmd-cli --no-default-features --features tool-json,tool-tools -- \
+run_step "单工具运行" cargo run --quiet -p fcmd-cli --no-default-features --features tool-json,tool-tools -- \
   tools --json >"$tmp/one.json"
 assert_tools "$tmp/one.json" json info tools adr bump release schema
 # shellcheck disable=SC2046

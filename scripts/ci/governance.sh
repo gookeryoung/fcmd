@@ -16,4 +16,7 @@ if ! command -v cargo >/dev/null 2>&1; then
   exit 1
 fi
 
-cargo run --quiet -p fcmd-cli -- check
+# 10 分钟预算：冷启动编译 fcmd 通常 1~4 分钟；卡在依赖下载或编译锁时不拖满 stage 超时。
+budget=${FCMD_CI_GOVERNANCE_TIMEOUT:-600}
+sh scripts/ci/run-timed.sh "fcmd check（治理门禁）" "$budget" \
+  cargo run --quiet -p fcmd-cli -- check

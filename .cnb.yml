@@ -14,12 +14,19 @@
 # 网络一抖就卡到超时。用 source replacement 而不是只抄 dl 地址：sparse index 和下载会一起切。
 #
 # CARGO_INCREMENTAL=0：CI 里每次都是全量编译，增量中间产物只会撑大 target 卷、拖慢卷的提交与恢复。
+#
+# 网络超时收紧：依赖下载卡住时尽快报错退出，不把整段 stage 超时耗在等待上。
+# low-speed-limit 默认只有 10 B/s；镜像站半死不活时设成 1024 能更快判定连接已经废了。
 x-cargo_mirror: &cargo_mirror
   CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
   CARGO_SOURCE_CRATES_IO_REPLACE_WITH: mirror
   CARGO_SOURCE_MIRROR_REGISTRY: "sparse+https://rsproxy.cn/index/"
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
+  CARGO_HTTP_TIMEOUT: "30"
+  CARGO_HTTP_LOW_SPEED_LIMIT: "1024"
+  CARGO_NET_RETRY: "2"
+  UV_HTTP_TIMEOUT: "60"
 
 x-rust: &rust_image
   image: rust:1.100.0-bookworm
@@ -51,18 +58,27 @@ x-code_paths: &code_paths
   - ".ide/**"
   - ".github/**"
 
-# 文档 / agent 配置改动：编不编译都一样，只值得跑秒级的治理门禁。
-x-doc_paths: &doc_paths
+# 治理门禁的触发面：文档 / agent 配置 + 代码路径的并集。
+# 文档质量、台账、版本单源、ADR 落地表与文档命令引用都在 `fcmd check`（默认五项全跑），
+# 其中 commands 对比 clap 命令树、ADR 校验依赖 crates/** 的代码落点，因此两类路径任一变更
+# 都要跑一次治理。以前 ci-static / ci-check / ci-adr 三条流水线各编一遍 fcmd 跑重叠检查，
+# 现在收成单独一条 2 核治理流水线，每次 push 只编译一次。
+x-governance_paths: &governance_paths
+  - "crates/**"
+  - "python/**"
+  - "scripts/**"
+  - "Cargo.toml"
+  - "Cargo.lock"
+  - "rust-toolchain.toml"
+  - "pyproject.toml"
+  - "Makefile"
+  - ".cnb.yml"
+  - ".ide/**"
+  - ".github/**"
   - "docs/**"
   - "**/*.md"
   - "*.md"
   - ".agents/**"
-
-# ADR 校验的触发面：ADR 表本身会变；crates/** 变动可能让「代码落点」路径失效。
-# 不含 scripts/**：ADR 规则只在 CLI 里，脚本改动由静态流水线负责编译。
-x-adr_paths: &adr_paths
-  - "docs/adr/**"
-  - "crates/**"
 
 # 分发面：wheel 相关改动才需要 Python 工具链与 uvx 冒烟。
 # 含 crates/fcmd-cli/Cargo.toml：新增工具必须在那里加 `tool-<名字>` 与 `full` 条目，
@@ -76,25 +92,21 @@ x-py_paths: &py_paths
   - "Cargo.toml"
   - "Cargo.lock"
 
-# 复用 stage：治理门禁与格式检查在 ci-static / ci-check / ci-governance / ci-fmt
-# 里同形，只在这里写一份。
+# 复用 stage：治理门禁与格式检查在 ci-static / ci-governance / ci-fmt 里同形，
+# 只在这里写一份。脚本内部还有单步看门狗（run-timed.sh），stage 超时只是最后一道兜底。
 x-stage_governance: &stage_governance
   name: governance
-  timeout: 25m
+  timeout: 15m
   script: |
     set -eu
-    start=$(date +%s)
     sh scripts/ci/governance.sh
-    echo "governance 耗时 $(( $(date +%s) - start ))s"
 
 x-stage_format: &stage_format
   name: format
-  timeout: 10m
+  timeout: 5m
   script: |
     set -eu
-    start=$(date +%s)
-    cargo fmt --all -- --check
-    echo "fmt 耗时 $(( $(date +%s) - start ))s"
+    sh scripts/ci/run-timed.sh "cargo fmt --check" 120 cargo fmt --all -- --check
 
 # PR 与 push 都跑「静态」+「测试」两条流水线，并行而不是串在一条里：
 # clippy 走 check profile、test 走 test profile，串行时两边本来就要各编一遍依赖。
@@ -116,7 +128,7 @@ x-stage_format: &stage_format
     # 路由事实放最前：2 秒，把改动集合写进日志，出问题时不用再靠猜。
     - name: route
       image: python:3.13-slim-bookworm
-      timeout: 5m
+      timeout: 3m
       script: |
         set -eu
         start=$(date +%s)
@@ -134,25 +146,19 @@ x-stage_format: &stage_format
           echo "改动文件数 ${count:-未知}（清单最多打印 60 行）"
         fi
         echo "route 耗时 $(( $(date +%s) - start ))s"
-    # 治理门禁紧随其后：文档/台账漂移先报出来，失败时省下后面的机时。
-    # 规则住在 CLI 里（ADR 0020），这一阶段要编译 fcmd；target 卷让后续只增量。
-    - *stage_governance
     - *stage_format
     - name: clippy
-      timeout: 25m
+      timeout: 20m
       script: |
         set -eu
-        start=$(date +%s)
-        cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings
-        echo "clippy 耗时 $(( $(date +%s) - start ))s"
+        sh scripts/ci/run-timed.sh "clippy" 900 \
+          cargo clippy -p fcmd-core -p fcmd-cli --all-targets -- -D warnings
     # 工具级 feature（ADR 0014 P1）：full / 最小 / 单工具三种构建，确认 cfg 三处对齐。
     - name: features
       timeout: 25m
       script: |
         set -eu
-        start=$(date +%s)
         sh scripts/ci/check-features.sh
-        echo "features 耗时 $(( $(date +%s) - start ))s"
 
 .pipeline_test: &pipeline_test
   name: ci-test
@@ -169,12 +175,10 @@ x-stage_format: &stage_format
     <<: *cargo_mirror
   stages:
     - name: test
-      timeout: 30m
+      timeout: 20m
       script: |
         set -eu
-        start=$(date +%s)
-        cargo test -p fcmd-core -p fcmd-cli
-        echo "test 耗时 $(( $(date +%s) - start ))s"
+        sh scripts/ci/run-timed.sh "cargo test" 900 cargo test -p fcmd-core -p fcmd-cli
 
 # 分发门禁：装编译器、建 wheel、四路冒烟。这条流水线是本项目独有的 L3 门禁。
 .pipeline_python: &pipeline_python
@@ -192,60 +196,21 @@ x-stage_format: &stage_format
     <<: *cargo_mirror
   stages:
     - name: wheel
-      timeout: 40m
+      timeout: 30m
       script: |
         set -eu
         start=$(date +%s)
         sh scripts/ci/ci-python.sh manylinux_2_34_x86_64
         echo "ci-python 耗时 $(( $(date +%s) - start ))s"
 
-# 文档 / agent 配置改动：只跑治理门禁。规则住在 CLI 里（ADR 0020），所以要编译一次 fcmd；
-# target 与 registry 卷让后续只增量。2 核：单条 cargo run，冷启动编译占大头。
-.pipeline_check: &pipeline_check
-  name: ci-check
-  ifModify: *doc_paths
-  lock:
-    cancel-in-progress: true
-  runner:
-    cpus: 2
-  docker: *rust_image
-  volumes:
-    - /usr/local/cargo/registry:copy-on-write
-    - target:copy-on-write
-  env:
-    <<: *cargo_mirror
-  stages:
-    - *stage_governance
-
-# ADR 落地校验：`fcmd adr check` 是规则的唯一实现（ADR 0015）。`fcmd check` 也包含这项，
-# 这条流水线只跑 ADR，改动范围更窄时定位更快。
-# 2 核：单条 cargo run，冷启动编译占大头，加核换来的墙钟收益有限；target 卷让后续只增量。
-.pipeline_adr: &pipeline_adr
-  name: ci-adr
-  ifModify: *adr_paths
-  lock:
-    cancel-in-progress: true
-  runner:
-    cpus: 2
-  docker: *rust_image
-  volumes:
-    - /usr/local/cargo/registry:copy-on-write
-    - target:copy-on-write
-  env:
-    <<: *cargo_mirror
-  stages:
-    - name: adr
-      timeout: 25m
-      script: |
-        set -eu
-        start=$(date +%s)
-        cargo run --quiet -p fcmd-cli -- adr check
-        echo "adr 耗时 $(( $(date +%s) - start ))s"
-
-# 轻量档：治理与格式，各 1 核，用于 auto/** 分支推送。
-# 治理规则在 CLI 里（ADR 0020），要编译一次 fcmd，因此用 rust 镜像 + target 卷。
+# 治理门禁流水线：任何影响文档 / 台账 / ADR / 命令的改动（代码或文档）都只跑这一条。
+# 规则住在 CLI 里（ADR 0020），要编译一次 fcmd，因此用 rust 镜像 + target 卷；2 核即可：
+# 单条 cargo run，冷启动编译占大头，加核换来的墙钟收益有限。
+# 以前 ci-check（文档触发）与 ci-adr（代码/ADR 触发）会和 ci-static 里的 governance
+# 在「代码 + 文档一起改」的提交上三路重复编译，这里合并成一条，并同时服务 auto/** 分支。
 .pipeline_governance: &pipeline_governance
   name: ci-governance
+  ifModify: *governance_paths
   lock:
     cancel-in-progress: true
   runner:
@@ -581,20 +546,19 @@ x-stage_format: &stage_format
         echo "verify-release-assets 耗时 $(( $(date +%s) - start ))s"
 
 main:
-  # PR：静态 + 单测 + 分发门禁（只在 wheel 相关改动时跑）+ 文档 + ADR。
+  # PR / push：治理 + 静态 + 单测 + 分发门禁（只在 wheel 相关改动时跑）。
+  # 治理与静态/单测并行：治理只占 2 核，避免以前多条流水线重复编译同一份 fcmd 调试构建。
   pull_request:
+    - *pipeline_governance
     - *pipeline_static
     - *pipeline_test
     - *pipeline_python
-    - *pipeline_check
-    - *pipeline_adr
-  # 分支 push：静态 + 单测 + 分发 + 文档 + ADR；不重复 tag 发布。
+  # 分支 push：同上；不重复 tag 发布。
   push:
+    - *pipeline_governance
     - *pipeline_static
     - *pipeline_test
     - *pipeline_python
-    - *pipeline_check
-    - *pipeline_adr
 
 # 任务分支（auto/* 等）：只跑治理 + 格式两条 1 核流水线，把秒级信号提前到分支上。
 # 注意：分支推送用的是分支自己的 .cnb.yml，改动这段前先在分支上验证。
