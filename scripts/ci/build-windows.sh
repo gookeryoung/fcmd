@@ -33,6 +33,12 @@ for dir in /usr/lib/llvm-*/bin; do
 done
 export PATH
 
+# Debian bookworm 的 clang 包不提供 clang-cl 可执行文件；clang 在 argv[0] 为
+# clang-cl 时进入 MSVC 兼容模式，补一个同名链接即可（lld-link 由 lld 包提供）。
+if ! command -v clang-cl >/dev/null 2>&1; then
+  ln -sf "$(command -v clang)" /usr/local/bin/clang-cl
+fi
+
 for tool in clang-cl lld-link; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "缺少交叉编译工具 $tool（apt 装 llvm/clang/lld 后仍找不到）" >&2

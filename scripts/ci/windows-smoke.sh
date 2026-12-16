@@ -1,5 +1,7 @@
 #!/bin/sh
 # Windows 产物冒烟（ADR 0022）：在 Linux 容器里用 Wine 运行交叉编译产物。
+# 需要 Wine 10+（Debian trixie 的 wine64）：产物静态导入 bcryptprimitives.dll
+# （getrandom 0.3 / Windows 10+ ProcessPrng），bookworm 的 Wine 8 没有这个 DLL。
 #
 # 检查项：
 #   1. zip 结构与 PE32+ x86-64 头；wheel 标签是 win_amd64；
@@ -29,7 +31,8 @@ case "$(basename "$WHEEL")" in
 esac
 echo "== 0/6 产物：$WHEEL / $ZIP（版本 $version）"
 
-TMP="dist/.windows-smoke"
+# WINEPREFIX 必须是绝对路径，否则 wine 直接报 invalid directory 不启动。
+TMP="$(pwd)/dist/.windows-smoke"
 rm -rf "$TMP"
 mkdir -p "$TMP/zip" "$TMP/py" "$TMP/work"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
@@ -56,6 +59,9 @@ if command -v wine64 >/dev/null 2>&1; then
   WINE=wine64
 elif command -v wine >/dev/null 2>&1; then
   WINE=wine
+elif [ -x /usr/lib/wine/wine64 ]; then
+  # Debian 的 wine64 包只装 /usr/lib/wine/wine64，不往 PATH 放包装脚本。
+  WINE=/usr/lib/wine/wine64
 else
   fail "缺少 wine（smoke stage 需 apt-get install wine64）"
 fi
@@ -109,10 +115,16 @@ PY
 echo "== 4/6 wheel tools --json 全集一致"
 
 # 3) Python SDK：call 会起 python.exe -m fcmd 子进程，覆盖 Windows 下的子进程路径。
-run_py -c 'from fcmd import api
+# 写成临时脚本而不是 -c 多行参数：Wine 转交命令行时多行/非 ASCII 参数会被截断；
+# 输出保持 ASCII，Wine 下 embeddable Python 的 stdout 默认编码是 cp1252。
+cat >"$TMP/work/sdk_check.py" <<'SDK'
+from fcmd import api
+
 r = api.hash("sample.txt")
 assert r.ok, r
-print("  ok  fcmd.api SDK 通过 Windows 子进程工作")'
+print("  ok  fcmd.api SDK works via Windows subprocess")
+SDK
+run_py "$TMP/work/sdk_check.py"
 echo "== 5/6 fcmd.api SDK 通过"
 
 # 4) binary 与 wheel 同源对照（H3）。

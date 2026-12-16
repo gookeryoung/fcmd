@@ -161,10 +161,12 @@ git push origin main --tags
 Windows wheel 与二进制由 CNB `release-windows` 在 `cnb:arch:amd64` 的 bookworm 容器里交叉编译
 （[ADR 0022](adr/0022-windows-cross-compile.md)），**不再需要本机 Windows 参与构建**：
 
-- `build`：`scripts/ci/build-windows.sh` 安装 LLVM/clang/lld + 固定版本 cargo-xwin，`rustup target add
+- `build`：`scripts/ci/build-windows.sh` 安装 LLVM/clang/lld + 固定版本 cargo-xwin（bookworm 的 `clang`
+  包没有 `clang-cl`，脚本自动把 `clang` symlink 为 `clang-cl`），`rustup target add
   x86_64-pc-windows-msvc`，再用 `fcmd release --ci wheel --target x86_64-pc-windows-msvc --expected win_amd64`
   与 `fcmd release --ci binary --target x86_64-pc-windows-msvc` 出 `win_amd64` wheel 和 MSVC 二进制 zip；
-- `smoke`：`scripts/ci/windows-smoke.sh` 在 Wine + Windows embeddable Python 3.10.11 里核对 PE32+ x86-64、
+- `smoke`：`debian:trixie` 镜像的 Wine 10（bookworm 的 Wine 8 缺 `bcryptprimitives.dll`，产物 import
+  `_fcmd` 会失败）+ Windows embeddable Python 3.10.11，由 `scripts/ci/windows-smoke.sh` 核对 PE32+ x86-64、
   wheel 标签与 import、`python -m fcmd`、`tools --json` 全集、`fcmd.api` SDK，并把 `fcmd.exe` 与 wheel
   做 17 组同源对照；不过就不签名、不上传；
 - `checksum` → `sign` → `wait-release` → `upload-release-assets` → `verify-release-assets`：产出

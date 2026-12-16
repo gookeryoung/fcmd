@@ -24,9 +24,9 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build
 | # | 议题 | 结论 | 依据 | 被否决项（及理由） | 代码落点 |
 |---|---|---|---|---|---|
 | D1 | Windows 构建归属 | 新增 CNB `release-windows` 流水线：wheel 与二进制都在 `cnb:arch:amd64` 的 bookworm 节点交叉编译；本机 `--publish` 不再编译、签名或上传 Release 附件 | 用户明确要求避免本机编译；纯 Rust 依赖 + 交叉工具链已成熟 | 保留本机补发：每次发版仍需 Windows 机器，用户明确否决；继续 `windows-gnu`：产物不是 MSVC ABI，不能沿用 msvc 标签 | `.cnb.yml`、`scripts/ci/build-windows.sh` |
-| D2 | 交叉编译工具链 | `rust:1.100.0-bookworm` + apt `llvm` / `clang` / `lld` / `zip` + `rustup target add x86_64-pc-windows-msvc` + 固定版本 `cargo-xwin 0.25.0` + `uvx maturin>=1.9,<2.0`；交叉构建不注入宿主 `PYO3_PYTHON` | maturin 内置 xwin；pyo3 raw-dylib 不需导入库 | 自行拼 clang-cl / lld-link 与 SDK 路径：重复 cargo-xwin 的维护面；用本机 Visual Studio 工具链：违背避免本机编译 | `scripts/ci/build-windows.sh`、`crates/fcmd-cli/src/tools/release.rs` |
+| D2 | 交叉编译工具链 | `rust:1.100.0-bookworm` + apt `llvm` / `clang` / `lld` / `zip`（bookworm 的 `clang` 包没有 `clang-cl` 文件，脚本用同名 symlink 让 `clang` 以 MSVC 兼容模式运行）+ `rustup target add x86_64-pc-windows-msvc` + 固定版本 `cargo-xwin 0.25.0` + `uvx maturin>=1.9,<2.0`；交叉构建不注入宿主 `PYO3_PYTHON` | maturin 内置 xwin；pyo3 raw-dylib 不需导入库 | 自行拼 lld-link 与 SDK 路径：重复 cargo-xwin 的维护面；用本机 Visual Studio 工具链：违背避免本机编译 | `scripts/ci/build-windows.sh`、`crates/fcmd-cli/src/tools/release.rs` |
 | D3 | 产物标签与打包 | 目标三元组原样为 `x86_64-pc-windows-msvc`，wheel 标签 `win_amd64`；Linux 侧用 `zip -j` 把 `fcmd.exe` / `README.md` / `LICENSE` 平铺到归档根，布局与 Windows 上 `Compress-Archive` 一致 | 产物真为 MSVC ABI，不是改名冒充（ADR 0011 I2）；安装器按归档根找 `fcmd.exe` | 手工改 gnu 产物的文件名：违反 H11 / ADR 0011 I2；沿用 PowerShell 打包：Linux 节点没有 PowerShell | `release.rs` 的 `build_wheel` / `build_binary` |
-| D4 | 跨平台冒烟 | `release-windows` 增加 `smoke` stage：Wine + Windows embeddable Python 3.10.11，核对 PE32+ x86-64、wheel 标签、import、`python -m fcmd`、`tools --json` 全集、`fcmd.api`，并做 17 组 binary/wheel 同源对照；不过就不签名、不上传 | 交叉产物必须证明「装得上、跑得动、与二进制同源」（H3）；Python 3.10 是 abi3 最低版本 | 只检查文件结构：挡不住缺 DLL 导入与运行期差异；只靠真实 Windows 人工：每版都要人、无法挡回归 | `scripts/ci/windows-smoke.sh`、`.cnb.yml` |
+| D4 | 跨平台冒烟 | `release-windows` 增加 `smoke` stage（`debian:trixie` 的 Wine 10，bookworm 的 Wine 8 缺 `bcryptprimitives.dll`）：Wine + Windows embeddable Python 3.10.11，核对 PE32+ x86-64、wheel 标签、import、`python -m fcmd`、`tools --json` 全集、`fcmd.api`，并做 17 组 binary/wheel 同源对照；不过就不签名、不上传 | 交叉产物必须证明「装得上、跑得动、与二进制同源」（H3）；Python 3.10 是 abi3 最低版本；Rust 1.100 / getrandom 0.3 产物的静态导入需要 Windows 10+ 的 `bcryptprimitives.dll` | 只检查文件结构：挡不住缺 DLL 导入与运行期差异；只靠真实 Windows 人工：每版都要人、无法挡回归 | `scripts/ci/windows-smoke.sh`、`.cnb.yml` |
 | D5 | 本机 `--publish` | 只做 PyPI 单写者：等 15 个附件齐 → 取回 Release 上的 11 个文件 → 按四份 `SHA256SUMS*.txt` 校验 → 一次 `uv publish` 5 个文件 → 回查 PyPI；无 PyPI 凭据时只核对 Release 附件并跳过 `collect` / `pypi` / `verify`；不再要求 Windows 或 minisign | 保留 ADR 0021 的「半个版本不上 PyPI」；去掉本机构建依赖 | 让 CNB 直接写 PyPI：ADR 0021 已否决（多流水线竞态会把版本发成半个） | `release.rs` 的 `publish` / `publish_steps_planned` |
 | D6 | `--ci` 接口 | 新增隐藏参数 `--target TRIPLE`，用于 `--ci wheel` 与 `--ci binary`；缺省仍取 host triple，本机 `make wheel` / `make binary` 与其他流水线行为不变 | 交叉目标需要显式传入，同时不破坏既有本机构建 | 为 Windows 单开 `--ci windows-wheel` 等阶段名：参数面与阶段名重复 | `release.rs` 的 `ReleaseArgs` / `build_wheel` / `build_binary` / `run_ci` |
 
@@ -49,8 +49,8 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build
 
 | stage | 内容 |
 | --- | --- |
-| `build` | `scripts/ci/build-windows.sh`：apt 装 `llvm` / `clang` / `lld` / `zip`，`rustup target add x86_64-pc-windows-msvc`，装 `cargo-xwin 0.25.0` 与 `uv`；先 `cargo build --release -p fcmd-cli` 得到宿主 fcmd，再执行 `fcmd release --ci wheel --target x86_64-pc-windows-msvc --expected win_amd64` 与 `fcmd release --ci binary --target x86_64-pc-windows-msvc` |
-| `smoke` | `scripts/ci/windows-smoke.sh`：apt 装 `file` / `python3` / `unzip` / `wine64`；Wine + Windows embeddable Python 3.10.11 跑 PE 头、wheel 标签、`import fcmd`、`python -m fcmd`、`tools --json` 全集、`fcmd.api` 与 17 组 binary/wheel 输出对照 |
+| `build` | `scripts/ci/build-windows.sh`：apt 装 `llvm` / `clang` / `lld` / `zip`（缺 `clang-cl` 时把 `clang` symlink 为 `clang-cl`），`rustup target add x86_64-pc-windows-msvc`，装 `cargo-xwin 0.25.0` 与 `uv`；先 `cargo build --release -p fcmd-cli` 得到宿主 fcmd，再执行 `fcmd release --ci wheel --target x86_64-pc-windows-msvc --expected win_amd64` 与 `fcmd release --ci binary --target x86_64-pc-windows-msvc` |
+| `smoke` | `debian:trixie` 镜像：apt 装 `ca-certificates` / `curl` / `file` / `python3` / `unzip` / `wine64`（Wine 10 提供 `bcryptprimitives.dll`）；`scripts/ci/windows-smoke.sh` 用 Wine + Windows embeddable Python 3.10.11 跑 PE 头、wheel 标签、`import fcmd`、`python -m fcmd`、`tools --json` 全集、`fcmd.api` 与 17 组 binary/wheel 输出对照 |
 | `checksum` | `fcmd release --ci checksum --sums SHA256SUMS-windows.txt`（只收本版本 wheel 与 zip） |
 | `sign` | `fcmd release --ci sign --sums SHA256SUMS-windows.txt`（`MINISIGN_SECRET_KEY` 来自密钥仓库） |
 | `wait-release` | `fcmd release --ci wait`（等 `release-linux` 建好 Release） |
@@ -126,5 +126,8 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/release.rs`、`scripts/ci/build
 
 - 当前阶段：P0 已落地（`b71c81c`）；本地门禁全绿，CNB 全链路待下个 tag 实跑验证
 - 下一步：下一个 tag 观察 `release-windows` 全链路（build/smoke/verify-windows），并在真实 Windows 上复核首个迁移版本
-- 已知坑：CNB 没有 Windows 节点，MSVC 目标依赖 cargo-xwin 下载微软 SDK；Wine 冒烟用固定版本
-  Windows embeddable Python 3.10.11（abi3 最低版本）；`--publish` 不再构建 Windows 产物，别再用它补 Release 附件
+- 已知坑：CNB 没有 Windows 节点，MSVC 目标依赖 cargo-xwin 下载微软 SDK；bookworm 的 `clang` 包没有
+  `clang-cl`，需 symlink；bookworm 的 Wine 8 缺 `bcryptprimitives.dll`，冒烟改用 `debian:trixie` 的
+  Wine 10；Debian 的 `wine64` 可执行文件在 `/usr/lib/wine/wine64` 不一定在 PATH，`WINEPREFIX` 必须是
+  绝对路径；Wine 下给 embeddable Python 传多行/非 ASCII 的 `-c` 参数会被截断，SDK 检查改为临时脚本并
+  输出 ASCII；`--publish` 不再构建 Windows 产物，别再用它补 Release 附件

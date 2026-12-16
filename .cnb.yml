@@ -520,15 +520,17 @@ x-py_paths: &py_paths
         start=$(date +%s)
         sh scripts/ci/build-windows.sh
         echo "build 耗时 $(( $(date +%s) - start ))s"
-    # 冒烟需要 wine64 + unzip + file + python3：单独 stage 避免把运行时依赖带进构建镜像。
+    # 冒烟需要 Wine 10+（trixie 的 wine64）提供 bcryptprimitives.dll：bookworm 的 Wine 8
+    # 缺少它，交叉编译产物会在 import _fcmd 时直接失败。单独 stage 避免把运行时依赖带进构建镜像。
     - name: smoke
+      image: debian:trixie
       timeout: 30m
       script: |
         set -eu
         start=$(date +%s)
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -q
-        apt-get install -y -q --no-install-recommends file python3 unzip wine64
+        apt-get install -y -q --no-install-recommends ca-certificates curl file python3 unzip wine64
         sh scripts/ci/windows-smoke.sh
         echo "smoke 耗时 $(( $(date +%s) - start ))s"
     - name: checksum
