@@ -57,6 +57,7 @@ fn help_lists_every_tool() {
         "rename",
         "filetime",
         "taskk",
+        "sysinfo",
     ] {
         assert!(stdout.contains(tool), "--help 里缺少 {tool}：\n{stdout}");
     }
@@ -366,6 +367,7 @@ fn tools_json_maps_tools_to_categories() {
     assert_eq!(category("math"), "calc");
     assert_eq!(category("wc"), "text");
     assert_eq!(category("taskk"), "system");
+    assert_eq!(category("sysinfo"), "system");
     assert_eq!(category("doctor"), "builtin");
 }
 

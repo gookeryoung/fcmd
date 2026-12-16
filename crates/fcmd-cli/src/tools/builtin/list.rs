@@ -361,7 +361,10 @@ mod tests {
         assert_eq!(rows.len(), 9, "应为「标题 + 七个分类 + 页脚」：\n{text}");
         assert!(rows[1].starts_with("仓库[repo]  adr"), "仓库行：\n{text}");
         assert!(rows[2].starts_with("文件[file]  diff"), "文件行：\n{text}");
-        assert!(rows[6].starts_with("系统[system]  taskk"), "系统行：\n{text}");
+        assert!(
+            rows[6].starts_with("系统[system]  sysinfo  taskk"),
+            "系统行：\n{text}"
+        );
         assert!(rows[7].starts_with("内置[builtin]  "), "内置行：\n{text}");
         assert!(rows[8].starts_with("fcmd info "), "页脚：\n{text}");
     }

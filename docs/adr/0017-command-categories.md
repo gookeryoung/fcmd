@@ -92,6 +92,7 @@ Related: `crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/builtin/
 | 文本 | `regex` | 文本 | 正则匹配与替换 |
 | 文本 | `wc` | 文本 | 行 / 词 / 字节计数 |
 | 系统 | `taskk` | —（ADR 0035 新增分类） | 按命令名 / 端口 / PID 终止进程，属系统进程管理 |
+| 系统 | `sysinfo` | —（本 ADR 之后新增） | 收集操作系统、CPU、内存、磁盘与开机时间，属只读系统信息 |
 | 内置 | `doctor` | 内置 | 环境自检 |
 | 内置 | `config` | 内置 | 改 fcmd 自身配置 |
 | 内置 | `completions` | 内置 | 生成 fcmd 自己的补全 |

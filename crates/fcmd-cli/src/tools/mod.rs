@@ -453,6 +453,13 @@ tools! {
         }
     }
     system: System {
+        #[cfg(feature = "tool-sysinfo")]
+        Sysinfo(sysinfo::SysinfoArgs) {
+            doc: "收集并打印系统信息：操作系统、CPU、内存、交换区、磁盘与开机时间",
+            read_only: true,
+            aliases: [],
+            examples: ["fcmd sysinfo", "fcmd sysinfo --json"],
+        }
         #[cfg(feature = "tool-taskk")]
         Taskk(taskk::TaskkArgs) {
             doc: "按命令名模式、监听端口或 PID 终止进程",

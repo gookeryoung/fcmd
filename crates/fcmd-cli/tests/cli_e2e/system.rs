@@ -188,3 +188,89 @@ fn taskk_help_shows_short_flags() {
         "帮助缺少 --dry-run：\n{stdout}"
     );
 }
+
+#[test]
+fn sysinfo_json_and_text_report_system_facts() {
+    let (code, stdout, stderr) = run(&["sysinfo", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}；stdout：{stdout}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["tool"], "sysinfo");
+    let data = &value["data"];
+    for key in ["os", "platform", "arch", "cpu", "cwd"] {
+        assert!(
+            data[key]
+                .as_str()
+                .map(|text| !text.trim().is_empty())
+                .unwrap_or(false),
+            "缺少 {key}：{stdout}"
+        );
+    }
+    assert_eq!(data["arch"], std::env::consts::ARCH);
+    if let Some(cores) = data["cpu_cores"].as_u64() {
+        assert!(cores >= 1);
+    } else {
+        assert!(
+            data["cpu_cores"].is_null(),
+            "cpu_cores 应为数字或 null：{stdout}"
+        );
+    }
+    let cwd = data["cwd"].as_str().expect("cwd 不是字符串");
+    assert!(!cwd.contains('\\'), "JSON 路径应使用 /：{cwd}");
+
+    let memory = data.get("memory").expect("缺少 memory 分组");
+    let total = memory["total"].as_u64().expect("memory.total");
+    let used = memory["used"].as_u64().expect("memory.used");
+    let available = memory["available"].as_u64().expect("memory.available");
+    let percent = memory["percent"].as_f64().expect("memory.percent");
+    assert!(total > 0, "内存总量应大于 0");
+    assert_eq!(used + available, total, "used + available 应等于 total");
+    assert!(
+        (0.0..=100.0).contains(&percent),
+        "内存百分比越界：{percent}"
+    );
+
+    if let Some(swap) = data.get("swap") {
+        let total = swap["total"].as_u64().expect("swap.total");
+        let used = swap["used"].as_u64().expect("swap.used");
+        assert!(total > 0);
+        assert!(used <= total);
+    }
+    if let Some(disk) = data.get("disk") {
+        let total = disk["total"].as_u64().expect("disk.total");
+        let used = disk["used"].as_u64().expect("disk.used");
+        let free = disk["free"].as_u64().expect("disk.free");
+        assert!(total > 0);
+        assert!(used <= total);
+        assert!(free <= total);
+    }
+    let boot_unix = data["boot_time_unix"]
+        .as_i64()
+        .expect("缺少 boot_time_unix");
+    assert!(boot_unix > 0);
+    assert!(
+        data["boot_time"]
+            .as_str()
+            .map(|text| !text.trim().is_empty())
+            .unwrap_or(false),
+        "缺少 boot_time：{stdout}"
+    );
+
+    let (code, text, stderr) = run(&["sysinfo", "--color", "never"]);
+    assert_eq!(code, 0, "stderr：{stderr}；stdout：{text}");
+    for label in [
+        "系统信息",
+        "操作系统",
+        "平台",
+        "架构",
+        "处理器",
+        "CPU 核心数",
+        "工作目录",
+    ] {
+        assert!(text.contains(label), "文本缺少 {label}：\n{text}");
+    }
+    assert!(
+        !text.contains("\"schema\""),
+        "默认文本不应输出 JSON 信封：\n{text}"
+    );
+}

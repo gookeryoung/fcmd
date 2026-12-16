@@ -78,6 +78,7 @@ sh install.sh
 | `fcmd toolchain` | 外部工具链体检：内置 fcmd / speeda 画像，或用仓库自带的 `toolchain.toml` 声明要检查什么 |
 | `fcmd wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
 | `fcmd taskk` | 按命令名模式（前缀 / 通配）、监听端口或 PID 终止进程，`--dry-run` 可预演 |
+| `fcmd sysinfo` | 系统信息：操作系统、CPU、内存、交换区、磁盘、开机时间与工作目录（对标旧版 `sysinfo`） |
 | `fcmd stat` | 均值、中位数、百分位、样本方差与标准差（文件或标准输入） |
 | `fcmd config` | 读写 `$FCMD_HOME/config.toml`（`output` / `color` / `quiet`） |
 | `fcmd cmd` | 持久化用户命令库：管理并执行 `$FCMD_HOME/commands.yaml` 与 `commands/<name>.yaml` 里的内置工具/外部程序编排（`path` / `list` / `show` / `validate` / `run`；数据传递、条件、重试） |

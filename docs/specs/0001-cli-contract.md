@@ -55,6 +55,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `text` | 文本 | 文本文件行排序、去重与大小写转换 | P1 |
 | `wc` | 文本 | 行数、词数、字节数 | P0 |
 | `taskk` | 系统 | 按命令名模式（前缀 / 通配）、监听端口或 PID 终止进程（`--dry-run` 预演） | P1 |
+| `sysinfo` | 系统 | 收集并打印系统信息：操作系统、CPU、内存、交换区、磁盘、开机时间与工作目录（对标旧版 `sysinfo`） | P1 |
 | `cmd` | 内置 | 持久化用户命令库：`$FCMD_HOME/commands.yaml` 与 `commands/` 的 path / list / show / validate / run（进程内转派；`exec`/数据传递/条件/重试） | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
 | `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
@@ -225,7 +226,7 @@ fcmd [全局开关] <工具> [工具参数]
 | [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`url`、`xml`、`regex`、`toml`、`yaml`、`env`、`ini`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`rand`、`date`、`conv`、`color`、`case`、`text`、`math`、`ip` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具 | `hash`、`json`、`filetime`、`which`、`search`、`rename`、`git` |
 | [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`check`、`bump`、`release`、`toolchain`、`config`、`cmd`、`completions`、`info`、`tools`、`schema` |
-| [S0006](0006-tool-contracts-system.md) | 系统工具 | `taskk` |
+| [S0006](0006-tool-contracts-system.md) | 系统工具 | `sysinfo`、`taskk` |
 | [S0007](0007-tool-contracts-text.md) | 文本工具 | `ascii`、`pad` |
 | [S0008](0008-tool-contracts-time.md) | 时间工具 | `time` |
 
