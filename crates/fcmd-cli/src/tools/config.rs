@@ -136,9 +136,11 @@ pub fn run(ctx: &Ctx, args: &ConfigArgs) -> ToolResult {
         }
         ConfigCommand::Get { key } => {
             let values = config::load(&ctx.home)?;
-            let value = values
-                .get((*key).into())
-                .ok_or_else(|| FcmdError::precondition(format!("{} 未设置", key_name(*key))))?;
+            let value = values.get((*key).into()).ok_or_else(|| {
+                FcmdError::precondition(format!("{} 未设置", key_name(*key)))
+                    .with_code("config.key-unset")
+                    .with_hint("用 fcmd config list 查看已设置的键，或先用 fcmd config set 写入")
+            })?;
             if printer.is_json() {
                 printer.data(&GetReport {
                     key: key_name(*key),

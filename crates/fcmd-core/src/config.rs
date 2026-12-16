@@ -102,7 +102,9 @@ pub fn load(home: &Path) -> Result<Config, FcmdError> {
         Err(err) => Err(FcmdError::precondition(format!(
             "读不了配置文件 {}：{err}",
             path.display()
-        ))),
+        ))
+        .with_code("config.read-failed")
+        .with_hint("检查配置文件路径与读取权限后重试")),
     }
 }
 
@@ -110,7 +112,17 @@ pub fn parse(path: &Path, text: &str) -> Result<Config, FcmdError> {
     // Windows 记事本可能写入 BOM；TOML 规范不允许，这里先剥掉。
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     toml::from_str(text).map_err(|err| {
-        FcmdError::precondition(format!("配置文件 {} 无法解析：{err}", path.display()))
+        let rendered = err.to_string();
+        let error = FcmdError::precondition(format!("配置文件 {} 无法解析：{err}", path.display()));
+        if rendered.contains("unknown field") {
+            error
+                .with_code("config.unknown-key")
+                .with_hint("只使用 output、color、quiet 三个键")
+        } else {
+            error
+                .with_code("config.invalid-toml")
+                .with_hint("修正 config.toml 的 TOML 语法后重试")
+        }
     })
 }
 
@@ -124,7 +136,9 @@ pub fn edit(home: &Path, change: Change<'_>) -> Result<Config, FcmdError> {
             return Err(FcmdError::precondition(format!(
                 "读不了配置文件 {}：{err}",
                 path.display()
-            )));
+            ))
+            .with_code("config.read-failed")
+            .with_hint("检查配置文件路径与读取权限后重试"));
         }
     };
 
@@ -150,10 +164,14 @@ pub fn edit(home: &Path, change: Change<'_>) -> Result<Config, FcmdError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|err| {
             FcmdError::precondition(format!("建不了目录 {}：{err}", parent.display()))
+                .with_code("config.write-failed")
+                .with_hint("检查 FCMD_HOME 目录权限后重试")
         })?;
     }
     crate::fsutil::write_atomic(&path, updated.as_bytes()).map_err(|err| {
         FcmdError::precondition(format!("写不了配置文件 {}：{err}", path.display()))
+            .with_code("config.write-failed")
+            .with_hint("检查配置文件所在目录的权限与占用后重试")
     })?;
     Ok(config)
 }
@@ -163,21 +181,27 @@ fn render_value(key: Key, value: &str) -> Result<String, FcmdError> {
     match key {
         Key::Output => match value {
             "text" | "json" => Ok(format!("\"{value}\"")),
-            _ => Err(FcmdError::data(format!(
-                "output 只能是 text 或 json，收到 {value:?}"
-            ))),
+            _ => Err(
+                FcmdError::data(format!("output 只能是 text 或 json，收到 {value:?}"))
+                    .with_code("config.invalid-value")
+                    .with_hint("output 只能是 text 或 json"),
+            ),
         },
         Key::Color => match value {
             "auto" | "always" | "never" => Ok(format!("\"{value}\"")),
             _ => Err(FcmdError::data(format!(
                 "color 只能是 auto / always / never，收到 {value:?}"
-            ))),
+            ))
+            .with_code("config.invalid-value")
+            .with_hint("color 只能是 auto / always / never")),
         },
         Key::Quiet => match value {
             "true" | "false" => Ok(value.to_string()),
-            _ => Err(FcmdError::data(format!(
-                "quiet 只能是 true 或 false，收到 {value:?}"
-            ))),
+            _ => Err(
+                FcmdError::data(format!("quiet 只能是 true 或 false，收到 {value:?}"))
+                    .with_code("config.invalid-value")
+                    .with_hint("quiet 只能是 true 或 false"),
+            ),
         },
     }
 }

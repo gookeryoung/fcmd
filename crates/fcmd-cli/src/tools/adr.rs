@@ -363,13 +363,16 @@ fn load(dir: &Path) -> Result<Vec<Source>, FcmdError> {
         return Err(FcmdError::precondition(format!(
             "找不到 ADR 目录 {}（用 --dir 指定，或先建 docs/adr）",
             dir.display()
-        )));
+        ))
+        .with_code("adr.missing-dir")
+        .with_hint("用 --dir 指定 ADR 目录，或先运行 fcmd adr init"));
     }
     if !dir.is_dir() {
-        return Err(FcmdError::precondition(format!(
-            "{} 不是目录",
-            dir.display()
-        )));
+        return Err(
+            FcmdError::precondition(format!("{} 不是目录", dir.display()))
+                .with_code("adr.invalid-dir")
+                .with_hint("把 --dir 指向目录后重试"),
+        );
     }
 
     let mut sources = Vec::new();
@@ -389,8 +392,11 @@ fn load(dir: &Path) -> Result<Vec<Source>, FcmdError> {
         {
             continue;
         }
-        let text = std::fs::read_to_string(entry.path())
-            .map_err(|err| FcmdError::data(format!("无法以 UTF-8 读取 {name}：{err}")))?;
+        let text = std::fs::read_to_string(entry.path()).map_err(|err| {
+            FcmdError::data(format!("无法以 UTF-8 读取 {name}：{err}"))
+                .with_code("adr.invalid-utf8")
+                .with_hint("确认文件存在且为 UTF-8 编码后重试")
+        })?;
         sources.push(Source { name, text });
     }
     sources.sort_by(|a, b| a.name.cmp(&b.name));
@@ -846,7 +852,9 @@ fn run_check(ctx: &Ctx, root: &Path, dir: Option<&Path>) -> ToolResult {
         return Err(FcmdError::check_failed_with_details(
             check_message(&problems, &warnings),
             payload,
-        ));
+        )
+        .with_code("adr.check-failed")
+        .with_hint("按明细修复 ADR 后重跑 fcmd adr check"));
     }
 
     for finding in &problems {
@@ -873,7 +881,9 @@ fn run_check(ctx: &Ctx, root: &Path, dir: Option<&Path>) -> ToolResult {
         return Ok(());
     }
 
-    Err(FcmdError::check_failed(check_message(&problems, &warnings)))
+    Err(FcmdError::check_failed(check_message(&problems, &warnings))
+        .with_code("adr.check-failed")
+        .with_hint("按明细修复 ADR 后重跑 fcmd adr check"))
 }
 
 fn check_sources(
@@ -1356,13 +1366,17 @@ fn run_init(ctx: &Ctx, args: &InitArgs) -> ToolResult {
 fn prepare(root: &Path, dir: Option<&Path>, force: bool) -> Result<InitReport, FcmdError> {
     let dir = resolve_dir(root, dir);
     if dir.exists() && !dir.is_dir() {
-        return Err(FcmdError::precondition(format!(
-            "{} 不是目录",
-            dir.display()
-        )));
+        return Err(
+            FcmdError::precondition(format!("{} 不是目录", dir.display()))
+                .with_code("adr.invalid-dir")
+                .with_hint("把 --dir 指向目录后重试"),
+        );
     }
-    std::fs::create_dir_all(&dir)
-        .map_err(|err| FcmdError::precondition(format!("无法创建 {}：{err}", dir.display())))?;
+    std::fs::create_dir_all(&dir).map_err(|err| {
+        FcmdError::precondition(format!("无法创建 {}：{err}", dir.display()))
+            .with_code("adr.write-failed")
+            .with_hint("检查目标目录权限后重试")
+    })?;
 
     let mut report = InitReport {
         adr_dir: display_path(root, &dir),
@@ -1375,8 +1389,11 @@ fn prepare(root: &Path, dir: Option<&Path>, force: bool) -> Result<InitReport, F
             report.kept.push(display_path(root, &path));
             continue;
         }
-        fcmd_core::fsutil::write_atomic(&path, body.as_bytes())
-            .map_err(|err| FcmdError::failure(format!("无法写入 {}：{err}", path.display())))?;
+        fcmd_core::fsutil::write_atomic(&path, body.as_bytes()).map_err(|err| {
+            FcmdError::failure(format!("无法写入 {}：{err}", path.display()))
+                .with_code("adr.write-failed")
+                .with_hint("检查目标目录权限与占用后重试")
+        })?;
         report.created.push(display_path(root, &path));
     }
     Ok(report)
@@ -1425,16 +1442,19 @@ fn create_draft(
     if !valid_slug(slug) {
         return Err(FcmdError::data(format!(
             "slug「{slug}」不合法：只允许小写字母、数字与单个短横线（如 release-command）"
-        )));
+        ))
+        .with_code("adr.invalid-slug")
+        .with_hint("slug 只用小写字母、数字和单个短横线（如 release-command）"));
     }
 
     let date = match date {
         Some(text) if valid_date(text.trim()) => Some(text.trim().to_string()),
         Some(text) => {
-            return Err(FcmdError::data(format!(
-                "--date 应为 YYYY-MM-DD，实际 {}",
-                text.trim()
-            )));
+            return Err(
+                FcmdError::data(format!("--date 应为 YYYY-MM-DD，实际 {}", text.trim()))
+                    .with_code("adr.invalid-date")
+                    .with_hint("--date 使用 YYYY-MM-DD 格式"),
+            );
         }
         None => None,
     };
@@ -1444,7 +1464,9 @@ fn create_draft(
         return Err(FcmdError::precondition(format!(
             "找不到 ADR 目录 {}（先跑 fcmd adr init）",
             dir.display()
-        )));
+        ))
+        .with_code("adr.missing-dir")
+        .with_hint("先运行 fcmd adr init"));
     }
 
     let number = format!("{:04}", next_number(&dir)?);
@@ -1458,7 +1480,9 @@ fn create_draft(
         return Err(FcmdError::precondition(format!(
             "{} 已存在，换个 slug",
             display_path(root, &path)
-        )));
+        ))
+        .with_code("adr.file-exists")
+        .with_hint("换一个 slug 后重试"));
     }
 
     let template = std::fs::read_to_string(dir.join(TEMPLATE_FILE))
@@ -1466,8 +1490,11 @@ fn create_draft(
         .filter(|text| !text.trim().is_empty())
         .unwrap_or_else(|| TEMPLATE_BODY.to_string());
     let body = render_template(&template, &number, &title, date.as_deref());
-    fcmd_core::fsutil::write_atomic(&path, body.as_bytes())
-        .map_err(|err| FcmdError::failure(format!("无法写入 {}：{err}", path.display())))?;
+    fcmd_core::fsutil::write_atomic(&path, body.as_bytes()).map_err(|err| {
+        FcmdError::failure(format!("无法写入 {}：{err}", path.display()))
+            .with_code("adr.write-failed")
+            .with_hint("检查目标目录权限与占用后重试")
+    })?;
 
     Ok(NewReport {
         adr_dir: display_path(root, &dir),
@@ -1492,7 +1519,9 @@ fn next_number(dir: &Path) -> Result<u32, FcmdError> {
         }
     }
     if max >= 9999 {
-        return Err(FcmdError::data("ADR 编号已用到 9999，无法再分配"));
+        return Err(FcmdError::data("ADR 编号已用到 9999，无法再分配")
+            .with_code("adr.number-exhausted")
+            .with_hint("ADR 编号已到上限，需调整编号方案"));
     }
     Ok(max + 1)
 }

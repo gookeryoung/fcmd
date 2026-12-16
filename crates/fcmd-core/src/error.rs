@@ -30,61 +30,55 @@ impl ExitCode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ErrorKind {
+    Failure,
+    Precondition,
+    Data,
+    CheckFailed,
+    Internal,
+}
+
 /// 工具返回的错误。分类决定退出码与 `--json` 里的 `error.kind`。
+///
+/// 可选字段 `code` / `hint` 见 ADR 0028：未设置时 `--json` 不输出对应键。
 #[derive(Debug, thiserror::Error)]
-pub enum FcmdError {
-    #[error("{0}")]
-    Failure(String),
-    /// 运行失败 + 结构化明细：`--json` 下放进 `error.details`（批量操作部分失败时用）。
-    #[error("{message}")]
-    FailureDetailed {
-        message: String,
-        details: serde_json::Value,
-    },
-    #[error("{0}")]
-    Precondition(String),
-    /// 前置条件不满足 + 结构化明细：`--json` 下放进 `error.details`（ADR 0016）。
-    #[error("{message}")]
-    PreconditionDetailed {
-        message: String,
-        details: serde_json::Value,
-    },
-    #[error("{0}")]
-    Data(String),
-    /// 数据错误 + 结构化明细：`--json` 下放进 `error.details`（ADR 0015）。
-    #[error("{message}")]
-    DataDetailed {
-        message: String,
-        details: serde_json::Value,
-    },
-    /// 检查结论不通过：检查确实跑了，只是没通过（ADR 0018）。
-    #[error("{0}")]
-    CheckFailed(String),
-    /// 检查不通过 + 结构化明细：`--json` 下放进 `error.details`（ADR 0018）。
-    #[error("{message}")]
-    CheckFailedDetailed {
-        message: String,
-        details: serde_json::Value,
-    },
-    #[error("{0}")]
-    Internal(String),
+#[error("{message}")]
+pub struct FcmdError {
+    kind: ErrorKind,
+    message: String,
+    details: Option<serde_json::Value>,
+    code: Option<String>,
+    hint: Option<String>,
 }
 
 impl FcmdError {
+    fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            details: None,
+            code: None,
+            hint: None,
+        }
+    }
+
+    fn with_details(mut self, details: serde_json::Value) -> Self {
+        self.details = Some(details);
+        self
+    }
+
     pub fn failure(message: impl Into<String>) -> Self {
-        Self::Failure(message.into())
+        Self::new(ErrorKind::Failure, message)
     }
 
     /// 与 [`failure`](Self::failure) 同样的分类，但带一份可被程序消费的明细。
     pub fn failure_with_details(message: impl Into<String>, details: serde_json::Value) -> Self {
-        Self::FailureDetailed {
-            message: message.into(),
-            details,
-        }
+        Self::failure(message).with_details(details)
     }
 
     pub fn precondition(message: impl Into<String>) -> Self {
-        Self::Precondition(message.into())
+        Self::new(ErrorKind::Precondition, message)
     }
 
     /// 与 [`precondition`](Self::precondition) 同样的分类，但带一份可被程序消费的明细。
@@ -92,31 +86,25 @@ impl FcmdError {
         message: impl Into<String>,
         details: serde_json::Value,
     ) -> Self {
-        Self::PreconditionDetailed {
-            message: message.into(),
-            details,
-        }
+        Self::precondition(message).with_details(details)
     }
 
     pub fn data(message: impl Into<String>) -> Self {
-        Self::Data(message.into())
+        Self::new(ErrorKind::Data, message)
     }
 
     /// 与 [`data`](Self::data) 同样的分类，但带一份可被程序消费的明细。
     pub fn data_with_details(message: impl Into<String>, details: serde_json::Value) -> Self {
-        Self::DataDetailed {
-            message: message.into(),
-            details,
-        }
+        Self::data(message).with_details(details)
     }
 
     pub fn internal(message: impl Into<String>) -> Self {
-        Self::Internal(message.into())
+        Self::new(ErrorKind::Internal, message)
     }
 
     /// 检查跑完了但结论不通过；不是 I/O 失败，也不是输入格式错误。
     pub fn check_failed(message: impl Into<String>) -> Self {
-        Self::CheckFailed(message.into())
+        Self::new(ErrorKind::CheckFailed, message)
     }
 
     /// 与 [`check_failed`](Self::check_failed) 同样的分类，但带一份可被程序消费的明细。
@@ -124,42 +112,55 @@ impl FcmdError {
         message: impl Into<String>,
         details: serde_json::Value,
     ) -> Self {
-        Self::CheckFailedDetailed {
-            message: message.into(),
-            details,
-        }
+        Self::check_failed(message).with_details(details)
+    }
+
+    /// 标注稳定机器码（`<tool>.<reason>`，ADR 0028 D1）。
+    pub fn with_code(mut self, code: impl Into<String>) -> Self {
+        self.code = Some(code.into());
+        self
+    }
+
+    /// 标注可执行提示（单句中文，ADR 0028 D2）。
+    pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
     }
 
     pub fn exit_code(&self) -> ExitCode {
-        match self {
-            Self::Failure(_) | Self::FailureDetailed { .. } => ExitCode::Failure,
-            Self::Precondition(_) | Self::PreconditionDetailed { .. } => ExitCode::Precondition,
-            Self::Data(_) | Self::DataDetailed { .. } => ExitCode::Data,
-            Self::CheckFailed(_) | Self::CheckFailedDetailed { .. } => ExitCode::CheckFailed,
-            Self::Internal(_) => ExitCode::Internal,
+        match self.kind {
+            ErrorKind::Failure => ExitCode::Failure,
+            ErrorKind::Precondition => ExitCode::Precondition,
+            ErrorKind::Data => ExitCode::Data,
+            ErrorKind::CheckFailed => ExitCode::CheckFailed,
+            ErrorKind::Internal => ExitCode::Internal,
         }
     }
 
     /// `--json` 与日志里使用的稳定标识，不随文案变化。
     pub fn kind(&self) -> &'static str {
-        match self {
-            Self::Failure(_) | Self::FailureDetailed { .. } => "failure",
-            Self::Precondition(_) | Self::PreconditionDetailed { .. } => "precondition",
-            Self::Data(_) | Self::DataDetailed { .. } => "data",
-            Self::CheckFailed(_) | Self::CheckFailedDetailed { .. } => "check_failed",
-            Self::Internal(_) => "internal",
+        match self.kind {
+            ErrorKind::Failure => "failure",
+            ErrorKind::Precondition => "precondition",
+            ErrorKind::Data => "data",
+            ErrorKind::CheckFailed => "check_failed",
+            ErrorKind::Internal => "internal",
         }
+    }
+
+    /// 可选稳定机器码；未分类的错误返回 `None`。
+    pub fn code(&self) -> Option<&str> {
+        self.code.as_deref()
+    }
+
+    /// 可选可执行提示；未提供时返回 `None`。
+    pub fn hint(&self) -> Option<&str> {
+        self.hint.as_deref()
     }
 
     /// 错误附带的结构化明细；`adr` 与 `release` 会填。
     pub fn details(&self) -> Option<&serde_json::Value> {
-        match self {
-            Self::DataDetailed { details, .. }
-            | Self::PreconditionDetailed { details, .. }
-            | Self::FailureDetailed { details, .. }
-            | Self::CheckFailedDetailed { details, .. } => Some(details),
-            _ => None,
-        }
+        self.details.as_ref()
     }
 }
 
@@ -246,5 +247,34 @@ mod tests {
             err.details().map(|value| value[0]["check"].clone()),
             Some(serde_json::json!("tag"))
         );
+    }
+
+    #[test]
+    fn code_and_hint_are_optional_and_keep_kind() {
+        let plain = FcmdError::data("x");
+        assert!(plain.code().is_none());
+        assert!(plain.hint().is_none());
+
+        let annotated = FcmdError::data("x")
+            .with_code("yaml.invalid-syntax")
+            .with_hint("检查 YAML 缩进后重试");
+        assert_eq!(annotated.kind(), "data");
+        assert_eq!(annotated.exit_code(), ExitCode::Data);
+        assert_eq!(annotated.code(), Some("yaml.invalid-syntax"));
+        assert_eq!(annotated.hint(), Some("检查 YAML 缩进后重试"));
+        assert_eq!(annotated.to_string(), "x");
+    }
+
+    #[test]
+    fn code_and_hint_combine_with_details() {
+        let err =
+            FcmdError::check_failed_with_details("未通过", serde_json::json!([{"rule": "x"}]))
+                .with_code("check.failed")
+                .with_hint("按明细修复后重跑");
+        assert_eq!(err.kind(), "check_failed");
+        assert_eq!(err.exit_code(), ExitCode::CheckFailed);
+        assert_eq!(err.code(), Some("check.failed"));
+        assert_eq!(err.hint(), Some("按明细修复后重跑"));
+        assert!(err.details().is_some());
     }
 }

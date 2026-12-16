@@ -3,7 +3,7 @@
 规格编号：S0003
 来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0027](../adr/0027-portable-machine-output.md)
+相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
@@ -55,7 +55,8 @@
 - `format` 输出整份文档的 JSON 缩进结果，不重排 TOML，也不把注释带进输出；
 - TOML 日期时间在 JSON 中输出为字符串（如 `1979-05-27T07:32:00Z`），不暴露库内部结构；
 - `validate` 只校验语法，成功时 `valid:true`；
-- 文件读不到退出 1，TOML 语法错误退出 4。
+- 文件读不到退出 1，TOML 语法错误退出 4；
+- 错误码：`toml.invalid-syntax`（语法错误）、`toml.invalid-key`（空键）、`toml.missing-key`（键不存在或中途不是表）。
 
 ### `yaml`
 
@@ -73,7 +74,8 @@
 - 标签（`!Tag`）保留底层值，不在 JSON 中体现标签；非有限数字（`.nan` / `.inf`）无法表示为 JSON，退出 4；
 - `keys` 按文档顺序返回顶层映射键；顶层为 `null` 时为空数组，顶层不是映射退出 4；
 - `to-json` 文本模式输出缩进的 JSON；`get` 文本模式对标量输出原值，对数组 / 对象输出缩进 JSON；
-- `validate` 只校验语法，成功时 `valid:true`；文件读不到退出 1，YAML 语法错误或多文档输入退出 4。
+- `validate` 只校验语法，成功时 `valid:true`；文件读不到退出 1，YAML 语法错误或多文档输入退出 4；
+- 错误码：`yaml.invalid-syntax`（语法错误）、`yaml.invalid-key`（空路径 / 空段 / 非数组下标 / 键非标量）、`yaml.missing-key`（键不存在或中途不可索引）、`yaml.index-out-of-range`（数组下标越界）、`yaml.duplicate-key`（映射键转换后重复）、`yaml.not-mapping`（顶层不是映射）、`yaml.non-finite-number`（非有限数字无法转 JSON）、`yaml.unsupported-number`（不支持的 YAML 数字）。
 
 ### `path`
 

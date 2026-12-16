@@ -45,8 +45,11 @@ pub fn run(ctx: &Ctx, args: &JsonArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let (source, text) = read_input(args.file.as_deref())?;
     let text = strip_bom(&text);
-    let value: Value = serde_json::from_str(text)
-        .map_err(|err| FcmdError::data(format!("{source} 不是合法 JSON：{err}")))?;
+    let value: Value = serde_json::from_str(text).map_err(|err| {
+        FcmdError::data(format!("{source} 不是合法 JSON：{err}"))
+            .with_code("json.invalid-syntax")
+            .with_hint("检查括号、引号与逗号是否配对完整后重试")
+    })?;
 
     if args.check {
         if printer.is_json() {
@@ -78,23 +81,32 @@ pub fn run(ctx: &Ctx, args: &JsonArgs) -> ToolResult {
     let mut out = io::stdout().lock();
     writeln!(out, "{rendered}")
         .and_then(|()| out.flush())
-        .map_err(|err| FcmdError::failure(format!("写入输出失败：{err}")))?;
+        .map_err(|err| {
+            FcmdError::failure(format!("写入输出失败：{err}"))
+                .with_code("json.write-failed")
+                .with_hint("检查标准输出是否可写后重试")
+        })?;
     Ok(())
 }
 
 fn read_input(path: Option<&Path>) -> Result<(String, String), FcmdError> {
     match path {
         Some(path) if path != Path::new("-") => {
-            let text = std::fs::read_to_string(path)
-                .map_err(|err| FcmdError::failure(format!("无法读取 {}：{err}", path.display())))?;
+            let text = std::fs::read_to_string(path).map_err(|err| {
+                FcmdError::failure(format!("无法读取 {}：{err}", path.display()))
+                    .with_code("json.read-failed")
+                    .with_hint("确认文件存在且有读取权限后重试")
+            })?;
             Ok((path.display().to_string(), text))
         }
         Some(_) => read_stdin(),
         None => {
             if io::stdin().is_terminal() {
-                return Err(FcmdError::data(
-                    "没有输入：传入一个 FILE，或用 `-` / 管道喂 JSON",
-                ));
+                return Err(
+                    FcmdError::data("没有输入：传入一个 FILE，或用 `-` / 管道喂 JSON")
+                        .with_code("json.no-input")
+                        .with_hint("传入一个文件路径，或用 `-` / 管道传入 JSON"),
+                );
             }
             read_stdin()
         }
@@ -106,7 +118,11 @@ fn read_stdin() -> Result<(String, String), FcmdError> {
     io::stdin()
         .lock()
         .read_to_string(&mut text)
-        .map_err(|err| FcmdError::failure(format!("读取标准输入失败：{err}")))?;
+        .map_err(|err| {
+            FcmdError::failure(format!("读取标准输入失败：{err}"))
+                .with_code("json.read-failed")
+                .with_hint("检查标准输入是否可读后重试")
+        })?;
     Ok(("-".to_string(), text))
 }
 

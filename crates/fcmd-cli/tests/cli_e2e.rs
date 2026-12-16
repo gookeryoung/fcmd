@@ -3380,3 +3380,219 @@ fn json_output_is_utf8_without_bom() {
         "{result}"
     );
 }
+
+// ---------------------------------------------------------------- ADR 0028 错误自纠
+
+fn assert_error_envelope(
+    args: &[&str],
+    expected_exit: i32,
+    expected_kind: &str,
+    expected_code: &str,
+) -> serde_json::Value {
+    let (code, stdout, stderr) = run(args);
+    assert_eq!(code, expected_exit, "{args:?} 退出码不符；stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["ok"], false, "{args:?} 失败信封 ok 应为 false");
+    assert_eq!(value["error"]["kind"], expected_kind, "{args:?}");
+    assert_eq!(value["error"]["code"], expected_code, "{args:?}");
+    let hint = value["error"]["hint"].as_str().unwrap_or_default();
+    assert!(!hint.is_empty(), "{args:?} 缺少非空 hint");
+    assert!(!hint.contains('\n'), "{args:?} hint 应为单句");
+    value
+}
+
+#[test]
+fn error_envelope_code_and_hint_for_key_tools() {
+    let work = temp_work("errors");
+    let bad_yaml = work.join("bad.yaml");
+    std::fs::write(&bad_yaml, "a: [\n").expect("写坏 YAML");
+    let bad_json = work.join("bad.json");
+    std::fs::write(&bad_json, "{oops").expect("写坏 JSON");
+    let bad_toml = work.join("bad.toml");
+    std::fs::write(&bad_toml, "[a\n").expect("写坏 TOML");
+
+    assert_error_envelope(
+        &["yaml", "validate", bad_yaml.to_str().unwrap(), "--json"],
+        4,
+        "data",
+        "yaml.invalid-syntax",
+    );
+    assert_error_envelope(
+        &["json", "--check", bad_json.to_str().unwrap(), "--json"],
+        4,
+        "data",
+        "json.invalid-syntax",
+    );
+    assert_error_envelope(
+        &["toml", "validate", bad_toml.to_str().unwrap(), "--json"],
+        4,
+        "data",
+        "toml.invalid-syntax",
+    );
+    assert_error_envelope(
+        &["search", "content", work.to_str().unwrap(), "[", "--json"],
+        4,
+        "data",
+        "search.invalid-regex",
+    );
+
+    // check：失败明细与 code / hint 同时出现
+    let broken = check_root("errors", "# 示例\n\n[断链](missing.md)\n", &[]);
+    let value = assert_error_envelope(
+        &[
+            "check",
+            "docs",
+            "--root",
+            broken.to_str().unwrap(),
+            "--json",
+        ],
+        5,
+        "check_failed",
+        "check.failed",
+    );
+    assert!(
+        value["error"]["details"].is_array(),
+        "check.failed 应同时带 details 明细"
+    );
+
+    let empty = check_root("errors-missing-ledger", "# 示例\n\n正文。\n", &[]);
+    assert_error_envelope(
+        &[
+            "check",
+            "constraints",
+            "--root",
+            empty.to_str().unwrap(),
+            "--json",
+        ],
+        3,
+        "precondition",
+        "check.missing-ledger",
+    );
+
+    // adr：目录缺失、非法 slug
+    let adr_root = temp_work("errors-adr");
+    assert_error_envelope(
+        &["adr", "--root", adr_root.to_str().unwrap(), "--json"],
+        3,
+        "precondition",
+        "adr.missing-dir",
+    );
+    let adr_ok = adr_fixture("errors-slug", &adr_doc("src/lib.rs", "abc1234"));
+    assert_error_envelope(
+        &[
+            "adr",
+            "new",
+            "Bad_Slug",
+            "--root",
+            adr_ok.to_str().unwrap(),
+            "--json",
+        ],
+        4,
+        "data",
+        "adr.invalid-slug",
+    );
+
+    // release：非法版本与降级
+    let release_root = release_fixture("errors");
+    assert_error_envelope(
+        &[
+            "release",
+            "--root",
+            release_root.to_str().unwrap(),
+            "--version",
+            "bad",
+            "--json",
+        ],
+        4,
+        "data",
+        "release.invalid-version",
+    );
+    assert_error_envelope(
+        &[
+            "release",
+            "--root",
+            release_root.to_str().unwrap(),
+            "--version",
+            "0.0.1",
+            "--json",
+        ],
+        4,
+        "data",
+        "release.version-downgrade",
+    );
+
+    // config：非法值、坏配置、未知键、未设置键
+    let config_home = temp_home("errors-values");
+    let (code, stdout, stderr) = run_in(
+        &config_home,
+        &["config", "set", "color", "purple", "--json"],
+    );
+    assert_eq!(code, 4, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["kind"], "data");
+    assert_eq!(value["error"]["code"], "config.invalid-value");
+    assert!(
+        !value["error"]["hint"]
+            .as_str()
+            .unwrap_or_default()
+            .is_empty()
+    );
+
+    let broken_home = temp_home("errors-toml");
+    std::fs::write(broken_home.join("config.toml"), "output = ").expect("写坏配置");
+    let (code, stdout, _) = run_in(&broken_home, &["config", "list", "--json"]);
+    assert_eq!(code, 3);
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["code"], "config.invalid-toml");
+    assert!(
+        !value["error"]["hint"]
+            .as_str()
+            .unwrap_or_default()
+            .is_empty()
+    );
+
+    let unknown_home = temp_home("errors-unknown");
+    std::fs::write(unknown_home.join("config.toml"), "colour = \"never\"\n").expect("写未知键配置");
+    let (code, stdout, _) = run_in(&unknown_home, &["config", "list", "--json"]);
+    assert_eq!(code, 3);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "config.unknown-key");
+
+    let unset_home = temp_home("errors-unset");
+    let (code, stdout, _) = run_in(&unset_home, &["config", "get", "output", "--json"]);
+    assert_eq!(code, 3);
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["kind"], "precondition");
+    assert_eq!(value["error"]["code"], "config.key-unset");
+    assert!(
+        !value["error"]["hint"]
+            .as_str()
+            .unwrap_or_default()
+            .is_empty()
+    );
+
+    // 文本模式也显示提示句
+    let (code, _, stderr) = run(&["yaml", "validate", bad_yaml.to_str().unwrap()]);
+    assert_eq!(code, 4);
+    assert!(stderr.contains("提示："), "文本错误应带提示：{stderr}");
+}
+
+#[test]
+fn error_envelope_without_code_keeps_old_shape() {
+    let work = temp_work("errors-legacy");
+    let missing = work.join("missing.txt");
+    let (code, stdout, stderr) = run(&["hash", missing.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 1, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["error"]["kind"], "failure");
+    let error = value["error"].as_object().expect("error 不是对象");
+    assert!(
+        !error.contains_key("code"),
+        "未分类错误不输出 code：{error:?}"
+    );
+    assert!(
+        !error.contains_key("hint"),
+        "未分类错误不输出 hint：{error:?}"
+    );
+    assert!(error.contains_key("message"));
+}

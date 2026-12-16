@@ -3,7 +3,7 @@
 规格编号：S0005
 来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/tools/info.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)
+相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
@@ -34,6 +34,7 @@
 - 校验不通过时退出 5、`error.kind="check_failed"`，`error.details[]` 每项为 `{"level":"error|warn","rule":"…","file":"docs/adr/…","phase":"P1","message":"…"}`；`phase` 只在该条明确对应某期时出现，`rule` 稳定、文案可变；
 - `rule` 取值：`file-name` / `number-duplicate` / `title-number-mismatch` / `status-missing` / `status-invalid` / `status-retired` / `landing-missing` / `landing-header` / `landing-empty` / `state-invalid` / `code-path-absent` / `code-path-missing` / `commit-empty` / `implemented-in-progress` / `handover-missing` / `handover-field` / `accepted-all-landed` / `proposed-has-landed`；
 - 目录不存在退出 3；只有警告退出 0；单份格式异常在视图里只跳过，并提示跑 `check`；
+- 错误码：`adr.missing-dir`（目录不存在）、`adr.invalid-dir`（路径不是目录）、`adr.check-failed`（校验不通过）、`adr.invalid-utf8`（文件不是 UTF-8）、`adr.invalid-slug`（slug 不合法）、`adr.invalid-date`（`--date` 格式不对）、`adr.file-exists`（草稿文件已存在）、`adr.write-failed`（建目录 / 写文件失败）、`adr.number-exhausted`（编号已到 9999）；
 - 文本模式下校验明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细。
 
 `fcmd adr init [--root DIR] [--dir DIR] [--force]` 建目录并写入 `TEMPLATE.md` 与 `README.md`；已存在则保留（`--force` 才覆盖），重复跑幂等、退出 0。
@@ -74,6 +75,7 @@ fcmd check [--root DIR] [docs|constraints|version|adr|commands]
 - ADR 的 `level="warn"` 只提示（计入 `data.warnings`），不算不通过；
 - 命令 `rule`：`unknown-tool` / `unknown-subcommand`；只扫 `README.md`、`AGENTS.md`、`docs/**`、`.agents/skills/**` 的行内代码与围栏代码块里的 `fcmd <工具> [子命令]`，跳过 `docs/adr/**`、`docs/releases/**`、`docs/benchmarks/**` 等历史记录，接受可见别名，不校验参数与文件名；
 - 缺 `docs/CONSTRAINTS.md`、缺 `docs/adr`、缺 `scripts/make.sh`、缺 `Cargo.toml`、缺 `pyproject.toml`、`--root` 不存在退出 3；文件不是 UTF-8 或 `Cargo.toml` / `pyproject.toml` 不是合法 TOML 退出 4；读失败退出 1；
+- 错误码：`check.failed`（治理门禁不通过，同时带 `details`）、`check.root-not-directory`（`--root` 不是目录）、`check.missing-ledger`（缺硬约束台账）、`check.missing-make-script`（缺 `scripts/make.sh`）、`check.missing-version-source`（缺 `Cargo.toml` / `pyproject.toml`）、`check.non-utf8-file`（文件不是 UTF-8）、`check.invalid-toml`（版本落点不是合法 TOML）；
 - 文本模式：通过时 `✓ 文档门禁通过：…` / `✓ 台账门禁通过：…` / `✓ 版本门禁通过：…` / `✓ ADR 门禁通过：…` / `✓ 命令门禁通过：…`，警告以 `!` 开头单独一行；不通过时明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细；
 - 规则口径与旧脚本一致（[ADR 0020](../adr/0020-check-command.md) D5）；其他仓库用 `fcmd check --root .` 即可，不需要再拷脚本。
 
@@ -119,7 +121,8 @@ fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--check] [--status] [--re
 - `--apply` 会 tag 与推送，因此会先 `git fetch` 判远端是否落后；预演不联网；
 - speeda 的 `tag` / `push` 步骤固定为 `skipped`：本命令只到提交，tag 由 `make release` 在 OCI 制品校验后打；
 - 隐藏的 `--ci <阶段>` 供流水线使用（`wheel` / `sdist` / `binary` / `checksum` / `sign` / `notes` / `wait` / `verify-release` / `verify-windows` / `collect` / `publish-pypi`），依赖只有两个：上游产出的 `dist/` 与环境变量。`wheel` / `binary` 另接受隐藏参数 `--target TRIPLE`（缺省取本机 host triple）：`release-windows` 用 `--target x86_64-pc-windows-msvc` 在 Linux 上交叉编译，`--ci binary` 走 `cargo xwin build`，`--ci wheel` 走 `maturin --target` 且不注入宿主 `PYO3_PYTHON`（[ADR 0022](../adr/0022-windows-cross-compile.md)）。`slug` 取 `CNB_REPO_SLUG_LOWERCASE` / `CNB_REPO_SLUG`、令牌取 `CNB_TOKEN`，两者齐备时不调 `git`（musllinux 的 Alpine 镜像里没有 git）；`wait` / `verify-release` / `collect` 用 `curl` 访问 `$CNB_API_ENDPOINT`，镜像里没有时由 `scripts/ci/ensure-curl.sh` 补；`collect` 从 Release 取回其余平台的产物并按 `SHA256SUMS*.txt` 校验，`publish-pypi` 只上传 `dist/` 里已有的文件（日常发版由本机 `--publish` 一次写完，见 [ADR 0021](../adr/0021-pypi-single-writer.md)）；
-- 文本模式：预检用 `✓` / `!` 标记，步骤与下一步分节输出。
+- 文本模式：预检用 `✓` / `!` 标记，步骤与下一步分节输出；
+- 错误码：`release.invalid-version`（版本号不是 X.Y.Z）、`release.root-not-directory`（`--root` 不是目录）、`release.version-downgrade`（禁止降级）、`release.precondition-failed`（预检不通过，同时带 `details`）、`release.token-missing`（缺 CNB 令牌）、`release.assets-missing`（`--status` 附件不齐，退出 5 并带 `details`）。
 
 ### `toolchain`
 
@@ -183,7 +186,8 @@ scope = "build"
 - `get` 在键未设置时退出 3；`unset` 对不存在的键返回 `removed:false` 且退出 0（幂等）；
 - `set` 的取值非法退出 4；写入前会重新解析整份文件，注释与键顺序保留；
 - 配置文件解析失败时，除 `doctor` / `config` 外的命令退出 3，并在 `--json` 下给出 `kind:"precondition"`；
-- `doctor` / `config` 自身不读配置默认值（否则坏配置会让修复入口也起不来），需要 JSON 时显式 `--json`。
+- `doctor` / `config` 自身不读配置默认值（否则坏配置会让修复入口也起不来），需要 JSON 时显式 `--json`；
+- 错误码：`config.invalid-value`（`set` 取值非法）、`config.invalid-toml`（配置文件语法错误）、`config.unknown-key`（配置文件出现未知键）、`config.key-unset`（`get` 的键未设置）、`config.read-failed`（读配置失败）、`config.write-failed`（写配置失败）。
 
 ### `completions`
 

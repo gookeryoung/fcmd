@@ -244,8 +244,11 @@ fn pick_target(
     marker: Option<Version>,
 ) -> Result<Version, FcmdError> {
     if let Some(raw) = explicit {
-        return Version::parse(raw)
-            .ok_or_else(|| FcmdError::data(format!("版本号不合法：{raw}（要 x.y.z）")));
+        return Version::parse(raw).ok_or_else(|| {
+            FcmdError::data(format!("版本号不合法：{raw}（要 x.y.z）"))
+                .with_code("release.invalid-version")
+                .with_hint("版本号使用 X.Y.Z 格式（如 1.2.3）")
+        });
     }
     if stage == Stage::Publish {
         return Ok(current);
@@ -262,10 +265,11 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     let root = args.root.as_path();
 
     if !root.is_dir() {
-        return Err(FcmdError::precondition(format!(
-            "目录不存在：{}",
-            root.display()
-        )));
+        return Err(
+            FcmdError::precondition(format!("目录不存在：{}", root.display()))
+                .with_code("release.root-not-directory")
+                .with_hint("用 --root 指向仓库根目录后重试"),
+        );
     }
 
     if let Some(stage) = args.ci.as_deref() {
@@ -289,9 +293,11 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
 
     // 同版本是「从上次没跑完的地方继续」；降级需要显式改版本文件，不在这里支持。
     if target < current {
-        return Err(FcmdError::data(format!(
-            "禁止降级：{current} -> {target}；版本号只增不减"
-        )));
+        return Err(
+            FcmdError::data(format!("禁止降级：{current} -> {target}；版本号只增不减"))
+                .with_code("release.version-downgrade")
+                .with_hint("目标版本必须不低于当前版本"),
+        );
     }
 
     let tag = format!("v{target}");
@@ -611,7 +617,9 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         return Err(FcmdError::precondition_with_details(
             format!("发版预检未通过：{} 项", errors.len()),
             details,
-        ));
+        )
+        .with_code("release.precondition-failed")
+        .with_hint("按预检 error 项修复后重试"));
     }
 
     if stage == Stage::Apply {
@@ -2801,7 +2809,9 @@ fn publish(
     if cnb.token.is_none() {
         return Err(FcmdError::precondition(
             "缺少 CNB 令牌：设置 CNB_TOKEN（需要 repo-release:r），或先登录 git 凭据",
-        ));
+        )
+        .with_code("release.token-missing")
+        .with_hint("设置 CNB_TOKEN（需要 repo-release:r）后重试"));
     }
 
     printer.ok("发布预检通过");
@@ -2962,8 +2972,11 @@ fn run_status(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let root = args.root.as_path();
     let version = match args.version.as_deref() {
-        Some(raw) => Version::parse(raw)
-            .ok_or_else(|| FcmdError::data(format!("版本号不合法：{raw}（要 x.y.z）")))?,
+        Some(raw) => Version::parse(raw).ok_or_else(|| {
+            FcmdError::data(format!("版本号不合法：{raw}（要 x.y.z）"))
+                .with_code("release.invalid-version")
+                .with_hint("版本号使用 X.Y.Z 格式（如 1.2.3）")
+        })?,
         None => read_current_version(root)?,
     };
     let tag = format!("v{version}");
@@ -2975,6 +2988,8 @@ fn run_status(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     let cnb = cnb_context(root, &remote)?;
     let token = cnb.token.as_deref().ok_or_else(|| {
         FcmdError::precondition("自查要读 CNB Release：设置 CNB_TOKEN（有 repo-release:r 就够）")
+            .with_code("release.token-missing")
+            .with_hint("设置 CNB_TOKEN（需要 repo-release:r）后重试")
     })?;
 
     let url = format!("{}/{}/-/releases/tags/{}", cnb.api, cnb.slug, tag);
@@ -3059,7 +3074,9 @@ fn run_status(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             missing_pypi.len()
         ),
         value,
-    ))
+    )
+    .with_code("release.assets-missing")
+    .with_hint("等待 Release 与 PyPI 附件补齐后重试 fcmd release --status"))
 }
 
 fn asset_names(release: &serde_json::Value) -> Vec<String> {

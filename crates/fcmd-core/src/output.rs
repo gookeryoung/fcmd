@@ -39,6 +39,12 @@ struct OkEnvelope<'a, T: Serialize> {
 struct ErrorBody<'a> {
     kind: &'a str,
     message: &'a str,
+    /// 稳定机器码：可选，未分类错误不输出（ADR 0028）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<&'a str>,
+    /// 可执行提示：可选，未提供不输出（ADR 0028）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<&'a str>,
     /// 可选明细：只有需要结构化定位的工具会填（ADR 0015）。
     #[serde(skip_serializing_if = "Option::is_none")]
     details: Option<&'a serde_json::Value>,
@@ -145,6 +151,8 @@ impl Printer {
                 error: ErrorBody {
                     kind: err.kind(),
                     message: &err.to_string(),
+                    code: err.code(),
+                    hint: err.hint(),
                     details: err.details(),
                 },
             };
@@ -154,6 +162,9 @@ impl Printer {
             return;
         }
         self.fail(err.to_string());
+        if let Some(hint) = err.hint() {
+            self.write_stderr(&format!("  提示：{hint}\n"));
+        }
     }
 
     fn write_stdout(&self, text: &str) {
@@ -197,5 +208,36 @@ mod tests {
     fn paint_is_plain_when_color_is_off() {
         let printer = Printer::new(&quiet_ctx(), "test");
         assert_eq!(printer.paint(Style::SUCCESS, "✓"), "✓");
+    }
+
+    #[test]
+    fn error_body_omits_absent_code_and_hint() {
+        let body = ErrorBody {
+            kind: "data",
+            message: "坏了",
+            code: None,
+            hint: None,
+            details: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&body).unwrap(),
+            r#"{"kind":"data","message":"坏了"}"#
+        );
+    }
+
+    #[test]
+    fn error_body_serializes_code_hint_and_details_in_order() {
+        let details = serde_json::json!([{"rule": "x"}]);
+        let body = ErrorBody {
+            kind: "check_failed",
+            message: "未通过",
+            code: Some("check.failed"),
+            hint: Some("修复后重试"),
+            details: Some(&details),
+        };
+        assert_eq!(
+            serde_json::to_string(&body).unwrap(),
+            r#"{"kind":"check_failed","message":"未通过","code":"check.failed","hint":"修复后重试","details":[{"rule":"x"}]}"#
+        );
     }
 }

@@ -3,7 +3,7 @@
 规格编号：S0004
 来源代码：`crates/fcmd-cli/src/tools/hash.rs`、`crates/fcmd-cli/src/tools/json.rs`、`crates/fcmd-cli/src/tools/which.rs`、`crates/fcmd-cli/src/tools/search.rs`、`crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/src/tools/git.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0027](../adr/0027-portable-machine-output.md)
+相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
@@ -37,7 +37,8 @@
 - 输入：一个 FILE，`-` 或省略时读 stdin；stdin 是终端且未给 FILE 时报数据错误（4）；
 - JSON 不合法是数据错误（4），`error.message` 带行号与列号；
 - 字段顺序不保证与输入一致（serde_json 默认按字典序输出）；
-- 文本模式输出格式化结果；`--check` 在文本模式下只打一行成功标记。
+- 文本模式输出格式化结果；`--check` 在文本模式下只打一行成功标记；
+- 错误码：`json.invalid-syntax`（JSON 不合法）、`json.no-input`（终端下未给输入）、`json.read-failed`（读取失败）、`json.write-failed`（写 stdout 失败）。
 
 ### `which`
 
@@ -74,7 +75,8 @@
 - 不递归进入符号链接目录；JSON 里的路径统一用正斜杠，相对路径去掉前导 `./`（S0001 机器路径约定）；
 - `--limit N` 限制返回条数（0 不限），`--count` 只输出总数且不受 limit 影响；
 - 文本模式逐行输出路径，或在 content 下输出 `<path>:<line>:<text>`；截断时追加总数提示；
-- 路径不存在退出 4，内容正则错误退出 4。
+- 路径不存在退出 4，内容正则错误退出 4；
+- 错误码：`search.invalid-regex`（内容正则非法）、`search.path-not-found`（搜索路径不存在）、`search.not-file-or-directory`（搜索路径既非文件也非目录）。
 
 ### `rename`
 

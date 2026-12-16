@@ -133,24 +133,33 @@ fn read_document(path: &Path) -> Result<(String, toml::Value), FcmdError> {
     };
 
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let document: toml::Value = toml::from_str(text)
-        .map_err(|err| FcmdError::data(format!("{source} 不是合法 TOML：{err}")))?;
+    let document: toml::Value = toml::from_str(text).map_err(|err| {
+        FcmdError::data(format!("{source} 不是合法 TOML：{err}"))
+            .with_code("toml.invalid-syntax")
+            .with_hint("检查表头、键名与引号是否完整后重试")
+    })?;
     Ok((source, document))
 }
 
 fn lookup<'a>(document: &'a toml::Value, key: &str) -> Result<&'a toml::Value, FcmdError> {
     if key.is_empty() {
-        return Err(FcmdError::data("键不能为空：传入点分路径，如 project.name"));
+        return Err(FcmdError::data("键不能为空：传入点分路径，如 project.name")
+            .with_code("toml.invalid-key")
+            .with_hint("传入非空的点分路径后重试"));
     }
 
     let mut current = document;
     for part in key.split('.') {
-        let table = current
-            .as_table()
-            .ok_or_else(|| FcmdError::data(format!("键不存在: {key}（{part} 处不是表）")))?;
-        current = table
-            .get(part)
-            .ok_or_else(|| FcmdError::data(format!("键不存在: {key}（{part} 未找到）")))?;
+        let table = current.as_table().ok_or_else(|| {
+            FcmdError::data(format!("键不存在: {key}（{part} 处不是表）"))
+                .with_code("toml.missing-key")
+                .with_hint("核对路径中每一段是否可继续向下索引")
+        })?;
+        current = table.get(part).ok_or_else(|| {
+            FcmdError::data(format!("键不存在: {key}（{part} 未找到）"))
+                .with_code("toml.missing-key")
+                .with_hint("核对键名与大小写，或用 toml keys 查看顶层键")
+        })?;
     }
     Ok(current)
 }

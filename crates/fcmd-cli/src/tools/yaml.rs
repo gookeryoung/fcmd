@@ -131,8 +131,11 @@ fn read_document(path: &Path) -> Result<(String, YamlValue), FcmdError> {
     };
 
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let document: YamlValue = serde_yaml_ng::from_str(text)
-        .map_err(|err| FcmdError::data(format!("{source} 不是合法 YAML：{err}")))?;
+    let document: YamlValue = serde_yaml_ng::from_str(text).map_err(|err| {
+        FcmdError::data(format!("{source} 不是合法 YAML：{err}"))
+            .with_code("yaml.invalid-syntax")
+            .with_hint("检查 YAML 缩进、冒号后空格与括号是否配对后重试")
+    })?;
     Ok((source, document))
 }
 
@@ -140,13 +143,17 @@ fn lookup<'a>(document: &'a YamlValue, key: &str) -> Result<&'a YamlValue, FcmdE
     if key.trim().is_empty() {
         return Err(FcmdError::data(
             "路径不能为空：传入点分路径，如 spec.template.spec.containers.0.image",
-        ));
+        )
+        .with_code("yaml.invalid-key")
+        .with_hint("传入非空的点分路径后重试"));
     }
 
     let mut current = document;
     for part in key.split('.') {
         if part.is_empty() {
-            return Err(FcmdError::data(format!("路径不合法：{key} 含空段")));
+            return Err(FcmdError::data(format!("路径不合法：{key} 含空段"))
+                .with_code("yaml.invalid-key")
+                .with_hint("去掉路径里的连续点号或首尾点号后重试"));
         }
         match current {
             YamlValue::Mapping(map) => {
@@ -159,6 +166,8 @@ fn lookup<'a>(document: &'a YamlValue, key: &str) -> Result<&'a YamlValue, FcmdE
                         .map(|(_, value)| value)
                         .ok_or_else(|| {
                             FcmdError::data(format!("路径不存在: {key}（{part} 未找到）"))
+                                .with_code("yaml.missing-key")
+                                .with_hint("核对键名与大小写，或用 yaml keys 查看顶层键")
                         })?,
                 };
                 current = found;
@@ -166,18 +175,24 @@ fn lookup<'a>(document: &'a YamlValue, key: &str) -> Result<&'a YamlValue, FcmdE
             YamlValue::Sequence(items) => {
                 let index = part.parse::<usize>().map_err(|_| {
                     FcmdError::data(format!("路径不合法：{part} 不是数组下标（{key}）"))
+                        .with_code("yaml.invalid-key")
+                        .with_hint("数组下标必须是非负整数")
                 })?;
                 current = items.get(index).ok_or_else(|| {
                     FcmdError::data(format!(
                         "数组下标越界: {key}（{part}，长度 {}）",
                         items.len()
                     ))
+                    .with_code("yaml.index-out-of-range")
+                    .with_hint("检查数组长度与下标后重试")
                 })?;
             }
             _ => {
                 return Err(FcmdError::data(format!(
                     "路径不存在: {key}（{part} 处不是映射或数组）"
-                )));
+                ))
+                .with_code("yaml.missing-key")
+                .with_hint("核对路径中每一段是否可继续向下索引"));
             }
         }
     }
@@ -193,14 +208,18 @@ fn top_level_keys(document: &YamlValue) -> Result<Vec<String>, FcmdError> {
                 if keys.contains(&key) {
                     return Err(FcmdError::data(format!(
                         "YAML 映射键重复（转换为字符串后为 {key}）"
-                    )));
+                    ))
+                    .with_code("yaml.duplicate-key")
+                    .with_hint("删除或合并重复的映射键后重试"));
                 }
                 keys.push(key);
             }
             Ok(keys)
         }
         YamlValue::Null => Ok(Vec::new()),
-        _ => Err(FcmdError::data("顶层不是映射，无法列出键")),
+        _ => Err(FcmdError::data("顶层不是映射，无法列出键")
+            .with_code("yaml.not-mapping")
+            .with_hint("传入顶层为映射的 YAML 文档")),
     }
 }
 
@@ -222,7 +241,9 @@ fn to_json(value: &YamlValue) -> Result<JsonValue, FcmdError> {
                 if object.contains_key(&key) {
                     return Err(FcmdError::data(format!(
                         "YAML 映射键重复（转换为字符串后为 {key}）"
-                    )));
+                    ))
+                    .with_code("yaml.duplicate-key")
+                    .with_hint("删除或合并重复的映射键后重试"));
                 }
                 object.insert(key, to_json(item)?);
             }
@@ -240,7 +261,9 @@ fn mapping_key(key: &YamlValue) -> Result<String, FcmdError> {
         YamlValue::Number(number) => number_to_json(number).map(|rendered| rendered.to_string()),
         YamlValue::Tagged(tagged) => mapping_key(&tagged.value),
         YamlValue::Sequence(_) | YamlValue::Mapping(_) => {
-            Err(FcmdError::data("YAML 映射键必须是标量"))
+            Err(FcmdError::data("YAML 映射键必须是标量")
+                .with_code("yaml.invalid-key")
+                .with_hint("把映射键改为字符串、数字或布尔标量"))
         }
     }
 }
@@ -256,11 +279,15 @@ fn number_to_json(number: &serde_yaml_ng::Number) -> Result<JsonNumber, FcmdErro
         if let Some(rendered) = JsonNumber::from_f64(value) {
             return Ok(rendered);
         }
-        return Err(FcmdError::data(format!(
-            "YAML 中的非有限数字无法转换为 JSON：{value}"
-        )));
+        return Err(
+            FcmdError::data(format!("YAML 中的非有限数字无法转换为 JSON：{value}"))
+                .with_code("yaml.non-finite-number")
+                .with_hint("把非有限数字改为有限数值或字符串后重试"),
+        );
     }
-    Err(FcmdError::data("不支持的 YAML 数字"))
+    Err(FcmdError::data("不支持的 YAML 数字")
+        .with_code("yaml.unsupported-number")
+        .with_hint("改用标准整数或浮点数后重试"))
 }
 
 fn pretty_json(value: &JsonValue) -> Result<String, FcmdError> {

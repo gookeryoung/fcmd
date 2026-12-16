@@ -183,9 +183,11 @@ fn run_content(printer: &Printer, args: &ContentArgs) -> ToolResult {
     let single_file = ensure_input(&args.directory)?;
     let mut builder = RegexBuilder::new(&args.pattern);
     builder.case_insensitive(args.ignore_case);
-    let regex = builder
-        .build()
-        .map_err(|err| FcmdError::data(format!("正则表达式错误: {err}")))?;
+    let regex = builder.build().map_err(|err| {
+        FcmdError::data(format!("正则表达式错误: {err}"))
+            .with_code("search.invalid-regex")
+            .with_hint("检查正则语法并转义元字符后重试")
+    })?;
     let extension = args
         .extension
         .as_deref()
@@ -382,14 +384,17 @@ fn ensure_input(directory: &Path) -> Result<bool, FcmdError> {
     match fs::metadata(directory) {
         Ok(metadata) if metadata.is_dir() => Ok(false),
         Ok(metadata) if metadata.is_file() => Ok(true),
-        Ok(_) => Err(FcmdError::data(format!(
-            "不是文件或目录: {}",
-            directory.display()
-        ))),
+        Ok(_) => Err(
+            FcmdError::data(format!("不是文件或目录: {}", directory.display()))
+                .with_code("search.not-file-or-directory")
+                .with_hint("把搜索目标改为普通文件或目录后重试"),
+        ),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(FcmdError::data(format!(
             "路径不存在: {}",
             directory.display()
-        ))),
+        ))
+        .with_code("search.path-not-found")
+        .with_hint("核对搜索路径是否存在后重试")),
         Err(err) => Err(FcmdError::failure(format!(
             "无法访问 {}：{err}",
             directory.display()

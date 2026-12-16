@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -149,6 +149,12 @@ fcmd [全局开关] <工具> [工具参数]
 {"ok":false,"tool":"hash","version":"0.1.0","error":{"kind":"failure","message":"无法读取 x.txt：..."}}
 ```
 
+已分类的错误可带稳定机器码与可执行提示：
+
+```json
+{"ok":false,"tool":"yaml","version":"0.1.0","error":{"kind":"data","message":"bad.yaml 不是合法 YAML：…","code":"yaml.invalid-syntax","hint":"检查 YAML 缩进、冒号后空格与括号是否配对后重试"}}
+```
+
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `ok` | bool | 唯一该用来判断成败的字段 |
@@ -157,12 +163,16 @@ fcmd [全局开关] <工具> [工具参数]
 | `data` | object | 成功时的载荷，各工具自定义但字段名稳定 |
 | `error.kind` | string | `failure` / `precondition` / `data` / `check_failed` / `internal`，与退出码一一对应 |
 | `error.message` | string | 允许改文案，不保证稳定 |
+| `error.code` | string | 可选；稳定机器码，格式 `<tool>.<reason>`（`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`），只增不改、不改义；未设置时省略 |
+| `error.hint` | string | 可选；单句中文可执行提示，回答「下一步怎么做」，不承诺文案稳定；未设置时省略 |
 | `error.details` | array | 可选；结构化明细，目前 `adr check`、`release` 与 `git subrepos` 使用，元素字段见各工具小节 |
+
+`error.code` 与 `error.hint` 是兼容扩展（[ADR 0028](../adr/0028-error-self-correction.md)）：两者都挂在 `error` 对象内、均可选，缺省不输出对应键；出现时字段顺序固定为 `kind`、`message`、`code`、`hint`、`details`。不带它们的错误信封与旧版逐字节一致，顶层仍是 `ok` / `tool` / `version` / `error`。clap 用法错误（退出 2）不注入这两个字段；`hint` 不含密钥、完整文件内容或个人目录路径。各工具已发布的 code 列在对应工具规格里。
 
 `error.details` 是兼容扩展（[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)；`git subrepos` 部分失败时也用）：不带它的错误信封与旧版逐字节一致，顶层仍是 `ok` / `tool` / `version` / `error`。
 
 错误信封写到 **stdout**（与 `data` 同一通道），这是为了让 `fcmd ... --json | jq` 在失败时也能解析；
-人读的错误写到 stderr。
+人读的错误写到 stderr；错误带 `hint` 时，文本模式在错误行后另起一行输出 `  提示：<hint>`。
 
 ## 路径字段与编码
 

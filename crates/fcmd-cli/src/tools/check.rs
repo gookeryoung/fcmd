@@ -214,7 +214,9 @@ pub fn run(ctx: &Ctx, args: &CheckArgs) -> ToolResult {
         return Err(FcmdError::precondition(format!(
             "{} 不是目录：--root 要指向仓库根",
             args.root.display()
-        )));
+        ))
+        .with_code("check.root-not-directory")
+        .with_hint("用 --root 指向仓库根目录后重试"));
     }
 
     let mut outcomes = Vec::new();
@@ -262,10 +264,11 @@ pub fn run(ctx: &Ctx, args: &CheckArgs) -> ToolResult {
         details.extend(warnings);
         let details = serde_json::to_value(&details)
             .map_err(|err| FcmdError::internal(format!("序列化明细失败：{err}")))?;
-        return Err(FcmdError::check_failed_with_details(
-            failure_message(&outcomes),
-            details,
-        ));
+        return Err(
+            FcmdError::check_failed_with_details(failure_message(&outcomes), details)
+                .with_code("check.failed")
+                .with_hint("按 problems 明细修复后重跑 fcmd check"),
+        );
     }
 
     for problem in &problems {
@@ -295,7 +298,9 @@ pub fn run(ctx: &Ctx, args: &CheckArgs) -> ToolResult {
     if problems.is_empty() {
         return Ok(());
     }
-    Err(FcmdError::check_failed(failure_message(&outcomes)))
+    Err(FcmdError::check_failed(failure_message(&outcomes))
+        .with_code("check.failed")
+        .with_hint("按明细修复后重跑 fcmd check"))
 }
 
 fn failure_message(outcomes: &[Outcome]) -> String {
@@ -361,6 +366,8 @@ fn read_text(path: &Path) -> Result<(String, usize), FcmdError> {
             "{} 不是 UTF-8 文本：先转码，再跑门禁",
             path.display()
         ))
+        .with_code("check.non-utf8-file")
+        .with_hint("把文件转为 UTF-8 编码后重试")
     })?;
     Ok((text.trim_start_matches('\u{feff}').to_string(), size))
 }
@@ -991,13 +998,17 @@ mod constraints {
         if !ledger_path.is_file() {
             return Err(FcmdError::precondition(format!(
                 "没有找到 {LEDGER}：先建硬约束台账，或只跑 `fcmd check docs`"
-            )));
+            ))
+            .with_code("check.missing-ledger")
+            .with_hint("先建 docs/CONSTRAINTS.md，或只运行 fcmd check docs"));
         }
         let make_path = root.join(MAKE_SH);
         if !make_path.is_file() {
             return Err(FcmdError::precondition(format!(
                 "没有找到 {MAKE_SH}：台账「校验」列的 make 目标要在这里核对"
-            )));
+            ))
+            .with_code("check.missing-make-script")
+            .with_hint("确认 --root 指向完整仓库根目录后重试"));
         }
         let (ledger, _) = read_text(&ledger_path)?;
         let (make_script, _) = read_text(&make_path)?;
@@ -1311,13 +1322,17 @@ mod version {
         if !cargo_path.is_file() {
             return Err(FcmdError::precondition(
                 "没有找到 Cargo.toml：版本门禁要核对 [workspace.package] 的版本源",
-            ));
+            )
+            .with_code("check.missing-version-source")
+            .with_hint("用 --root 指向仓库根目录后重试"));
         }
         let pyproject_path = root.join("pyproject.toml");
         if !pyproject_path.is_file() {
             return Err(FcmdError::precondition(
                 "没有找到 pyproject.toml：版本门禁要确认它没有写静态版本号",
-            ));
+            )
+            .with_code("check.missing-version-source")
+            .with_hint("用 --root 指向仓库根目录后重试"));
         }
 
         let mut problems = Vec::new();
@@ -1413,7 +1428,11 @@ mod version {
 
     fn parse_toml(root: &Path, rel: &str) -> Result<toml::Value, FcmdError> {
         let (text, _) = read_text(&root.join(rel))?;
-        toml::from_str(&text).map_err(|err| FcmdError::data(format!("{rel} 不是合法 TOML：{err}")))
+        toml::from_str(&text).map_err(|err| {
+            FcmdError::data(format!("{rel} 不是合法 TOML：{err}"))
+                .with_code("check.invalid-toml")
+                .with_hint("修正文件中的 TOML 语法后重试")
+        })
     }
 }
 
