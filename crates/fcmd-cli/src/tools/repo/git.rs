@@ -17,7 +17,7 @@ use fcmd_core::style::Style;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
-use super::gitops::{git_failure, last_line, lines, run_git};
+use crate::tools::gitops::{git_failure, last_line, lines, run_git};
 
 pub const NAME: &str = "git";
 

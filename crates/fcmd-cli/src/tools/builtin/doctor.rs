@@ -31,7 +31,8 @@ struct Report {
     failed: usize,
 }
 
-pub fn run(ctx: &Ctx, args: &DoctorArgs, verbosity: u8) -> ToolResult {
+pub fn run(ctx: &Ctx, args: &DoctorArgs) -> ToolResult {
+    let verbosity = ctx.verbosity;
     let printer = Printer::new(ctx, NAME);
     let mut checks = Vec::new();
 

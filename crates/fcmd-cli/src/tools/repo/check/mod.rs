@@ -326,7 +326,7 @@ fn failure_message(outcomes: &[Outcome]) -> String {
 /// ADR 落地校验：规则仍是 `fcmd adr check` 那一份（ADR 0020 P1），
 /// 这里只把结果映射成统一的明细形状，警告不阻断。
 fn adr_scope(root: &Path) -> Result<Outcome, FcmdError> {
-    let audit = crate::tools::adr::audit(root, None)?;
+    let audit = crate::tools::repo::adr::audit(root, None)?;
     let detail = format!(
         "{} 份 · {} 期（已落地 {}）· 警告 {}",
         audit.checked.adrs,
@@ -344,7 +344,7 @@ fn adr_scope(root: &Path) -> Result<Outcome, FcmdError> {
 }
 
 /// `adr check` 的 `Finding` → `check` 的统一明细：`phase` 原样带过去，`warn` 只降级不丢。
-fn adr_problem(finding: &crate::tools::adr::Finding) -> Problem {
+fn adr_problem(finding: &crate::tools::repo::adr::Finding) -> Problem {
     let problem = Problem::new(
         "adr",
         finding.rule,
@@ -356,8 +356,8 @@ fn adr_problem(finding: &crate::tools::adr::Finding) -> Problem {
         None => problem,
     };
     match finding.level {
-        crate::tools::adr::Level::Warn => problem.warn(),
-        crate::tools::adr::Level::Error => problem,
+        crate::tools::repo::adr::Level::Warn => problem.warn(),
+        crate::tools::repo::adr::Level::Error => problem,
     }
 }
 

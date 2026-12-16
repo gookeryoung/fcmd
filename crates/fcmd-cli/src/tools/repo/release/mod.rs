@@ -21,9 +21,9 @@ use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::common;
-use super::gitops;
-use super::repo_profile::RepoProfile;
+use crate::tools::common;
+use crate::tools::gitops;
+use crate::tools::repo_profile::RepoProfile;
 mod build;
 mod ci;
 mod cnb;

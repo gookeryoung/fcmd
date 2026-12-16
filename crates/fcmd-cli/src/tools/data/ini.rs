@@ -12,7 +12,7 @@ use fcmd_core::textfile::TextFile;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
-use super::io::IoErrors;
+use crate::tools::io::IoErrors;
 
 pub const NAME: &str = "ini";
 

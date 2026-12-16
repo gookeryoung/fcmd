@@ -59,7 +59,8 @@ struct Report {
     items: Vec<Item>,
 }
 
-pub fn run(ctx: &Ctx, args: &HashArgs, verbosity: u8) -> ToolResult {
+pub fn run(ctx: &Ctx, args: &HashArgs) -> ToolResult {
+    let verbosity = ctx.verbosity;
     let printer = Printer::new(ctx, NAME);
     let use_stdin = args.stdin || args.files.is_empty() && !io::stdin().is_terminal();
 

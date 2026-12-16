@@ -12,7 +12,7 @@ use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, Printer, ToolResult};
 use serde::Serialize;
 
-use super::common::find_command;
+use crate::tools::common::find_command;
 
 pub const NAME: &str = "which";
 

@@ -8,10 +8,13 @@
 use std::ffi::OsString;
 
 use clap::builder::styling::{AnsiColor, Styles};
-use clap::{ColorChoice, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
+use clap::{ColorChoice, CommandFactory, FromArgMatches, Parser, ValueEnum};
 use fcmd_core::{ColorMode, Ctx, ExitCode, Printer, runtime};
 
 pub mod tools;
+
+pub use tools::Commands;
+pub(crate) use tools::dispatch;
 
 mod registry;
 
@@ -54,240 +57,12 @@ pub struct Cli {
     pub command: Option<Commands>,
 }
 
-#[derive(Debug, Subcommand)]
-pub enum Commands {
-    /// 环境自检：运行形态、数据目录、解释器
-    #[cfg(feature = "tool-doctor")]
-    Doctor(tools::doctor::DoctorArgs),
-    /// 计算摘要：文件、目录批量或标准输入
-    #[cfg(feature = "tool-hash")]
-    Hash(tools::hash::HashArgs),
-    /// 校验、格式化或压缩 JSON
-    #[cfg(feature = "tool-json")]
-    Json(tools::json::JsonArgs),
-    /// Base64 / Hex / URL / HTML / ROT13 编解码
-    #[cfg(feature = "tool-code")]
-    #[command(visible_aliases = ["codetool"])]
-    Code(tools::code::CodeArgs),
-    /// CSV 预览、JSON 转换、列筛选与合并
-    #[cfg(feature = "tool-csv")]
-    #[command(visible_aliases = ["csvtool"])]
-    Csv(tools::csv::CsvArgs),
-    /// 文本文件 unified diff 与目录差异
-    #[cfg(feature = "tool-diff")]
-    #[command(visible_aliases = ["textdiff"])]
-    Diff(tools::diff::DiffArgs),
-    /// UUID、时间戳与随机字符串
-    #[cfg(feature = "tool-id")]
-    #[command(visible_aliases = ["idtool"])]
-    Id(tools::id::IdArgs),
-    /// 读写 INI 文件：取值、段列表、键列表与设置
-    #[cfg(feature = "tool-ini")]
-    #[command(visible_aliases = ["inifile"])]
-    Ini(tools::ini::IniArgs),
-    /// IP 地址解析、子网计算与格式校验
-    #[cfg(feature = "tool-ip")]
-    #[command(visible_aliases = ["iptool"])]
-    Ip(tools::ip::IpArgs),
-    /// 强密码、随机整数、随机字符串与随机字节
-    #[cfg(feature = "tool-rand")]
-    #[command(visible_aliases = ["randtool"])]
-    Rand(tools::rand::RandArgs),
-    /// ISO 日期加减、工作日、差值与比较
-    #[cfg(feature = "tool-date")]
-    #[command(visible_aliases = ["calcdate"])]
-    Date(tools::date::DateArgs),
-    /// 长度、重量、温度与数据大小换算
-    #[cfg(feature = "tool-conv")]
-    #[command(visible_aliases = ["convtool"])]
-    Conv(tools::conv::ConvArgs),
-    /// HEX / RGB / HSL 颜色换算
-    #[cfg(feature = "tool-color")]
-    #[command(visible_aliases = ["colortool"])]
-    Color(tools::color::ColorArgs),
-    /// 命名风格转换：snake / camel / pascal / kebab
-    #[cfg(feature = "tool-case")]
-    #[command(visible_aliases = ["casetool"])]
-    Case(tools::case::CaseArgs),
-    /// 文本文件行排序、去重与大小写转换
-    #[cfg(feature = "tool-text")]
-    #[command(visible_aliases = ["txttool"])]
-    Text(tools::text::TextArgs),
-    /// 安全表达式求值、平方根、幂与阶乘
-    #[cfg(feature = "tool-math")]
-    #[command(visible_aliases = ["mathtool"])]
-    Math(tools::math::MathArgs),
-    /// TOML 取值、顶层键、JSON 格式化与语法校验
-    #[cfg(feature = "tool-toml")]
-    #[command(visible_aliases = ["tomltool"])]
-    Toml(tools::toml::TomlArgs),
-    /// YAML 取值、顶层键、JSON 转换与语法校验
-    #[cfg(feature = "tool-yaml")]
-    #[command(visible_aliases = ["yamltool"])]
-    Yaml(tools::yaml::YamlArgs),
-    /// URL 拆分、查询参数与基础 URL 提取
-    #[cfg(feature = "tool-url")]
-    #[command(visible_aliases = ["urltool"])]
-    Url(tools::url::UrlArgs),
-    /// XML 格式化、压缩、XPath 子集提取与良构校验
-    #[cfg(feature = "tool-xml")]
-    #[command(visible_aliases = ["xmltool"])]
-    Xml(tools::xml::XmlArgs),
-    /// 正则匹配、查找、替换与分割
-    #[cfg(feature = "tool-regex")]
-    #[command(visible_aliases = ["regextool"])]
-    Regex(tools::regex::RegexArgs),
-    /// 按文件名或内容递归搜索目录
-    #[cfg(feature = "tool-search")]
-    #[command(visible_aliases = ["filesearch"])]
-    Search(tools::search::SearchArgs),
-    /// 批量重命名文件名主干
-    #[cfg(feature = "tool-rename")]
-    #[command(visible_aliases = ["filerename"])]
-    Rename(tools::rename::RenameArgs),
-    /// ADR 一览、落地校验与起草（docs/adr）
-    Adr(tools::adr::AdrArgs),
-    /// 仓库治理门禁：文档链接 / 锚点 / 表格 / 引用，硬约束台账，ADR 落地表
-    #[cfg(feature = "tool-check")]
-    Check(tools::check::CheckArgs),
-    /// 同步版本号：workspace 版本与 Cargo.lock（默认 patch+1）
-    Bump(tools::bump::BumpArgs),
-    /// 外部工具链体检：按仓库画像检查 make 目标需要的命令与版本
-    #[cfg(feature = "tool-toolchain")]
-    Toolchain(tools::toolchain::ToolchainArgs),
-    /// Git 仓库：初始化、提交、清理、推送、拉取
-    #[cfg(feature = "tool-git")]
-    #[command(visible_aliases = ["gitt", "gittool"])]
-    Git(tools::git::GitArgs),
-    /// 发布新版本：预检、版本同步、说明骨架、门禁、提交、tag、推送
-    Release(tools::release::ReleaseArgs),
-    /// 统计行数、词数、字节数
-    #[cfg(feature = "tool-wc")]
-    Wc(tools::wc::WcArgs),
-    /// 统计数据：均值、中位数、百分位、样本方差与标准差
-    #[cfg(feature = "tool-stat")]
-    #[command(visible_aliases = ["stattool"])]
-    Stat(tools::stat::StatArgs),
-    /// 路径：拼接、规范化、相对化、拆分与差异比较
-    #[cfg(feature = "tool-path")]
-    #[command(visible_aliases = ["pathtool"])]
-    Path(tools::path::PathArgs),
-    /// 查找可执行命令路径
-    #[cfg(feature = "tool-which")]
-    #[command(visible_aliases = ["wch"])]
-    Which(tools::which::WhichArgs),
-    /// 管理项目 .env 环境变量：列出、读取、设置、删除、导出与校验
-    #[cfg(feature = "tool-env")]
-    Env(tools::env::EnvArgs),
-    /// 读取与设置文件时间戳（modified / accessed / created）
-    #[cfg(feature = "tool-filetime")]
-    Filetime(tools::filetime::FiletimeArgs),
-    /// 读写 $FCMD_HOME/config.toml
-    #[cfg(feature = "tool-config")]
-    Config(tools::config::ConfigArgs),
-    /// 持久化用户命令库：列出、校验与运行命令预设（commands.yaml / commands/）
-    #[cfg(feature = "tool-cmd")]
-    Cmd(tools::cmd::CmdArgs),
-    /// 生成 bash / zsh / fish / PowerShell 补全脚本
-    #[cfg(feature = "tool-completions")]
-    Completions(tools::completions::CompletionsArgs),
-    /// 列出全部工具及一句话说明（可按分类筛选）
-    Info(tools::info::InfoArgs),
-    /// 列出全部工具名称（说明见 `info`，可按分类筛选）
-    Tools(tools::list::ToolsArgs),
-    /// 机器可读的工具 schema（参数、默认值、可选值与子命令）
-    Schema(tools::schema::SchemaArgs),
-}
-
 impl From<ColorWhen> for ColorMode {
     fn from(value: ColorWhen) -> Self {
         match value {
             ColorWhen::Auto => ColorMode::Auto,
             ColorWhen::Always => ColorMode::Always,
             ColorWhen::Never => ColorMode::Never,
-        }
-    }
-}
-
-impl Commands {
-    pub fn name(&self) -> &'static str {
-        match self {
-            #[cfg(feature = "tool-doctor")]
-            Self::Doctor(_) => tools::doctor::NAME,
-            #[cfg(feature = "tool-hash")]
-            Self::Hash(_) => tools::hash::NAME,
-            #[cfg(feature = "tool-json")]
-            Self::Json(_) => tools::json::NAME,
-            #[cfg(feature = "tool-code")]
-            Self::Code(_) => tools::code::NAME,
-            #[cfg(feature = "tool-csv")]
-            Self::Csv(_) => tools::csv::NAME,
-            #[cfg(feature = "tool-diff")]
-            Self::Diff(_) => tools::diff::NAME,
-            #[cfg(feature = "tool-id")]
-            Self::Id(_) => tools::id::NAME,
-            #[cfg(feature = "tool-ini")]
-            Self::Ini(_) => tools::ini::NAME,
-            #[cfg(feature = "tool-ip")]
-            Self::Ip(_) => tools::ip::NAME,
-            #[cfg(feature = "tool-rand")]
-            Self::Rand(_) => tools::rand::NAME,
-            #[cfg(feature = "tool-date")]
-            Self::Date(_) => tools::date::NAME,
-            #[cfg(feature = "tool-conv")]
-            Self::Conv(_) => tools::conv::NAME,
-            #[cfg(feature = "tool-color")]
-            Self::Color(_) => tools::color::NAME,
-            #[cfg(feature = "tool-case")]
-            Self::Case(_) => tools::case::NAME,
-            #[cfg(feature = "tool-text")]
-            Self::Text(_) => tools::text::NAME,
-            #[cfg(feature = "tool-math")]
-            Self::Math(_) => tools::math::NAME,
-            #[cfg(feature = "tool-toml")]
-            Self::Toml(_) => tools::toml::NAME,
-            #[cfg(feature = "tool-yaml")]
-            Self::Yaml(_) => tools::yaml::NAME,
-            #[cfg(feature = "tool-url")]
-            Self::Url(_) => tools::url::NAME,
-            #[cfg(feature = "tool-xml")]
-            Self::Xml(_) => tools::xml::NAME,
-            #[cfg(feature = "tool-regex")]
-            Self::Regex(_) => tools::regex::NAME,
-            #[cfg(feature = "tool-search")]
-            Self::Search(_) => tools::search::NAME,
-            #[cfg(feature = "tool-rename")]
-            Self::Rename(_) => tools::rename::NAME,
-            Self::Adr(_) => tools::adr::NAME,
-            #[cfg(feature = "tool-check")]
-            Self::Check(_) => tools::check::NAME,
-            Self::Bump(_) => tools::bump::NAME,
-            #[cfg(feature = "tool-toolchain")]
-            Self::Toolchain(_) => tools::toolchain::NAME,
-            #[cfg(feature = "tool-git")]
-            Self::Git(_) => tools::git::NAME,
-            Self::Release(_) => tools::release::NAME,
-            #[cfg(feature = "tool-wc")]
-            Self::Wc(_) => tools::wc::NAME,
-            #[cfg(feature = "tool-stat")]
-            Self::Stat(_) => tools::stat::NAME,
-            #[cfg(feature = "tool-path")]
-            Self::Path(_) => tools::path::NAME,
-            #[cfg(feature = "tool-which")]
-            Self::Which(_) => tools::which::NAME,
-            #[cfg(feature = "tool-config")]
-            Self::Config(_) => tools::config::NAME,
-            #[cfg(feature = "tool-cmd")]
-            Self::Cmd(_) => tools::cmd::NAME,
-            #[cfg(feature = "tool-env")]
-            Self::Env(_) => tools::env::NAME,
-            #[cfg(feature = "tool-filetime")]
-            Self::Filetime(_) => tools::filetime::NAME,
-            #[cfg(feature = "tool-completions")]
-            Self::Completions(_) => tools::completions::NAME,
-            Self::Info(_) => tools::info::NAME,
-            Self::Tools(_) => tools::list::NAME,
-            Self::Schema(_) => tools::schema::NAME,
         }
     }
 }
@@ -312,7 +87,14 @@ pub fn command() -> clap::Command {
     let styles = theme();
     Cli::command()
         .styles(styles.clone())
-        .mut_subcommands(|sub| sub.styles(styles.clone()))
+        .mut_subcommands(|sub| {
+            let aliases = tools::CATEGORIES
+                .iter()
+                .find(|meta| meta.name == sub.get_name())
+                .map_or(&[][..], |meta| meta.aliases);
+            sub.visible_aliases(aliases.iter().copied())
+                .styles(styles.clone())
+        })
 }
 
 /// 与 `fcmd tools` 同源的配色：标题青、字面量青、错误红、无效值黄。
@@ -399,11 +181,13 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
     let Some(subcommand) = cli.command.as_ref() else {
         let ctx = Ctx::resolve(cli.json, cli.quiet, cli.verbose, mode)
             .unwrap_or_else(|_| Ctx::without_config(cli.json, cli.quiet, cli.verbose, mode));
-        Printer::new(&ctx, tools::list::NAME).block_err(&tools::list::render_map(
-            ctx.color,
-            tools::list::terminal_width(),
-            None,
-        ));
+        Printer::new(&ctx, tools::builtin::list::NAME).block_err(
+            &tools::builtin::list::render_map(
+                ctx.color,
+                tools::builtin::list::terminal_width(),
+                None,
+            ),
+        );
         return ExitCode::Usage.as_i32();
     };
 
@@ -435,88 +219,6 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
             Printer::new(&ctx, tool).error(&err);
             err.exit_code().as_i32()
         }
-    }
-}
-
-/// 把已解析的子命令分发到工具实现；`cmd run` 的进程内转派也走这里。
-fn dispatch(ctx: &Ctx, subcommand: &Commands) -> fcmd_core::ToolResult {
-    match subcommand {
-        #[cfg(feature = "tool-doctor")]
-        Commands::Doctor(args) => tools::doctor::run(ctx, args, ctx.verbosity),
-        #[cfg(feature = "tool-hash")]
-        Commands::Hash(args) => tools::hash::run(ctx, args, ctx.verbosity),
-        #[cfg(feature = "tool-json")]
-        Commands::Json(args) => tools::json::run(ctx, args),
-        #[cfg(feature = "tool-code")]
-        Commands::Code(args) => tools::code::run(ctx, args),
-        #[cfg(feature = "tool-csv")]
-        Commands::Csv(args) => tools::csv::run(ctx, args),
-        #[cfg(feature = "tool-diff")]
-        Commands::Diff(args) => tools::diff::run(ctx, args),
-        #[cfg(feature = "tool-id")]
-        Commands::Id(args) => tools::id::run(ctx, args),
-        #[cfg(feature = "tool-ini")]
-        Commands::Ini(args) => tools::ini::run(ctx, args),
-        #[cfg(feature = "tool-ip")]
-        Commands::Ip(args) => tools::ip::run(ctx, args),
-        #[cfg(feature = "tool-rand")]
-        Commands::Rand(args) => tools::rand::run(ctx, args),
-        #[cfg(feature = "tool-date")]
-        Commands::Date(args) => tools::date::run(ctx, args),
-        #[cfg(feature = "tool-conv")]
-        Commands::Conv(args) => tools::conv::run(ctx, args),
-        #[cfg(feature = "tool-color")]
-        Commands::Color(args) => tools::color::run(ctx, args),
-        #[cfg(feature = "tool-case")]
-        Commands::Case(args) => tools::case::run(ctx, args),
-        #[cfg(feature = "tool-text")]
-        Commands::Text(args) => tools::text::run(ctx, args),
-        #[cfg(feature = "tool-math")]
-        Commands::Math(args) => tools::math::run(ctx, args),
-        #[cfg(feature = "tool-toml")]
-        Commands::Toml(args) => tools::toml::run(ctx, args),
-        #[cfg(feature = "tool-yaml")]
-        Commands::Yaml(args) => tools::yaml::run(ctx, args),
-        #[cfg(feature = "tool-url")]
-        Commands::Url(args) => tools::url::run(ctx, args),
-        #[cfg(feature = "tool-xml")]
-        Commands::Xml(args) => tools::xml::run(ctx, args),
-        #[cfg(feature = "tool-regex")]
-        Commands::Regex(args) => tools::regex::run(ctx, args),
-        #[cfg(feature = "tool-search")]
-        Commands::Search(args) => tools::search::run(ctx, args),
-        #[cfg(feature = "tool-rename")]
-        Commands::Rename(args) => tools::rename::run(ctx, args),
-        Commands::Adr(args) => tools::adr::run(ctx, args),
-        #[cfg(feature = "tool-check")]
-        Commands::Check(args) => tools::check::run(ctx, args),
-        Commands::Bump(args) => tools::bump::run(ctx, args),
-        #[cfg(feature = "tool-toolchain")]
-        Commands::Toolchain(args) => tools::toolchain::run(ctx, args, ctx.verbosity),
-        #[cfg(feature = "tool-git")]
-        Commands::Git(args) => tools::git::run(ctx, args),
-        Commands::Release(args) => tools::release::run(ctx, args),
-        #[cfg(feature = "tool-wc")]
-        Commands::Wc(args) => tools::wc::run(ctx, args),
-        #[cfg(feature = "tool-stat")]
-        Commands::Stat(args) => tools::stat::run(ctx, args),
-        #[cfg(feature = "tool-path")]
-        Commands::Path(args) => tools::path::run(ctx, args),
-        #[cfg(feature = "tool-which")]
-        Commands::Which(args) => tools::which::run(ctx, args),
-        #[cfg(feature = "tool-config")]
-        Commands::Config(args) => tools::config::run(ctx, args),
-        #[cfg(feature = "tool-cmd")]
-        Commands::Cmd(args) => tools::cmd::run(ctx, args),
-        #[cfg(feature = "tool-env")]
-        Commands::Env(args) => tools::env::run(ctx, args),
-        #[cfg(feature = "tool-filetime")]
-        Commands::Filetime(args) => tools::filetime::run(ctx, args),
-        #[cfg(feature = "tool-completions")]
-        Commands::Completions(args) => tools::completions::run(ctx, args),
-        Commands::Info(args) => tools::info::run(ctx, args),
-        Commands::Tools(args) => tools::list::run(ctx, args),
-        Commands::Schema(args) => tools::schema::run(ctx, args),
     }
 }
 

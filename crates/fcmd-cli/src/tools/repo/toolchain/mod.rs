@@ -17,9 +17,9 @@ use fcmd_core::style::Style;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::{Deserialize, Serialize};
 
-use super::common;
-use super::gitops;
-use super::repo_profile::RepoProfile;
+use crate::tools::common;
+use crate::tools::gitops;
+use crate::tools::repo_profile::RepoProfile;
 mod checks;
 mod manifest;
 mod profiles;
@@ -360,7 +360,7 @@ impl Outcome {
     }
 }
 
-pub fn run(ctx: &Ctx, args: &ToolchainArgs, _verbosity: u8) -> ToolResult {
+pub fn run(ctx: &Ctx, args: &ToolchainArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let root = resolve_root(&args.root)?;
     let resolved = resolve(&root, args)?;

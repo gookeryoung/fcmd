@@ -11,7 +11,7 @@ use clap::{Args, Subcommand};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
-use super::fnmatch::glob_match;
+use crate::tools::fnmatch::glob_match;
 
 pub const NAME: &str = "diff";
 

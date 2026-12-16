@@ -11,7 +11,7 @@ use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
-use super::io::IoErrors;
+use crate::tools::io::IoErrors;
 
 pub const NAME: &str = "env";
 

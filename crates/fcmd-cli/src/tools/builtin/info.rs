@@ -1,13 +1,13 @@
 //! `fcmd info`：带一句话说明的工具清单。
 //!
-//! 索引本身由 [`crate::tools::list`] 从 clap 命令树生成；这里只做两件事：
+//! 索引本身由 [`crate::tools::builtin::list`] 从 clap 命令树生成；这里只做两件事：
 //! 可选地按分类收窄，并在文本模式下渲染说明。名称索引与 `--json` 归 `tools`。
 
 use clap::Args;
 use fcmd_core::{Ctx, Printer, ToolResult};
 
 use crate::registry::Category;
-use crate::tools::list;
+use crate::tools::builtin::list;
 
 pub const NAME: &str = "info";
 

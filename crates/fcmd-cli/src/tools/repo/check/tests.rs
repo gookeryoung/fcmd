@@ -174,8 +174,8 @@ fn problems_render_without_line_when_unknown() {
 
 #[test]
 fn adr_findings_keep_rule_phase_and_level() {
-    let warning = adr_problem(&crate::tools::adr::Finding {
-        level: crate::tools::adr::Level::Warn,
+    let warning = adr_problem(&crate::tools::repo::adr::Finding {
+        level: crate::tools::repo::adr::Level::Warn,
         rule: "commit-empty",
         file: "docs/adr/0010-x.md".to_string(),
         phase: Some("P1".to_string()),
@@ -189,8 +189,8 @@ fn adr_findings_keep_rule_phase_and_level() {
         "docs/adr/0010-x.md P1  [commit-empty] 已落地但提交列是空"
     );
 
-    let error = adr_problem(&crate::tools::adr::Finding {
-        level: crate::tools::adr::Level::Error,
+    let error = adr_problem(&crate::tools::repo::adr::Finding {
+        level: crate::tools::repo::adr::Level::Error,
         rule: "status-missing",
         file: "docs/adr/0011-y.md".to_string(),
         phase: None,

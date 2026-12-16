@@ -13,7 +13,7 @@ use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use regex_lite::RegexBuilder;
 use serde_json::json;
 
-use super::fnmatch::glob_match;
+use crate::tools::fnmatch::glob_match;
 
 pub const NAME: &str = "search";
 
