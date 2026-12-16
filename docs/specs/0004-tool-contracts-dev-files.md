@@ -1,7 +1,7 @@
 # S0004 开发与文件工具契约
 
 规格编号：S0004
-来源代码：`crates/fcmd-cli/src/tools/hash.rs`、`crates/fcmd-cli/src/tools/json.rs`、`crates/fcmd-cli/src/tools/which.rs`、`crates/fcmd-cli/src/tools/search.rs`、`crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/src/tools/git.rs`
+来源代码：`crates/fcmd-cli/src/tools/hash.rs`、`crates/fcmd-cli/src/tools/filetime.rs`、`crates/fcmd-cli/src/tools/json.rs`、`crates/fcmd-cli/src/tools/which.rs`、`crates/fcmd-cli/src/tools/search.rs`、`crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/src/tools/git.rs`
 最后核对：2026-12-16
 相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)
 相关约束：H5、H6、H7
@@ -34,11 +34,33 @@
 {"source":"a.json","valid":true}
 ```
 
+按点路径查询（`--get PATH`）时回传命中值：
+
+```json
+{"action":"get","source":"a.json","path":"data.items.0","value":{"name":"a"}}
+```
+
 - 输入：一个 FILE，`-` 或省略时读 stdin；stdin 是终端且未给 FILE 时报数据错误（4）；
 - JSON 不合法是数据错误（4），`error.message` 带行号与列号；
 - 字段顺序不保证与输入一致（serde_json 默认按字典序输出）；
-- 文本模式输出格式化结果；`--check` 在文本模式下只打一行成功标记；
-- 错误码：`json.invalid-syntax`（JSON 不合法）、`json.no-input`（终端下未给输入）、`json.read-failed`（读取失败）、`json.write-failed`（写 stdout 失败）。
+- 文本模式输出格式化结果；`--check` 在文本模式下只打一行成功标记；`--indent N` 控制缩进空格数（`0..=16`，默认 2），与 `--compact` 互斥；
+- `--get` 按点路径进入对象 / 数组（数组段必须是非负整数下标）；文本模式标量输出裸值（字符串不带引号，`null` / 布尔 / 数字原样），数组 / 对象输出缩进 JSON（与 `--compact` 同用时压成一行）；路径为空、空段或数组下标非法退出 4（`json.invalid-path`），键不存在、下标越界或中途不是对象 / 数组退出 4（`json.missing-path`）；`--get` 与 `--check` 互斥；
+- 错误码：`json.invalid-syntax`（JSON 不合法）、`json.no-input`（终端下未给输入）、`json.invalid-path`（点路径非法）、`json.missing-path`（路径不存在）、`json.read-failed`（读取失败）、`json.write-failed`（写 stdout 失败）。
+
+### `filetime`
+
+子命令：`get <PATH>...` / `set <PATH> --mtime <TIME> [--atime <TIME>] [--dry-run]`。`set` 默认执行，`--dry-run` 只打印计划；`--atime` 省略时与 `--mtime` 相同。
+
+```json
+{"action":"get","files":[{"path":"README.md","modified":{"iso":"2026-01-02T03:04:05Z","unix":1767323045},"accessed":{"iso":"2026-01-02T03:04:05Z","unix":1767323045},"created":{"iso":"2026-01-01T00:00:00Z","unix":1767225600}}]}
+{"action":"set","path":"README.md","dry_run":true,"mtime":{"iso":"2025-01-02T03:04:05Z","unix":1735787045},"atime":{"iso":"2025-01-02T03:04:05Z","unix":1735787045}}
+```
+
+- 时间统一按 UTC ISO 8601（秒级）与 Unix 秒输出；不读取系统时区，平台取不到创建时间时 `created` 输出 `null`；
+- `--mtime` / `--atime` 接受 ISO 8601（`YYYY-MM-DD` 或 `YYYY-MM-DD[T ]HH:MM:SS`，可带小数秒并截断、可带 `Z` 或无时区的 UTC，以及 `±HH:MM` / `±HHMM` 偏移）与 `@Unix` 整数秒；
+- `get` 只接受已存在的普通文件；文本模式每个文件打印路径与 `modified` / `accessed` / `created` 三行及 Unix 秒；`--json` 的路径按 S0001 机器路径约定；
+- `set` 成功时文本模式重新读取并打印文件时间；`--dry-run` 文本输出 `将设置 ...`，JSON 仍给出目标 `mtime` / `atime` 且 `dry_run:true`，不写文件；
+- 路径不存在、不是普通文件或时间格式非法退出 4（`filetime.path-not-found` / `filetime.not-a-file` / `filetime.invalid-time`）；读取 / 写入 IO 失败退出 1（`filetime.read-failed` / `filetime.write-failed`）。
 
 ### `which`
 

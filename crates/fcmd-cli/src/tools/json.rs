@@ -1,4 +1,4 @@
-//! `fcmd json`：校验、格式化、压缩 JSON。
+//! `fcmd json`：校验、格式化、压缩与点路径查询 JSON。
 //!
 //! 只做「读进来 → 解析 → 重新序列化」这一件事，字段顺序与数字精度以 serde_json 为准。
 //! 大文件走整读：JSON 本身必须完整解析，流式输出在 P0 没有收益。
@@ -27,6 +27,19 @@ pub struct JsonArgs {
     /// 只校验，不输出格式化结果
     #[arg(long)]
     pub check: bool,
+
+    /// 按点路径查询值；数组用数字下标（如 data.items.0）
+    #[arg(long, value_name = "PATH", conflicts_with = "check")]
+    pub get: Option<String>,
+
+    /// 缩进空格数（0..=16，默认 2；与 `--compact` 互斥）
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u8).range(0..=16),
+        conflicts_with = "compact"
+    )]
+    pub indent: Option<u8>,
 }
 
 #[derive(Debug, Serialize)]
@@ -41,8 +54,17 @@ struct FormatReport {
     value: Value,
 }
 
+#[derive(Debug, Serialize)]
+struct GetReport<'a> {
+    action: &'static str,
+    source: String,
+    path: &'a str,
+    value: &'a Value,
+}
+
 pub fn run(ctx: &Ctx, args: &JsonArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
+    let indent = usize::from(args.indent.unwrap_or(2));
     let (source, text) = read_input(args.file.as_deref())?;
     let text = strip_bom(&text);
     let value: Value = serde_json::from_str(text).map_err(|err| {
@@ -63,6 +85,26 @@ pub fn run(ctx: &Ctx, args: &JsonArgs) -> ToolResult {
         return Ok(());
     }
 
+    if let Some(path) = args.get.as_deref() {
+        let selected = lookup_path(&value, path)?;
+        if printer.is_json() {
+            printer.data(&GetReport {
+                action: "get",
+                source: machine_path(Path::new(&source)),
+                path,
+                value: selected,
+            });
+        } else {
+            let rendered = if matches!(selected, Value::Array(_) | Value::Object(_)) {
+                render_value(selected, args.compact, indent)?
+            } else {
+                scalar_text(selected)
+            };
+            write_rendered(&rendered)?;
+        }
+        return Ok(());
+    }
+
     if printer.is_json() {
         printer.data(&FormatReport {
             source: machine_path(Path::new(&source)),
@@ -71,13 +113,83 @@ pub fn run(ctx: &Ctx, args: &JsonArgs) -> ToolResult {
         return Ok(());
     }
 
-    let rendered = if args.compact {
-        serde_json::to_string(&value)
-    } else {
-        serde_json::to_string_pretty(&value)
-    }
-    .map_err(|err| FcmdError::internal(format!("序列化 JSON 失败：{err}")))?;
+    let rendered = render_value(&value, args.compact, indent)?;
+    write_rendered(&rendered)?;
+    Ok(())
+}
 
+fn lookup_path<'a>(root: &'a Value, path: &str) -> Result<&'a Value, FcmdError> {
+    if path.is_empty() {
+        return Err(invalid_path("路径不能为空：传入点路径，如 data.items.0"));
+    }
+
+    let mut current = root;
+    for part in path.split('.') {
+        if part.is_empty() {
+            return Err(invalid_path(format!("路径包含空段: {path}")));
+        }
+        current = match current {
+            Value::Object(map) => map
+                .get(part)
+                .ok_or_else(|| missing_path(path, format!("{part} 未找到")))?,
+            Value::Array(items) => {
+                if !part.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return Err(invalid_path(format!("数组下标必须是非负整数: {part}")));
+                }
+                let index: usize = part
+                    .parse()
+                    .map_err(|_| invalid_path(format!("数组下标超出范围: {part}")))?;
+                items
+                    .get(index)
+                    .ok_or_else(|| missing_path(path, format!("下标 {index} 越界")))?
+            }
+            _ => {
+                return Err(missing_path(path, format!("{part} 处不是对象或数组")));
+            }
+        };
+    }
+    Ok(current)
+}
+
+fn invalid_path(message: impl Into<String>) -> FcmdError {
+    FcmdError::data(message)
+        .with_code("json.invalid-path")
+        .with_hint("点路径用 . 分段，数组下标写非负整数，如 data.items.0")
+}
+
+fn missing_path(path: &str, detail: String) -> FcmdError {
+    FcmdError::data(format!("路径不存在: {path}（{detail}）"))
+        .with_code("json.missing-path")
+        .with_hint("核对键名大小写与数组下标，或去掉 --get 查看完整文档")
+}
+
+fn render_value(value: &Value, compact: bool, indent: usize) -> Result<String, FcmdError> {
+    if compact {
+        return serde_json::to_string(value)
+            .map_err(|err| FcmdError::internal(format!("序列化 JSON 失败：{err}")));
+    }
+    let spaces = vec![b' '; indent];
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(&spaces);
+    let mut buffer = Vec::new();
+    let mut serializer = serde_json::Serializer::with_formatter(&mut buffer, formatter);
+    value
+        .serialize(&mut serializer)
+        .map_err(|err| FcmdError::internal(format!("序列化 JSON 失败：{err}")))?;
+    String::from_utf8(buffer)
+        .map_err(|err| FcmdError::internal(format!("JSON 序列化结果不是 UTF-8：{err}")))
+}
+
+fn scalar_text(value: &Value) -> String {
+    match value {
+        Value::Null => "null".to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn write_rendered(rendered: &str) -> Result<(), FcmdError> {
     let mut out = io::stdout().lock();
     writeln!(out, "{rendered}")
         .and_then(|()| out.flush())
@@ -85,8 +197,7 @@ pub fn run(ctx: &Ctx, args: &JsonArgs) -> ToolResult {
             FcmdError::failure(format!("写入输出失败：{err}"))
                 .with_code("json.write-failed")
                 .with_hint("检查标准输出是否可写后重试")
-        })?;
-    Ok(())
+        })
 }
 
 fn read_input(path: Option<&Path>) -> Result<(String, String), FcmdError> {
@@ -161,5 +272,61 @@ mod tests {
             .map_err(|e| FcmdError::data(e.to_string()))
             .unwrap_err();
         assert_eq!(err.kind(), "data");
+    }
+
+    #[test]
+    fn lookup_walks_objects_and_arrays() {
+        let value: Value =
+            serde_json::from_str(r#"{"data":{"items":[{"name":"a"},{"name":"b"}]}}"#).unwrap();
+        let selected = lookup_path(&value, "data.items.1.name").unwrap();
+        assert_eq!(selected, "b");
+
+        let array = lookup_path(&value, "data.items").unwrap();
+        assert!(array.is_array());
+    }
+
+    #[test]
+    fn lookup_reports_missing_and_invalid_paths() {
+        let value: Value = serde_json::from_str(r#"{"data":{"items":[1]}}"#).unwrap();
+
+        let missing = lookup_path(&value, "data.nope").unwrap_err();
+        assert_eq!(missing.kind(), "data");
+        assert_eq!(missing.code(), Some("json.missing-path"));
+
+        let out_of_range = lookup_path(&value, "data.items.2").unwrap_err();
+        assert_eq!(out_of_range.code(), Some("json.missing-path"));
+
+        let empty = lookup_path(&value, "").unwrap_err();
+        assert_eq!(empty.code(), Some("json.invalid-path"));
+
+        let bad_segment = lookup_path(&value, "data..items").unwrap_err();
+        assert_eq!(bad_segment.code(), Some("json.invalid-path"));
+
+        let bad_index = lookup_path(&value, "data.items.first").unwrap_err();
+        assert_eq!(bad_index.code(), Some("json.invalid-path"));
+    }
+
+    #[test]
+    fn render_value_honors_indent_and_compact() {
+        let value: Value = serde_json::from_str(r#"{"a":{"b":1}}"#).unwrap();
+        let pretty = render_value(&value, false, 4).unwrap();
+        assert!(pretty.contains("\n    \"a\""), "实际输出：{pretty}");
+        assert!(pretty.contains("\n        \"b\""), "实际输出：{pretty}");
+        let compact = render_value(&value, true, 4).unwrap();
+        assert_eq!(compact, r#"{"a":{"b":1}}"#);
+    }
+
+    #[test]
+    fn scalar_text_prints_bare_values() {
+        assert_eq!(scalar_text(&Value::String("hi".into())), "hi");
+        assert_eq!(scalar_text(&Value::Bool(true)), "true");
+        assert_eq!(scalar_text(&Value::Null), "null");
+        assert_eq!(scalar_text(&serde_json::json!(42)), "42");
+    }
+
+    #[test]
+    fn object_keys_render_in_sorted_order() {
+        let value: Value = serde_json::from_str(r#"{"b":1,"a":2}"#).unwrap();
+        assert_eq!(render_value(&value, true, 2).unwrap(), r#"{"a":2,"b":1}"#);
     }
 }

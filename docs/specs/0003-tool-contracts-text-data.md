@@ -1,7 +1,7 @@
 # S0003 文本与数据工具契约
 
 规格编号：S0003
-来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/env.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`、`crates/fcmd-cli/src/tools/color.rs`、`crates/fcmd-cli/src/tools/ini.rs`、`crates/fcmd-cli/src/tools/rand.rs`、`crates/fcmd-cli/src/tools/url.rs`、`crates/fcmd-cli/src/tools/xml.rs`
+来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/env.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`、`crates/fcmd-cli/src/tools/color.rs`、`crates/fcmd-cli/src/tools/ini.rs`、`crates/fcmd-cli/src/tools/ip.rs`、`crates/fcmd-cli/src/tools/rand.rs`、`crates/fcmd-cli/src/tools/url.rs`、`crates/fcmd-cli/src/tools/xml.rs`
 最后核对：2026-12-16
 相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)
 相关约束：H5、H6、H7
@@ -453,3 +453,18 @@ INI 严格子集：UTF-8（剥 BOM）；`[section]`、`key=value`（读取兼容
 - `factorial` 只支持 `0..=20`，避免 `u64` 静默溢出；负数、非整数或超过 20 退出 4；
 - 文本模式：`eval` 的整数结果不带 `.0`，`sqrt` / `pow` 保留 `.0`，`factorial` 输出整数；
 - `--json` 的 `data` 为 `action` 加对应输入字段与 `result`。
+
+### `ip`
+
+子命令：`parse <IP>` / `subnet <IP> <PREFIX>` / `validate <IP>`；旧版别名 `iptool` 仍可用。
+
+```json
+{"action":"parse","ip":"192.168.1.10","version":4,"is_private":true,"is_loopback":false,"is_multicast":false,"is_link_local":false,"compressed":"192.168.1.10","exploded":"192.168.1.10"}
+{"action":"subnet","ip":"192.168.1.10","prefix":24,"network":"192.168.1.0","netmask":"255.255.255.0","broadcast":"192.168.1.255","prefixlen":24,"num_addresses":"256","host_range":"192.168.1.1 - 192.168.1.254"}
+{"action":"validate","ip":"2001:db8::1","valid":true}
+```
+
+- `parse` 用 `std::net` 解析 IPv4 / IPv6；`is_private` 对 IPv4 指 RFC 1918 私网，对 IPv6 指 ULA（`fc00::/7`），不含回环与链路本地；`compressed` / `exploded` 分别输出压缩表示与完整 8 组十六进制 IPv6（IPv4 两者相同）；
+- `subnet` 按前缀长度归整网络地址（主机位清零）：`netmask` 为点分十进制 / IPv6 十六进制；IPv4 `broadcast` 为广播地址，IPv6 输出 `null`；`num_addresses` 为十进制字符串（IPv6 `/0` 为 2^128）；`host_range` 在 1 个地址时为单地址、2 个地址时为 `network - broadcast`，否则为去掉首尾后的 `first - last`（仅剩一个时输出单地址）；
+- `validate` 只输出 `valid` 布尔值，非法地址仍退出 0；`parse` / `subnet` 的非法地址退出 4（`ip.invalid-ip`），前缀不是十进制整数或越界（IPv4 `0..=32` / IPv6 `0..=128`）退出 4（`ip.invalid-prefix`）；
+- 文本模式：`parse` / `subnet` 逐行输出字段，`validate` 输出 `有效: IP` 或 `无效: IP`。

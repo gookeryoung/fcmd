@@ -130,6 +130,7 @@ fn help_lists_every_tool() {
         "diff",
         "id",
         "ini",
+        "ip",
         "rand",
         "date",
         "conv",
@@ -146,6 +147,7 @@ fn help_lists_every_tool() {
         "regex",
         "search",
         "rename",
+        "filetime",
     ] {
         assert!(stdout.contains(tool), "--help 里缺少 {tool}：\n{stdout}");
     }
@@ -4917,4 +4919,227 @@ fn xml_contract_covers_pretty_minify_extract_validate_and_alias() {
     let missing = dir.join("missing.xml");
     let (code, _, _) = run(&["xml", "validate", missing.to_str().expect("路径")]);
     assert_eq!(code, 1);
+}
+
+#[test]
+fn json_get_queries_dotted_paths_and_honors_indent() {
+    let input = br#"{"data":{"count":2,"items":[{"name":"a"},{"name":"b"}]},"z":1,"a":2}"#;
+
+    let (code, stdout, stderr) = run_with_stdin(&["json", "--get", "data.items.1.name"], input);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert_eq!(stdout, "b\n");
+
+    let (code, stdout, stderr) =
+        run_with_stdin(&["json", "--get", "data.items.1", "--indent", "4"], input);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert!(stdout.contains("\n    \"name\""), "实际输出：{stdout}");
+
+    let (code, stdout, _) = run_with_stdin(&["json", "--get", "data.items.1", "--compact"], input);
+    assert_eq!(code, 0);
+    assert_eq!(stdout.trim(), r#"{"name":"b"}"#);
+
+    let (code, stdout, _) = run_with_stdin(&["json", "--get", "data.count", "--json"], input);
+    assert_eq!(code, 0);
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "get");
+    assert_eq!(value["data"]["source"], "-");
+    assert_eq!(value["data"]["path"], "data.count");
+    assert_eq!(value["data"]["value"], 2);
+
+    let (code, stdout, stderr) = run_with_stdin(&["json", "--indent", "4"], input);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert!(stdout.contains("\n    \"a\":"), "实际输出：{stdout}");
+    let a_pos = stdout.find("\"a\"").expect("缺少 a");
+    let z_pos = stdout.find("\"z\"").expect("缺少 z");
+    assert!(a_pos < z_pos, "默认应按字典序输出键：{stdout}");
+
+    let (code, stdout, _) = run_with_stdin(&["json", "--get", "data.nope", "--json"], input);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "json.missing-path");
+
+    let (code, stdout, _) = run_with_stdin(&["json", "--get", "data.items.first", "--json"], input);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "json.invalid-path");
+
+    let (code, _, _) = run_with_stdin(&["json", "--indent", "17"], input);
+    assert_eq!(code, 2, "缩进越界是用法错误");
+    let (code, _, _) = run_with_stdin(&["json", "--compact", "--indent", "4"], input);
+    assert_eq!(code, 2, "--compact 与 --indent 互斥");
+    let (code, _, _) = run_with_stdin(&["json", "--check", "--get", "a"], input);
+    assert_eq!(code, 2, "--check 与 --get 互斥");
+}
+
+#[test]
+fn ip_parse_subnet_validate_and_alias() {
+    let (code, stdout, stderr) = run(&["ip", "parse", "192.168.1.10", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "parse");
+    assert_eq!(value["data"]["version"], 4);
+    assert_eq!(value["data"]["is_private"], true);
+    assert_eq!(value["data"]["compressed"], "192.168.1.10");
+
+    let (code, stdout, _) = run(&["iptool", "parse", "::1"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains("is_loopback: true"), "实际输出：{stdout}");
+    assert!(stdout.contains("compressed: ::1"), "实际输出：{stdout}");
+
+    let (code, stdout, _) = run(&["ip", "subnet", "192.168.1.10", "24", "--json"]);
+    assert_eq!(code, 0);
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["network"], "192.168.1.0");
+    assert_eq!(value["data"]["netmask"], "255.255.255.0");
+    assert_eq!(value["data"]["broadcast"], "192.168.1.255");
+    assert_eq!(value["data"]["num_addresses"], "256");
+    assert_eq!(value["data"]["host_range"], "192.168.1.1 - 192.168.1.254");
+
+    let (code, stdout, _) = run(&["ip", "subnet", "2001:db8::1", "64", "--json"]);
+    assert_eq!(code, 0);
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["network"], "2001:db8::");
+    assert_eq!(value["data"]["broadcast"], serde_json::Value::Null);
+    assert_eq!(value["data"]["num_addresses"], "18446744073709551616");
+
+    let (code, stdout, _) = run(&["ip", "validate", "not-an-ip", "--json"]);
+    assert_eq!(code, 0);
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["valid"], false);
+
+    let (code, stdout, _) = run(&["ip", "parse", "999.1.1.1", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "ip.invalid-ip");
+
+    let (code, stdout, _) = run(&["ip", "subnet", "192.168.1.1", "33", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "ip.invalid-prefix");
+}
+
+#[test]
+fn filetime_get_set_dry_run_and_errors() {
+    let dir = temp_work("filetime");
+    let file = dir.join("note.txt");
+    std::fs::write(&file, "hello\n").expect("写测试文件");
+    let path = file.to_str().expect("路径");
+
+    let (code, stdout, stderr) = run(&["filetime", "get", path, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let before = parse_json(&stdout);
+    assert_eq!(before["data"]["action"], "get");
+    assert_eq!(before["data"]["files"][0]["path"], forward_slash(&file));
+    assert!(
+        before["data"]["files"][0]["modified"]["iso"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with('Z')
+    );
+    assert!(before["data"]["files"][0]["modified"]["unix"].is_i64());
+    assert!(before["data"]["files"][0].get("created").is_some());
+
+    let (code, stdout, stderr) = run(&[
+        "filetime",
+        "set",
+        path,
+        "--mtime",
+        "2024-05-06T07:08:09Z",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let planned = parse_json(&stdout);
+    assert_eq!(planned["data"]["dry_run"], true);
+    assert_eq!(planned["data"]["mtime"]["iso"], "2024-05-06T07:08:09Z");
+    assert_eq!(planned["data"]["atime"]["iso"], "2024-05-06T07:08:09Z");
+
+    let (code, stdout, _) = run(&["filetime", "get", path, "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        parse_json(&stdout)["data"]["files"][0]["modified"]["unix"],
+        before["data"]["files"][0]["modified"]["unix"],
+        "--dry-run 不得改写时间戳"
+    );
+
+    let (code, stdout, stderr) = run(&[
+        "filetime",
+        "set",
+        path,
+        "--mtime",
+        "2024-05-06T15:08:09+08:00",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let applied = parse_json(&stdout);
+    assert_eq!(applied["data"]["dry_run"], false);
+    assert_eq!(applied["data"]["mtime"]["iso"], "2024-05-06T07:08:09Z");
+    assert_eq!(applied["data"]["atime"]["iso"], "2024-05-06T07:08:09Z");
+
+    let (code, stdout, stderr) = run(&["filetime", "get", path, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let after = parse_json(&stdout);
+    assert_eq!(
+        after["data"]["files"][0]["modified"]["iso"],
+        "2024-05-06T07:08:09Z"
+    );
+
+    let (code, stdout, _) = run(&[
+        "filetime",
+        "set",
+        path,
+        "--mtime",
+        "@0",
+        "--atime",
+        "1970-01-02",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let applied = parse_json(&stdout);
+    assert_eq!(applied["data"]["mtime"]["unix"], 0);
+    assert_eq!(applied["data"]["atime"]["iso"], "1970-01-02T00:00:00Z");
+
+    let missing = dir.join("missing.txt");
+    let (code, stdout, _) = run(&["filetime", "get", missing.to_str().expect("路径"), "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(
+        parse_json(&stdout)["error"]["code"],
+        "filetime.path-not-found"
+    );
+
+    let (code, stdout, stderr) = run(&["filetime", "set", path, "--mtime", "oops", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(
+        parse_json(&stdout)["error"]["code"],
+        "filetime.invalid-time"
+    );
+    assert!(stderr.is_empty(), "JSON 错误走 stdout：{stderr}");
+
+    let (code, stdout, _) = run(&["filetime", "get", dir.to_str().expect("路径"), "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "filetime.not-a-file");
+
+    let (code, _, _) = run(&["filetime", "set", path]);
+    assert_eq!(code, 2, "缺少 --mtime 是用法错误");
+}
+
+#[test]
+fn new_tools_are_registered_with_expected_categories() {
+    let (code, stdout, _) = run(&["tools", "--json"]);
+    assert_eq!(code, 0);
+    let value = parse_json(&stdout);
+    let tools = value["data"]["tools"].as_array().expect("tools 不是数组");
+    let find = |name: &str| {
+        tools
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap_or_else(|| panic!("缺少 {name}"))
+    };
+    assert_eq!(find("ip")["category"], "data");
+    assert_eq!(find("filetime")["category"], "file");
+    let (code, stdout, _) = run(&["info", "--json"]);
+    assert_eq!(code, 0);
+    let value = parse_json(&stdout);
+    let tools = value["data"]["tools"].as_array().expect("tools 不是数组");
+    let filetime = tools
+        .iter()
+        .find(|tool| tool["name"] == "filetime")
+        .expect("缺少 filetime");
+    assert_eq!(filetime["read_only"], false);
 }

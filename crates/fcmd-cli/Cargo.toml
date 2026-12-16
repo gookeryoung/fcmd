@@ -31,10 +31,12 @@ full = [
   "tool-diff",
   "tool-doctor",
   "tool-env",
+  "tool-filetime",
   "tool-git",
   "tool-hash",
   "tool-id",
   "tool-ini",
+  "tool-ip",
   "tool-json",
   "tool-math",
   "tool-path",
@@ -67,10 +69,12 @@ tool-date = []
 tool-diff = []
 tool-doctor = []
 tool-env = []
+tool-filetime = []
 tool-git = []
 tool-hash = []
 tool-id = ["dep:getrandom"]
 tool-ini = []
+tool-ip = []
 tool-json = []
 tool-math = []
 tool-path = []

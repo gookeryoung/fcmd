@@ -126,6 +126,16 @@ const CATEGORIES: &[ToolMeta] = &[
         read_only: true,
         examples: &["fcmd diff file a.txt b.txt"],
     },
+    #[cfg(feature = "tool-filetime")]
+    ToolMeta {
+        name: "filetime",
+        category: Category::File,
+        read_only: false,
+        examples: &[
+            "fcmd filetime get README.md",
+            "fcmd filetime set README.md --mtime @0 --dry-run",
+        ],
+    },
     #[cfg(feature = "tool-hash")]
     ToolMeta {
         name: "hash",
@@ -195,12 +205,25 @@ const CATEGORIES: &[ToolMeta] = &[
             "fcmd ini set app.ini server port 8080",
         ],
     },
+    #[cfg(feature = "tool-ip")]
+    ToolMeta {
+        name: "ip",
+        category: Category::Data,
+        read_only: true,
+        examples: &[
+            "fcmd ip parse 192.168.1.10",
+            "fcmd ip subnet 192.168.1.0 24",
+        ],
+    },
     #[cfg(feature = "tool-json")]
     ToolMeta {
         name: "json",
         category: Category::Data,
         read_only: true,
-        examples: &["fcmd json data.json"],
+        examples: &[
+            "fcmd json data.json",
+            "fcmd json data.json --get data.items.0 --indent 4",
+        ],
     },
     #[cfg(feature = "tool-rand")]
     ToolMeta {

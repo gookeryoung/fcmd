@@ -85,6 +85,10 @@ pub enum Commands {
     #[cfg(feature = "tool-ini")]
     #[command(visible_aliases = ["inifile"])]
     Ini(tools::ini::IniArgs),
+    /// IP 地址解析、子网计算与格式校验
+    #[cfg(feature = "tool-ip")]
+    #[command(visible_aliases = ["iptool"])]
+    Ip(tools::ip::IpArgs),
     /// 强密码、随机整数、随机字符串与随机字节
     #[cfg(feature = "tool-rand")]
     #[command(visible_aliases = ["randtool"])]
@@ -175,6 +179,9 @@ pub enum Commands {
     /// 管理项目 .env 环境变量：列出、读取、设置、删除、导出与校验
     #[cfg(feature = "tool-env")]
     Env(tools::env::EnvArgs),
+    /// 读取与设置文件时间戳（modified / accessed / created）
+    #[cfg(feature = "tool-filetime")]
+    Filetime(tools::filetime::FiletimeArgs),
     /// 读写 $FCMD_HOME/config.toml
     #[cfg(feature = "tool-config")]
     Config(tools::config::ConfigArgs),
@@ -218,6 +225,8 @@ impl Commands {
             Self::Id(_) => tools::id::NAME,
             #[cfg(feature = "tool-ini")]
             Self::Ini(_) => tools::ini::NAME,
+            #[cfg(feature = "tool-ip")]
+            Self::Ip(_) => tools::ip::NAME,
             #[cfg(feature = "tool-rand")]
             Self::Rand(_) => tools::rand::NAME,
             #[cfg(feature = "tool-date")]
@@ -267,6 +276,8 @@ impl Commands {
             Self::Config(_) => tools::config::NAME,
             #[cfg(feature = "tool-env")]
             Self::Env(_) => tools::env::NAME,
+            #[cfg(feature = "tool-filetime")]
+            Self::Filetime(_) => tools::filetime::NAME,
             #[cfg(feature = "tool-completions")]
             Self::Completions(_) => tools::completions::NAME,
             Self::Info(_) => tools::info::NAME,
@@ -425,6 +436,8 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Id(args) => tools::id::run(&ctx, args),
         #[cfg(feature = "tool-ini")]
         Commands::Ini(args) => tools::ini::run(&ctx, args),
+        #[cfg(feature = "tool-ip")]
+        Commands::Ip(args) => tools::ip::run(&ctx, args),
         #[cfg(feature = "tool-rand")]
         Commands::Rand(args) => tools::rand::run(&ctx, args),
         #[cfg(feature = "tool-date")]
@@ -474,6 +487,8 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Config(args) => tools::config::run(&ctx, args),
         #[cfg(feature = "tool-env")]
         Commands::Env(args) => tools::env::run(&ctx, args),
+        #[cfg(feature = "tool-filetime")]
+        Commands::Filetime(args) => tools::filetime::run(&ctx, args),
         #[cfg(feature = "tool-completions")]
         Commands::Completions(args) => tools::completions::run(&ctx, args),
         Commands::Info(args) => tools::info::run(&ctx, args),

@@ -42,10 +42,12 @@ sh install.sh
 | --- | --- |
 | `fcmd doctor` | 环境自检：运行形态、平台、数据目录可写性、解释器版本 |
 | `fcmd hash` | 文件 / 标准输入的 SHA-256 / SHA-512，`--json` 可批量 |
-| `fcmd json` | 校验、格式化、压缩 JSON（文件或标准输入） |
+| `fcmd filetime` | 读取与设置文件时间戳（modified / accessed / created），`set` 支持 `--dry-run` |
+| `fcmd json` | 校验、格式化、压缩与点路径查询 JSON（`--get` / `--indent`，文件或标准输入） |
 | `fcmd code` | Base64 / Hex / URL / HTML / ROT13 编解码（文本或标准输入） |
 | `fcmd url` | URL 拆分、查询参数读取与追加、基础 URL 提取（对标旧版 `urltool`） |
 | `fcmd xml` | XML 格式化、压缩、XPath 子集提取与良构校验（对标旧版 `xmltool`） |
+| `fcmd ip` | IP 地址解析、子网计算与格式校验（对标旧版 `iptool`） |
 | `fcmd regex` | 正则匹配、查找、替换与分割（文本或标准输入） |
 | `fcmd toml` | TOML 取值、顶层键、JSON 格式化与语法校验 |
 | `fcmd yaml` | YAML 取值、顶层键、JSON 转换与语法校验 |
