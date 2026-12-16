@@ -79,6 +79,9 @@ sh install.sh
 
 > 上表是默认构建（wheel 与 `cargo build`）的全集。独立二进制可以用 Cargo feature 裁剪工具，
 > `fcmd tools`、`fcmd info` 与 `--help` 只列编译进来的命令；`tools` 与 `info` 始终存在，wheel 始终全量（ADR 0014）。
+>
+> Windows 提示（ADR 0027）：`--json` 里的路径字段统一为正斜杠（如 `C:/Dev/fcmd`），相对路径不带前导 `./`；
+> 重定向 / 管道输出始终是不带 BOM 的 UTF-8 字节。旧版控制台显示中文乱码时先执行 `chcp 65001`（或改用 Windows Terminal）。
 
 设计约束只有三条：**一个入口**（不按工具拆 PyPI 包）、**一套退出码**、**每个工具都有 `--json`**。
 

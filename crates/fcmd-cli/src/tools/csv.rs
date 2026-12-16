@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand, ValueEnum};
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
@@ -187,7 +188,7 @@ fn run_show(printer: &Printer, args: &ShowArgs) -> ToolResult {
     if printer.is_json() {
         printer.data(&ShowReport {
             action: "show",
-            file: args.file.display().to_string(),
+            file: machine_path(&args.file),
             rows: args.rows,
             total_rows,
             returned,
@@ -215,7 +216,7 @@ fn run_to_json(printer: &Printer, args: &ToJsonArgs) -> ToolResult {
     if printer.is_json() {
         printer.data(&ToJsonReport {
             action: "to-json",
-            file: args.file.display().to_string(),
+            file: machine_path(&args.file),
             count: rows.len(),
             rows,
         });
@@ -237,8 +238,8 @@ fn run_from_json(printer: &Printer, args: &FromJsonArgs) -> ToolResult {
 
     let report = WriteReport {
         action: "from-json",
-        file: args.file.display().to_string(),
-        output: output.display().to_string(),
+        file: machine_path(&args.file),
+        output: machine_path(&output),
         header,
         rows,
         count: 0,
@@ -263,8 +264,8 @@ fn run_select(printer: &Printer, args: &SelectArgs) -> ToolResult {
         if printer.is_json() {
             printer.data(&SelectReport {
                 action: "select",
-                file: args.file.display().to_string(),
-                output: args.output.as_ref().map(|path| path.display().to_string()),
+                file: machine_path(&args.file),
+                output: args.output.as_ref().map(|path| machine_path(path)),
                 header: Vec::new(),
                 rows: Vec::new(),
                 count: 0,
@@ -300,8 +301,8 @@ fn run_select(printer: &Printer, args: &SelectArgs) -> ToolResult {
         if printer.is_json() {
             printer.data(&SelectReport {
                 action: "select",
-                file: args.file.display().to_string(),
-                output: Some(output.display().to_string()),
+                file: machine_path(&args.file),
+                output: Some(machine_path(output)),
                 header: args.columns.clone(),
                 rows,
                 count,
@@ -319,7 +320,7 @@ fn run_select(printer: &Printer, args: &SelectArgs) -> ToolResult {
     if printer.is_json() {
         printer.data(&SelectReport {
             action: "select",
-            file: args.file.display().to_string(),
+            file: machine_path(&args.file),
             output: None,
             header: args.columns.clone(),
             rows,
@@ -338,11 +339,7 @@ fn run_merge(printer: &Printer, args: &MergeArgs) -> ToolResult {
     }
     let (header, rows) = merge_tables(&tables, args.mode);
     let count = rows.len();
-    let files: Vec<String> = args
-        .files
-        .iter()
-        .map(|path| path.display().to_string())
-        .collect();
+    let files: Vec<String> = args.files.iter().map(|path| machine_path(path)).collect();
 
     if let Some(output) = &args.output {
         write_table(output, Some(&header), &rows)?;
@@ -351,7 +348,7 @@ fn run_merge(printer: &Printer, args: &MergeArgs) -> ToolResult {
                 action: "merge",
                 files,
                 mode: args.mode.as_str(),
-                output: Some(output.display().to_string()),
+                output: Some(machine_path(output)),
                 header,
                 rows,
                 count,

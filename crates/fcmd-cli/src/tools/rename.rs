@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand, ValueEnum};
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use regex_lite::Regex;
 use serde_json::json;
@@ -435,8 +436,8 @@ fn emit(printer: &Printer, action: &str, preview: bool, outcomes: &[Outcome]) {
             .iter()
             .map(|item| {
                 json!({
-                    "from": item.from.display().to_string(),
-                    "to": item.to.as_ref().map(|path| path.display().to_string()),
+                    "from": machine_path(&item.from),
+                    "to": item.to.as_ref().map(|path| machine_path(path)),
                     "status": item.status,
                     "detail": item.detail,
                 })

@@ -2,12 +2,13 @@
 
 规格编号：S0005
 来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/tools/info.rs`
-最后核对：2026-12-15
-相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)
+最后核对：2026-12-16
+相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
 > 命令树、全局开关、退出码与 JSON 信封以 S0001 为准，本文件不重复定义。
+> JSON 中语义为路径的字段与输出编码按 S0001「路径字段与编码」执行（`/` 分隔、相对路径去前导 `./`）；文本模式保持平台显示。
 
 ### `doctor`
 
@@ -129,7 +130,7 @@ fcmd toolchain [--root DIR] [--profile auto|fcmd|speeda] [--manifest FILE] [--sc
 ```
 
 ```json
-{"ok":true,"tool":"toolchain","version":"0.4.2","data":{"profile":"speeda","title":"Tauri 桌面 + OCI Windows 制品","root":"F:\\Dev\\speeda","scope":"all","os":"windows","checks":[{"id":"bash","status":"ok","version":"5.2.37","detail":"C:\\Program Files\\Git\\bin\\bash.exe","why":"Makefile 的入口（Git Bash）"}],"summary":{"ok":18,"warn":0,"fail":0,"skipped":2}}}
+{"ok":true,"tool":"toolchain","version":"0.4.2","data":{"profile":"speeda","title":"Tauri 桌面 + OCI Windows 制品","root":"F:/Dev/speeda","scope":"all","os":"windows","checks":[{"id":"bash","status":"ok","version":"5.2.37","detail":"C:\\Program Files\\Git\\bin\\bash.exe","why":"Makefile 的入口（Git Bash）"}],"summary":{"ok":18,"warn":0,"fail":0,"skipped":2}}}
 ```
 
 - `--root` 默认 `.`；`--profile` 默认 `auto`，按目录识别：有 `apps/desktop/src-tauri/tauri.conf.json` + `crates/core` 是 speeda，有 `crates/fcmd-core` + `pyproject.toml` 是 fcmd（与 `release` 同一口径）；
@@ -176,7 +177,7 @@ scope = "build"
 键只有三个：`output`（`text` / `json`）、`color`（`auto` / `always` / `never`）、`quiet`（`true` / `false`）。
 
 ```json
-{"path":"C:\\Users\\x\\.fcmd\\config.toml","exists":true,"values":{"output":"json","color":"never"}}
+{"path":"C:/Users/x/.fcmd/config.toml","exists":true,"values":{"output":"json","color":"never"}}
 ```
 
 - `get` 在键未设置时退出 3；`unset` 对不存在的键返回 `removed:false` 且退出 0（幂等）；

@@ -7,6 +7,7 @@
 //! `fcmd` 是本仓库，`speeda` 是 Tauri 桌面 + OCI 制品仓库。
 //! 与 `fcmd release` 共用同一套识别口径，避免两个工具对「这是什么仓库」各说一套。
 
+use fcmd_core::paths::machine_path;
 use fcmd_core::process::CommandOutputExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -715,7 +716,7 @@ pub fn run(ctx: &Ctx, args: &ToolchainArgs, _verbosity: u8) -> ToolResult {
             "manifest",
             "自定义清单（toolchain.toml）",
             specs.clone(),
-            Some(path.display().to_string()),
+            Some(machine_path(path)),
         ),
     };
 
@@ -747,7 +748,7 @@ pub fn run(ctx: &Ctx, args: &ToolchainArgs, _verbosity: u8) -> ToolResult {
     let report = Report {
         profile: profile_id,
         title,
-        root: root.display().to_string(),
+        root: machine_path(&root),
         scope: args.scope.id(),
         os: os.id(),
         manifest,

@@ -7,6 +7,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::{Map, Number as JsonNumber, Value as JsonValue, json};
 use serde_yaml_ng::Value as YamlValue;
@@ -56,7 +57,7 @@ pub fn run(ctx: &Ctx, args: &YamlArgs) -> ToolResult {
             if printer.is_json() {
                 printer.data(&json!({
                     "action": "get",
-                    "file": source,
+                    "file": machine_path(Path::new(&source)),
                     "key": key,
                     "value": json_value,
                 }));
@@ -73,7 +74,7 @@ pub fn run(ctx: &Ctx, args: &YamlArgs) -> ToolResult {
             if printer.is_json() {
                 printer.data(&json!({
                     "action": "keys",
-                    "file": source,
+                    "file": machine_path(Path::new(&source)),
                     "keys": keys,
                 }));
             } else if keys.is_empty() {
@@ -91,7 +92,7 @@ pub fn run(ctx: &Ctx, args: &YamlArgs) -> ToolResult {
             if printer.is_json() {
                 printer.data(&json!({
                     "action": "to-json",
-                    "file": source,
+                    "file": machine_path(Path::new(&source)),
                     "value": json_value,
                 }));
             } else {
@@ -104,7 +105,7 @@ pub fn run(ctx: &Ctx, args: &YamlArgs) -> ToolResult {
             if printer.is_json() {
                 printer.data(&json!({
                     "action": "validate",
-                    "file": source,
+                    "file": machine_path(Path::new(&source)),
                     "valid": true,
                 }));
             } else {

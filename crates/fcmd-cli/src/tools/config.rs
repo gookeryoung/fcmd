@@ -4,6 +4,7 @@
 
 use clap::{Args, Subcommand, ValueEnum};
 use fcmd_core::config::{self, Change, Key};
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
@@ -94,12 +95,13 @@ pub fn run(ctx: &Ctx, args: &ConfigArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let path = config::path_in(&ctx.home);
     let display = path.display().to_string();
+    let machine = machine_path(&path);
 
     match &args.command {
         ConfigCommand::Path => {
             if printer.is_json() {
                 printer.data(&PathReport {
-                    path: display,
+                    path: machine,
                     exists: path.exists(),
                 });
             } else {
@@ -110,7 +112,7 @@ pub fn run(ctx: &Ctx, args: &ConfigArgs) -> ToolResult {
             let values = config::load(&ctx.home)?;
             if printer.is_json() {
                 printer.data(&ListReport {
-                    path: display,
+                    path: machine,
                     exists: path.exists(),
                     values,
                 });
@@ -158,7 +160,7 @@ pub fn run(ctx: &Ctx, args: &ConfigArgs) -> ToolResult {
             let written = config.get(key).unwrap_or_default();
             if printer.is_json() {
                 printer.data(&SetReport {
-                    path: display,
+                    path: machine,
                     key: key.as_str(),
                     value: &written,
                 });
@@ -174,7 +176,7 @@ pub fn run(ctx: &Ctx, args: &ConfigArgs) -> ToolResult {
             config::edit(&ctx.home, Change::Unset { key })?;
             if printer.is_json() {
                 printer.data(&UnsetReport {
-                    path: display,
+                    path: machine,
                     key: key.as_str(),
                     removed,
                 });

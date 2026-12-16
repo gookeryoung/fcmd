@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, Printer, ToolResult};
 use serde::Serialize;
 
@@ -51,10 +52,17 @@ pub fn run(ctx: &Ctx, args: &WhichArgs) -> ToolResult {
     }
 
     if printer.is_json() {
-        printer.data(&Report {
-            commands: entries,
-            missing,
-        });
+        let commands = entries
+            .iter()
+            .map(|entry| Entry {
+                name: entry.name.clone(),
+                path: entry
+                    .path
+                    .as_deref()
+                    .map(|path| machine_path(Path::new(path))),
+            })
+            .collect();
+        printer.data(&Report { commands, missing });
         return Ok(());
     }
 

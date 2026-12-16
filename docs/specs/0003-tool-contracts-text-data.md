@@ -3,11 +3,12 @@
 规格编号：S0003
 来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)
+相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0027](../adr/0027-portable-machine-output.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
 > 命令树、全局开关、退出码与 JSON 信封以 S0001 为准，本文件不重复定义。
+> JSON 中语义为路径的字段与输出编码按 S0001「路径字段与编码」执行（`/` 分隔、相对路径去前导 `./`）；文本模式保持平台显示。
 
 ### `code`
 
@@ -79,7 +80,7 @@
 子命令：`show` / `rel` / `join` / `kind` / `norm` / `diff`。
 
 ```json
-{"action":"show","input":".","absolute":"C:\\Dev\\fcmd","anchor":"C:\\","parent":"C:\\Dev","name":"fcmd","stem":"fcmd","suffix":null,"suffixes":[],"parts":["C:\\","Dev","fcmd"]}
+{"action":"show","input":".","absolute":"C:/Dev/fcmd","anchor":"C:/","parent":"C:/Dev","name":"fcmd","stem":"fcmd","suffix":null,"suffixes":[],"parts":["C:/","Dev","fcmd"]}
 ```
 
 - 规范化只做词法处理：展开 `~`、转绝对路径、消掉 `.` / `..`，不解析符号链接；
@@ -87,7 +88,8 @@
 - `rel` 要求目标在基准路径下，否则退出 4；同一路径返回 `.`；
 - `diff` 按路径组件比较，输出 `common` / `only1` / `only2`；
 - `join` 至少一个片段；后一个绝对路径会替换前面的结果；
-- `show` 的 `suffix` 带点（如 `.gz`），`suffixes` 为多段扩展名数组。
+- `show` 的 `suffix` 带点（如 `.gz`），`suffixes` 为多段扩展名数组；
+- `--json` 的路径字段（含 `parts[]`、`anchor` 与 `input`）按机器路径约定用 `/`；文本模式仍按平台显示。
 
 ### `stat`
 

@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use regex_lite::RegexBuilder;
 use serde_json::json;
@@ -479,15 +480,13 @@ fn take_limit<T>(items: &[T], limit: usize) -> &[T] {
 
 /// JSON 里的路径统一用正斜杠，Windows 与 POSIX 的消费方拿到同一种形状。
 fn path_key(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
-    text.strip_prefix("./").unwrap_or(&text).to_string()
+    machine_path(path)
 }
 
 /// 相对搜索根的 POSIX 路径，供带 `/` 的 glob 与排除规则匹配。
 fn relative_posix(root: &Path, path: &Path) -> String {
     let rel = path.strip_prefix(root).unwrap_or(path);
-    let text = rel.to_string_lossy().replace('\\', "/");
-    text.strip_prefix("./").unwrap_or(&text).to_string()
+    machine_path(rel)
 }
 
 fn includes_glob(pattern: &str, name: &str, relative: &str, case_sensitive: bool) -> bool {

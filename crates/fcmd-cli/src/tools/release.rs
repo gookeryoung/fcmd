@@ -6,6 +6,7 @@
 //! 只有两个入口：默认预演（只读），`--apply` 顺序跑完全部步骤。
 #![allow(clippy::items_after_test_module)]
 
+use fcmd_core::paths::machine_path;
 use fcmd_core::process::{CommandOutputExt, ProcessOutput};
 use std::collections::HashMap;
 use std::fmt;
@@ -588,7 +589,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
 
     let mut report = Report {
         project: profile.id,
-        root: root.display().to_string(),
+        root: machine_path(root),
         stage,
         version: VersionPair {
             from: current.to_string(),
@@ -1169,7 +1170,7 @@ pub(crate) fn bump(
 
     Ok(BumpOutcome {
         project: profile.id,
-        root: root.display().to_string(),
+        root: machine_path(root),
         from: current.to_string(),
         to: target.to_string(),
         dry_run,

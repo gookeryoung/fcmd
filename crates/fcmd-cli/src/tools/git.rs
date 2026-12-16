@@ -8,6 +8,7 @@
 //! `repos[]`，`clean` 另给 `removed` / `changes[]`（清理后的 `git status --porcelain`）与
 //! 仅 `--dry-run` 出现的 `dry_run: true`。
 
+use fcmd_core::paths::machine_path;
 use fcmd_core::process::{self, ProcessOutput};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -626,7 +627,7 @@ impl Report {
     fn new(action: &'static str, root: &Path) -> Self {
         Self {
             action,
-            root: root.display().to_string(),
+            root: machine_path(root),
             branch: None,
             message: None,
             dry_run: None,

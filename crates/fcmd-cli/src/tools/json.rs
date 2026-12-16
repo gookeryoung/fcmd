@@ -7,6 +7,7 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 use serde_json::Value;
@@ -50,7 +51,7 @@ pub fn run(ctx: &Ctx, args: &JsonArgs) -> ToolResult {
     if args.check {
         if printer.is_json() {
             printer.data(&CheckReport {
-                source,
+                source: machine_path(Path::new(&source)),
                 valid: true,
             });
         } else {
@@ -60,7 +61,10 @@ pub fn run(ctx: &Ctx, args: &JsonArgs) -> ToolResult {
     }
 
     if printer.is_json() {
-        printer.data(&FormatReport { source, value });
+        printer.data(&FormatReport {
+            source: machine_path(Path::new(&source)),
+            value,
+        });
         return Ok(());
     }
 

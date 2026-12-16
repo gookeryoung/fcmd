@@ -5,9 +5,10 @@
 
 use std::fs::File;
 use std::io::{self, IsTerminal, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 use sha2::{Digest, Sha256, Sha512};
@@ -93,6 +94,13 @@ pub fn run(ctx: &Ctx, args: &HashArgs, verbosity: u8) -> ToolResult {
     }
 
     if printer.is_json() {
+        let items = items
+            .iter()
+            .map(|item| Item {
+                source: machine_path(Path::new(&item.source)),
+                digest: item.digest.clone(),
+            })
+            .collect();
         printer.data(&Report {
             algorithm: args.algorithm.as_str(),
             items,

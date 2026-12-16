@@ -8,6 +8,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand, ValueEnum};
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
 
@@ -129,7 +130,7 @@ fn read_input(path: &Path) -> Result<(String, String), FcmdError> {
     }
 
     match std::fs::read_to_string(path) {
-        Ok(text) => Ok((path.display().to_string(), text)),
+        Ok(text) => Ok((machine_path(path), text)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             Err(FcmdError::data(format!("文件不存在: {}", path.display())))
         }

@@ -7,6 +7,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
 
@@ -55,7 +56,7 @@ pub fn run(ctx: &Ctx, args: &TomlArgs) -> ToolResult {
             if printer.is_json() {
                 printer.data(&json!({
                     "action": "get",
-                    "file": source,
+                    "file": machine_path(Path::new(&source)),
                     "key": key,
                     "value": json_value,
                 }));
@@ -75,7 +76,7 @@ pub fn run(ctx: &Ctx, args: &TomlArgs) -> ToolResult {
             if printer.is_json() {
                 printer.data(&json!({
                     "action": "keys",
-                    "file": source,
+                    "file": machine_path(Path::new(&source)),
                     "keys": keys,
                 }));
             } else if keys.is_empty() {
@@ -93,7 +94,7 @@ pub fn run(ctx: &Ctx, args: &TomlArgs) -> ToolResult {
             if printer.is_json() {
                 printer.data(&json!({
                     "action": "format",
-                    "file": source,
+                    "file": machine_path(Path::new(&source)),
                     "value": json_value,
                 }));
             } else {
@@ -106,7 +107,7 @@ pub fn run(ctx: &Ctx, args: &TomlArgs) -> ToolResult {
             if printer.is_json() {
                 printer.data(&json!({
                     "action": "validate",
-                    "file": source,
+                    "file": machine_path(Path::new(&source)),
                     "valid": true,
                 }));
             } else {

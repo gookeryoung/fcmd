@@ -2,8 +2,8 @@
 
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
-最后核对：2026-12-15
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)
+最后核对：2026-12-16
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -163,6 +163,18 @@ fcmd [全局开关] <工具> [工具参数]
 
 错误信封写到 **stdout**（与 `data` 同一通道），这是为了让 `fcmd ... --json | jq` 在失败时也能解析；
 人读的错误写到 stderr。
+
+## 路径字段与编码
+
+路径与终端编码的跨平台约定见 [ADR 0027](../adr/0027-portable-machine-output.md)：
+
+- `--json` 中语义为路径的字符串字段统一用 `/` 分隔（Windows 盘符保留为 `C:/...`，UNC 保留为 `//server/share/...`），
+  相对路径去掉前导 `./`；不改大小写、不做 `..` 归一化。适用于输入回显（`file` / `source` / `root` / `input` / `output` / `path`）、
+  生成结果（`files[]` / `matches[]` / `changes[].from` / `changes[].to` / `checks[].file` /
+  `error.details[].file` / `error.details[].path` / `which[].path`）以及 `path` 工具的全部输出字段（含 `parts[]` 与 `anchor`）。
+- 自由文本字段（`message` / `detail` / `why` / `hint` / `diff` 正文）不做重写；文本模式的路径展示保持各工具原有的平台习惯（`search` 已用 `/`）。
+- `--json`、管道与文件重定向输出一律是 UTF-8 字节、无 BOM；不修改控制台代码页、不调 WinAPI。
+  Windows 传统控制台显示中文由用户自行 `chcp 65001`，不影响 JSON 内容。
 
 ## 工具契约
 

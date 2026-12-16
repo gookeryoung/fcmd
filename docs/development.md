@@ -107,6 +107,7 @@ maturin 通过 `PYO3_PYTHON` 找解释器；`fcmd release --ci wheel` 会优先�
 | CI 绿、本机红 | 工具链或解释器版本不同 | 先跑 `make doctor` 对齐版本 |
 | `uv tool upgrade fcmd` 报 `Distribution not found at: file:///…/dist/fcmd-*.whl` | 工具是用本地 wheel 装的，receipt 记的是那条 wheel 的绝对路径，`dist` 重建后旧文件已被删；本地 wheel 源本身也没有「新版本」可升级 | 重装而不是 upgrade，见本节末「本地 wheel 装出来的工具」 |
 | `fcmd git clean` 报 `failed to remove …\_fcmd.pyd: Invalid argument` | 它想删的正是当前进程已经加载的扩展：Windows 删不掉映射中的 PE，ReFS 上还会返回 `ERROR_INVALID_PARAMETER` | `clean` 默认已保留 `_fcmd*.pyd` / `_fcmd*.so` / `_fcmd*.dylib`，`--all` 才会清；旧版本直接 `git clean -xfd -e '_fcmd*.pyd'` |
+| Windows 旧控制台里 `fcmd` 输出的中文或 ✓ / ✗ 显示乱码 | 控制台代码页不是 UTF-8；`fcmd` 不调用 WinAPI 修改代码页（ADR 0027） | 优先用 Windows Terminal；在旧 `cmd` 先执行 `chcp 65001`。`--json` 与重定向到管道 / 文件的输出始终是不带 BOM 的 UTF-8 字节 |
 
 清工作区别用「裸」的 `git clean -xfd` / `fcmd git clean` 一把梭：`-x` 会连 ignored 的构建产物
 一起删，`target/`（含正在跑的 `target/debug/fcmd.exe`）、`.dev/`（隔离的开发工具环境）和

@@ -400,7 +400,7 @@ fn load(dir: &Path) -> Result<Vec<Source>, FcmdError> {
 /// 展示用路径：能相对 root 就相对，统一用 `/`。
 fn display_path(root: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(root).unwrap_or(path);
-    relative.to_string_lossy().replace('\\', "/")
+    fcmd_core::paths::machine_path(relative)
 }
 
 // ---------------------------------------------------------------- Markdown 解析

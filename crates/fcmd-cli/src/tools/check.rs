@@ -29,6 +29,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
@@ -242,7 +243,7 @@ pub fn run(ctx: &Ctx, args: &CheckArgs) -> ToolResult {
     if printer.is_json() {
         if problems.is_empty() {
             printer.data(&Report {
-                root: args.root.display().to_string(),
+                root: machine_path(&args.root),
                 checks: outcomes
                     .iter()
                     .map(|outcome| CheckSummary {

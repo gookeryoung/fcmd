@@ -7,6 +7,7 @@ use std::env;
 use std::path::{Component, Path, PathBuf};
 
 use clap::{Args, Subcommand};
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
 
@@ -87,12 +88,18 @@ fn show(printer: &Printer, raw: &str) -> ToolResult {
     let anchor = anchor(&path);
 
     if printer.is_json() {
+        let parts: Vec<String> = parts
+            .iter()
+            .map(|part| machine_path(Path::new(part)))
+            .collect();
         printer.data(&json!({
             "action": "show",
-            "input": raw,
-            "absolute": display(&path),
-            "anchor": anchor,
-            "parent": parent,
+            "input": machine_path(Path::new(raw)),
+            "absolute": machine_path(&path),
+            "anchor": machine_path(Path::new(&anchor)),
+            "parent": parent
+                .as_deref()
+                .map(|parent| machine_path(Path::new(parent))),
             "name": name,
             "stem": stem,
             "suffix": suffix,
@@ -133,9 +140,9 @@ fn rel(printer: &Printer, path: &str, base: &str) -> ToolResult {
     if printer.is_json() {
         printer.data(&json!({
             "action": "rel",
-            "path": display(&path),
-            "base": display(&base),
-            "result": result,
+            "path": machine_path(&path),
+            "base": machine_path(&base),
+            "result": machine_path(Path::new(&result)),
         }));
     } else {
         printer.line(result);
@@ -154,10 +161,14 @@ fn join(printer: &Printer, parts: &[String]) -> ToolResult {
     let result = normalize(&joined.to_string_lossy())?;
 
     if printer.is_json() {
+        let parts: Vec<String> = parts
+            .iter()
+            .map(|part| machine_path(Path::new(part)))
+            .collect();
         printer.data(&json!({
             "action": "join",
             "parts": parts,
-            "result": display(&result),
+            "result": machine_path(&result),
         }));
     } else {
         printer.line(display(&result));
@@ -177,7 +188,7 @@ fn kind(printer: &Printer, raw: &str) -> ToolResult {
     if printer.is_json() {
         printer.data(&json!({
             "action": "kind",
-            "path": raw,
+            "path": machine_path(Path::new(raw)),
             "kind": if absolute { "absolute" } else { "relative" },
         }));
     } else {
@@ -192,8 +203,8 @@ fn norm(printer: &Printer, raw: &str) -> ToolResult {
     if printer.is_json() {
         printer.data(&json!({
             "action": "norm",
-            "input": raw,
-            "result": display(&result),
+            "input": machine_path(Path::new(raw)),
+            "result": machine_path(&result),
         }));
     } else {
         printer.line(display(&result));
@@ -207,13 +218,19 @@ fn diff(printer: &Printer, p1: &str, p2: &str) -> ToolResult {
     let (common, only1, only2) = path_diff(&p1, &p2);
 
     if printer.is_json() {
+        let as_paths = |items: &[String]| -> Vec<String> {
+            items
+                .iter()
+                .map(|item| machine_path(Path::new(item)))
+                .collect()
+        };
         printer.data(&json!({
             "action": "diff",
-            "p1": display(&p1),
-            "p2": display(&p2),
-            "common": common,
-            "only1": only1,
-            "only2": only2,
+            "p1": machine_path(&p1),
+            "p2": machine_path(&p2),
+            "common": as_paths(&common),
+            "only1": as_paths(&only1),
+            "only2": as_paths(&only2),
         }));
         return Ok(());
     }

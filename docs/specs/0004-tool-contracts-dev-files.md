@@ -2,12 +2,13 @@
 
 规格编号：S0004
 来源代码：`crates/fcmd-cli/src/tools/hash.rs`、`crates/fcmd-cli/src/tools/json.rs`、`crates/fcmd-cli/src/tools/which.rs`、`crates/fcmd-cli/src/tools/search.rs`、`crates/fcmd-cli/src/tools/rename.rs`、`crates/fcmd-cli/src/tools/git.rs`
-最后核对：2026-12-15
-相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)
+最后核对：2026-12-16
+相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0027](../adr/0027-portable-machine-output.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
 > 命令树、全局开关、退出码与 JSON 信封以 S0001 为准，本文件不重复定义。
+> JSON 中语义为路径的字段与输出编码按 S0001「路径字段与编码」执行（`/` 分隔、相对路径去前导 `./`）；文本模式保持平台显示。
 
 ### `hash`
 
@@ -41,7 +42,7 @@
 ### `which`
 
 ```json
-{"commands":[{"name":"git","path":"C:\\Program Files\\Git\\cmd\\git.EXE"}],"missing":[]}
+{"commands":[{"name":"git","path":"C:/Program Files/Git/cmd/git.EXE"}],"missing":[]}
 ```
 
 - 命令带路径分隔符时直接检查该路径；否则按 `PATH` 查找；
@@ -70,7 +71,7 @@
 - 二进制文件（前 8192 字节含 NUL）与非 UTF-8 文件整体跳过，不做有损替换，每个文件最多读 100000 行；
 - 默认跳过 `.git`、`__pycache__`、`.venv`、`.idea`、`.vscode`、`node_modules`、`dist`、
   `build`、`.pytest_cache`、`.tox`、`.mypy_cache`、`.ruff_cache`、`.pyrefly_cache` 与 `*.egg-info`；
-- 不递归进入符号链接目录；JSON 里的路径统一用正斜杠；
+- 不递归进入符号链接目录；JSON 里的路径统一用正斜杠，相对路径去掉前导 `./`（S0001 机器路径约定）；
 - `--limit N` 限制返回条数（0 不限），`--count` 只输出总数且不受 limit 影响；
 - 文本模式逐行输出路径，或在 content 下输出 `<path>:<line>:<text>`；截断时追加总数提示；
 - 路径不存在退出 4，内容正则错误退出 4。
@@ -117,7 +118,7 @@ fcmd git [--root DIR] <init|commit|subrepos|clean|push|pull> [参数]
 | `pull` | `pl` | 拉取当前分支 |
 
 ```json
-{"ok":true,"tool":"git","version":"0.4.2","data":{"action":"commit","root":"F:\\Dev\\fcmd","branch":"main","message":"chore: update","steps":[{"name":"add","status":"ok","detail":"已暂存 2 个文件"},{"name":"commit","status":"ok","detail":"[main abc1234] chore: update"}],"summary":{"ok":2,"skipped":0,"failed":0}}}
+{"ok":true,"tool":"git","version":"0.4.2","data":{"action":"commit","root":"F:/Dev/fcmd","branch":"main","message":"chore: update","steps":[{"name":"add","status":"ok","detail":"已暂存 2 个文件"},{"name":"commit","status":"ok","detail":"[main abc1234] chore: update"}],"summary":{"ok":2,"skipped":0,"failed":0}}}
 ```
 
 - `--root` 默认 `.`，是全局参数，放在子命令前后都行；工具名也可写 `gitt` / `gittool`；

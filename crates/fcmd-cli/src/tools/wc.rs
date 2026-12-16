@@ -9,6 +9,7 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
@@ -123,6 +124,13 @@ pub fn run(ctx: &Ctx, args: &WcArgs) -> ToolResult {
     }
 
     if printer.is_json() {
+        let items = items
+            .iter()
+            .map(|item| Item {
+                source: machine_path(Path::new(&item.source)),
+                counts: item.counts,
+            })
+            .collect();
         printer.data(&Report { items, total });
         return Ok(());
     }
