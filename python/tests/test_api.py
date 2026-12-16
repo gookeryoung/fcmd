@@ -48,7 +48,7 @@ class ApiTest(unittest.TestCase):
         self.assertTrue(result.ok)
         expected = hashlib.sha256(self.sample.read_bytes()).hexdigest()
         self.assertEqual(result.data["items"][0]["digest"], expected)
-        self.assertEqual(result.data["items"][0]["source"], str(self.sample))
+        self.assertEqual(result.data["items"][0]["source"], self.sample.as_posix())
 
     def test_hash_from_stdin(self) -> None:
         result = api.hash(stdin=b"abc")
