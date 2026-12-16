@@ -125,6 +125,10 @@ pub enum Commands {
     #[cfg(feature = "tool-url")]
     #[command(visible_aliases = ["urltool"])]
     Url(tools::url::UrlArgs),
+    /// XML 格式化、压缩、XPath 子集提取与良构校验
+    #[cfg(feature = "tool-xml")]
+    #[command(visible_aliases = ["xmltool"])]
+    Xml(tools::xml::XmlArgs),
     /// 正则匹配、查找、替换与分割
     #[cfg(feature = "tool-regex")]
     #[command(visible_aliases = ["regextool"])]
@@ -234,6 +238,8 @@ impl Commands {
             Self::Yaml(_) => tools::yaml::NAME,
             #[cfg(feature = "tool-url")]
             Self::Url(_) => tools::url::NAME,
+            #[cfg(feature = "tool-xml")]
+            Self::Xml(_) => tools::xml::NAME,
             #[cfg(feature = "tool-regex")]
             Self::Regex(_) => tools::regex::NAME,
             #[cfg(feature = "tool-search")]
@@ -439,6 +445,8 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Yaml(args) => tools::yaml::run(&ctx, args),
         #[cfg(feature = "tool-url")]
         Commands::Url(args) => tools::url::run(&ctx, args),
+        #[cfg(feature = "tool-xml")]
+        Commands::Xml(args) => tools::xml::run(&ctx, args),
         #[cfg(feature = "tool-regex")]
         Commands::Regex(args) => tools::regex::run(&ctx, args),
         #[cfg(feature = "tool-search")]

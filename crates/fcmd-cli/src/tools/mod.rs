@@ -79,6 +79,8 @@ pub mod url;
 pub mod wc;
 #[cfg(feature = "tool-which")]
 pub mod which;
+#[cfg(feature = "tool-xml")]
+pub mod xml;
 #[cfg(feature = "tool-yaml")]
 pub mod yaml;
 // `fcmd tools` 是索引入口，始终编译（I4）。

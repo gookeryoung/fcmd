@@ -1,7 +1,7 @@
 # S0003 文本与数据工具契约
 
 规格编号：S0003
-来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/env.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`、`crates/fcmd-cli/src/tools/color.rs`、`crates/fcmd-cli/src/tools/ini.rs`、`crates/fcmd-cli/src/tools/rand.rs`、`crates/fcmd-cli/src/tools/url.rs`
+来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/env.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`、`crates/fcmd-cli/src/tools/color.rs`、`crates/fcmd-cli/src/tools/ini.rs`、`crates/fcmd-cli/src/tools/rand.rs`、`crates/fcmd-cli/src/tools/url.rs`、`crates/fcmd-cli/src/tools/xml.rs`
 最后核对：2026-12-16
 相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)
 相关约束：H5、H6、H7
@@ -48,6 +48,34 @@
 - `baseurl`：要求 scheme 与 netloc 都存在，返回 `scheme://netloc`（scheme 小写，netloc 保留原大小写）；
   缺 scheme / netloc 分别退出 4（`url.missing-scheme` / `url.missing-netloc`）；
 - `--json` 的 `data` 按动作包含 `action` 与上例字段；`parse` 不含 `result`，其余动作的结果在 `result`。
+
+### `xml`
+
+子命令：`pretty <FILE> [--indent N]` / `minify <FILE>` / `extract <FILE> <XPATH>` / `validate <FILE>`。
+旧版别名 `xmltool` 仍可用；`FILE` 为 `-` 时读标准输入。
+
+```json
+{"action":"pretty","file":"data.xml","indent":2,"result":"<root>\n  <item>1</item>\n</root>"}
+{"action":"minify","file":"data.xml","result":"<root><item>1</item></root>"}
+{"action":"extract","file":"data.xml","xpath":".//item/@id","result":["a","b"]}
+{"action":"validate","file":"data.xml","valid":true}
+```
+
+零新增依赖的严格 XML 子集解析器：支持 XML 声明 / 处理指令、注释、CDATA、跳过 DOCTYPE（不展开
+自定义实体）、预定义实体与十进制 / 十六进制字符引用、元素 / 属性 / 文本与混合内容；标签按字面
+前缀匹配，不做命名空间 URI 解析；重复属性、标签不匹配、未闭合、未知实体、多个根元素或根外非空白
+文本均按语法错误处理，错误信息带行列号。
+
+- `pretty`：默认 2 空格缩进，块级元素逐行缩进，文本叶子与混合内容保持内联；文本模式输出格式化后的
+  XML，JSON 的 `data` 带 `indent` 与 `result`；
+- `minify`：去掉纯空白文本节点并输出单行 XML；空元素输出 `<tag />`；
+- `extract`：支持子元素 / 后代路径（`item`、`/root/item`、`.//item`、`//item`）、`*`、位置谓词
+  `[N]` / `[last()]`、属性谓词 `[@attr]` / `[@attr='v']` 与 `/@attr` 属性提取；文本提取取元素的直接
+  文本并 `trim`（无文本为空串）；属性不存在则跳过；无命中时文本输出 `无命中: XPATH`、JSON `result`
+  为空数组且退出 0；
+- `validate`：只校验良构性，成功时文本输出 `良构校验通过: FILE`、JSON 为 `valid:true`；
+- `extract` 的 XPath 语法错误退出 4（`xml.invalid-xpath`）；XML 语法错误退出 4（`xml.invalid-syntax`）；
+  文件读不到或标准输入读取失败退出 1。
 
 ### `regex`
 

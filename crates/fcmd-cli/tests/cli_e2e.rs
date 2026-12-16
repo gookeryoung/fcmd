@@ -141,6 +141,7 @@ fn help_lists_every_tool() {
         "stat",
         "toml",
         "url",
+        "xml",
         "which",
         "regex",
         "search",
@@ -4657,4 +4658,86 @@ fn url_contract_covers_parse_query_addquery_baseurl_and_alias() {
     let (code, stdout, _) = run(&["url", "baseurl", "https:/path", "--json"]);
     assert_eq!(code, 4);
     assert_eq!(parse_json(&stdout)["error"]["code"], "url.missing-netloc");
+}
+
+#[test]
+fn xml_contract_covers_pretty_minify_extract_validate_and_alias() {
+    let dir = temp_work("xml");
+    let file = dir.join("data.xml");
+    let path = file.to_str().expect("路径转为 UTF-8");
+    std::fs::write(
+        &file,
+        "<root>\n  <item id=\"a\"> One </item>\n  <item id=\"b\"><title>Two</title></item>\n</root>",
+    )
+    .expect("写 XML 测试文件");
+
+    let (code, stdout, stderr) = run(&["xmltool", "pretty", path, "--indent", "4", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "xml");
+    assert_eq!(value["data"]["action"], "pretty");
+    assert_eq!(value["data"]["indent"], 4);
+    assert_eq!(
+        value["data"]["result"],
+        "<root>\n    <item id=\"a\"> One </item>\n    <item id=\"b\">\n        <title>Two</title>\n    </item>\n</root>"
+    );
+
+    let (code, stdout, stderr) = run(&["xml", "minify", path, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "minify");
+    assert_eq!(
+        value["data"]["result"],
+        "<root><item id=\"a\"> One </item><item id=\"b\"><title>Two</title></item></root>"
+    );
+
+    let (code, stdout, stderr) = run(&["xml", "extract", path, ".//item/@id", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "extract");
+    assert_eq!(value["data"]["xpath"], ".//item/@id");
+    assert_eq!(value["data"]["result"], serde_json::json!(["a", "b"]));
+
+    let (code, stdout, stderr) = run(&["xml", "extract", path, ".//item/title"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert_eq!(stdout, "Two\n");
+
+    let (code, stdout, _) = run(&["xml", "extract", path, ".//missing"]);
+    assert_eq!(code, 0);
+    assert_eq!(stdout, "无命中: .//missing\n");
+
+    let (code, stdout, _) = run(&["xml", "extract", path, ".//item[@id='b']/@id", "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        parse_json(&stdout)["data"]["result"],
+        serde_json::json!(["b"])
+    );
+
+    let (code, stdout, _) = run(&["xml", "extract", path, ".//item[", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "xml.invalid-xpath");
+
+    let (code, stdout, stderr) = run(&["xml", "validate", path, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "validate");
+    assert_eq!(value["data"]["valid"], true);
+
+    let (code, stdout, stderr) =
+        run_with_stdin(&["xml", "validate", "-", "--json"], b"<root><a/></root>");
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["file"], "-");
+    assert_eq!(value["data"]["valid"], true);
+
+    let (code, stdout, _) = run_with_stdin(
+        &["xml", "validate", "-", "--json"],
+        b"<root><item id=\"a\"></root>",
+    );
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "xml.invalid-syntax");
+
+    let missing = dir.join("missing.xml");
+    let (code, _, _) = run(&["xml", "validate", missing.to_str().expect("路径")]);
+    assert_eq!(code, 1);
 }

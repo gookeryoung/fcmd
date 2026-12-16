@@ -223,6 +223,16 @@ const CATEGORIES: &[ToolMeta] = &[
             "fcmd url query https://example.com/?a=1 a",
         ],
     },
+    #[cfg(feature = "tool-xml")]
+    ToolMeta {
+        name: "xml",
+        category: Category::Data,
+        read_only: true,
+        examples: &[
+            "fcmd xml pretty data.xml",
+            "fcmd xml extract data.xml .//item/@id",
+        ],
+    },
     #[cfg(feature = "tool-yaml")]
     ToolMeta {
         name: "yaml",

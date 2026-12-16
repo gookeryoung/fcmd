@@ -49,6 +49,7 @@ full = [
   "tool-url",
   "tool-wc",
   "tool-which",
+  "tool-xml",
   "tool-yaml",
   "tool-tools",
 ]
@@ -82,6 +83,7 @@ tool-text = []
 tool-toml = []
 tool-toolchain = []
 tool-url = []
+tool-xml = []
 tool-tools = []
 tool-wc = []
 tool-which = []
