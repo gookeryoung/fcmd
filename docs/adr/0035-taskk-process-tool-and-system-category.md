@@ -1,6 +1,6 @@
 # ADR 0035: 进程终止工具 taskk 与「系统」分类
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-16
 Related: `crates/fcmd-cli/src/tools/system/taskk.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/mod.rs`、`crates/fcmd-cli/tests/cli_e2e/system.rs`、[S0001](../specs/0001-cli-contract.md)、[S0006](../specs/0006-tool-contracts-system.md)、[ADR 0017](0017-command-categories.md)、[ADR 0019](0019-dry-run-apply-convention.md)、[ADR 0028](0028-error-self-correction.md)
 
@@ -72,10 +72,11 @@ Windows 用 `taskkill /PID`、Linux 用 `kill`，按端口找进程还要另记 
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 未开始 | `crates/fcmd-cli/src/tools/system/taskk.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/mod.rs` | `crates/fcmd-cli/tests/cli_e2e/system.rs` | — |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/system/taskk.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/src/tools/mod.rs` | `crates/fcmd-cli/tests/cli_e2e/system.rs` | `228ef2c` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 待落地
-- 下一步：实现 `taskk` 与 `system` 分类后回填提交号
-- 已知坑：无
+- 当前阶段：P0 完成
+- 已完成：`taskk` 三种选择器匹配 / 干跑 / 终止、`system` 分类、S0001 / S0005 / S0006 / README / ADR 0017 回填与单测、E2E
+- 下一步：无；后续系统类工具直接登记到 `system` 分类
+- 已知坑：Windows 解析 `tasklist` CSV 与 `netstat -ano` 固定列；`--dry-run` 才会零副作用，默认执行即强杀
