@@ -4,7 +4,6 @@
 //! 不做插值、多行值、行尾注释与 `DEFAULT` 继承。写入走逐行编辑，保留注释、键顺序、
 //! BOM 与 CRLF / LF；`set` 输出不回显值。
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
@@ -13,7 +12,14 @@ use fcmd_core::textfile::TextFile;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
+use super::io::IoErrors;
+
 pub const NAME: &str = "ini";
+
+/// INI 文件 I/O 的错误码前缀与统一提示。
+const IO: IoErrors = IoErrors::new("ini");
+const LABEL: &str = "INI 文件";
+const UTF8_HINT: &str = "把文件保存为 UTF-8 编码后重试";
 
 #[derive(Debug, Args)]
 pub struct IniArgs {
@@ -460,12 +466,6 @@ fn set_text(
     Ok((updated, changed))
 }
 
-fn invalid_utf8(display: &str) -> FcmdError {
-    FcmdError::data(format!("INI 文件 {display} 不是合法 UTF-8"))
-        .with_code("ini.invalid-utf8")
-        .with_hint("把文件保存为 UTF-8 编码后重试")
-}
-
 fn missing_file_error(display: &str) -> FcmdError {
     FcmdError::precondition(format!("INI 文件 {display} 不存在"))
         .with_code("ini.missing-file")
@@ -484,48 +484,25 @@ fn missing_key_error(display: &str, section: &str, key: &str) -> FcmdError {
         .with_hint("用 fcmd ini keys 查看该段的键")
 }
 
-fn resolve_for_read(path: &Path, display: &str) -> Result<PathBuf, FcmdError> {
-    fcmd_core::fsutil::resolve_target(path).map_err(|err| {
-        let message = format!("无法读取 INI 文件 {display}：{err}");
-        if err.is_symlink_precondition() {
-            FcmdError::precondition(message)
-                .with_code("ini.read-failed")
-                .with_hint("检查目标路径的符号链接后重试")
-        } else {
-            FcmdError::failure(message)
-                .with_code("ini.read-failed")
-                .with_hint("确认文件存在且有读取权限后重试")
-        }
-    })
-}
-
 /// 读取可落盘的 INI 文件；文件不存在时退出 3。
 fn load_file(path: &Path, display: &str) -> Result<String, FcmdError> {
-    let target = resolve_for_read(path, display)?;
+    let target = IO.resolve_read(path, LABEL, display)?;
     match std::fs::read(&target) {
-        Ok(bytes) => String::from_utf8(bytes).map_err(|_| invalid_utf8(display)),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(missing_file_error(display)),
-        Err(err) => Err(
-            FcmdError::failure(format!("无法读取 INI 文件 {display}：{err}"))
-                .with_code("ini.read-failed")
-                .with_hint("确认文件存在且有读取权限后重试"),
+        Ok(bytes) => IO.utf8(
+            bytes,
+            &format!("{LABEL} {display} 不是合法 UTF-8"),
+            UTF8_HINT,
         ),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(missing_file_error(display)),
+        Err(err) => Err(IO.read_failed(LABEL, display, &err)),
     }
 }
 
 /// 读取输入文件；路径为 `-` 时读标准输入。返回（内容，JSON 里展示的来源）。
 fn load(path: &Path) -> Result<(String, String), FcmdError> {
     if path == Path::new("-") {
-        let mut bytes = Vec::new();
-        std::io::stdin()
-            .lock()
-            .read_to_end(&mut bytes)
-            .map_err(|err| {
-                FcmdError::failure(format!("读取标准输入失败：{err}"))
-                    .with_code("ini.read-failed")
-                    .with_hint("检查标准输入是否可读后重试")
-            })?;
-        let content = String::from_utf8(bytes).map_err(|_| invalid_utf8("-"))?;
+        let message = format!("{LABEL} - 不是合法 UTF-8");
+        let content = IO.stdin_text(&message, UTF8_HINT)?;
         return Ok((content, "-".to_string()));
     }
     let display = path.display().to_string();
@@ -533,36 +510,8 @@ fn load(path: &Path) -> Result<(String, String), FcmdError> {
     Ok((content, machine_path(path)))
 }
 
-fn resolve_for_write(path: &Path, display: &str) -> Result<PathBuf, FcmdError> {
-    fcmd_core::fsutil::resolve_target(path).map_err(|err| {
-        let message = format!("无法写入 INI 文件 {display}：{err}");
-        if err.is_symlink_precondition() {
-            FcmdError::precondition(message)
-                .with_code("ini.write-failed")
-                .with_hint("检查目标路径的符号链接后重试")
-        } else {
-            FcmdError::failure(message)
-                .with_code("ini.write-failed")
-                .with_hint("检查目标目录权限与占用后重试")
-        }
-    })
-}
-
 fn write_file(path: &Path, display: &str, content: &str) -> Result<(), FcmdError> {
-    // 先解析目标上的符号链接，把错误归类为读取/写入失败。
-    let _ = resolve_for_write(path, display)?;
-    fcmd_core::fsutil::write_atomic(path, content.as_bytes()).map_err(|err| {
-        let message = format!("无法写入 INI 文件 {display}：{err}");
-        if err.is_symlink_precondition() {
-            FcmdError::precondition(message)
-                .with_code("ini.write-failed")
-                .with_hint("检查目标路径的符号链接后重试")
-        } else {
-            FcmdError::failure(message)
-                .with_code("ini.write-failed")
-                .with_hint("检查目标目录权限与占用后重试")
-        }
-    })
+    IO.write_atomic(path, LABEL, display, content)
 }
 
 #[cfg(test)]

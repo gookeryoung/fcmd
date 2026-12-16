@@ -5,14 +5,14 @@
 //! `missing` 只表示没找到，不改变退出码——一次查询多个命令时仍返回 0，
 //! 脚本按 JSON 里的 `missing` 判断即可。
 
-use std::env;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use clap::Args;
 use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, Printer, ToolResult};
 use serde::Serialize;
+
+use super::common::find_command;
 
 pub const NAME: &str = "which";
 
@@ -75,78 +75,10 @@ pub fn run(ctx: &Ctx, args: &WhichArgs) -> ToolResult {
     Ok(())
 }
 
-fn find_command(name: &str) -> Option<PathBuf> {
-    if name.is_empty() {
-        return None;
-    }
-
-    let names = candidate_names(name);
-    let has_separator = name.chars().any(std::path::is_separator);
-
-    if has_separator {
-        for candidate in names {
-            let path = PathBuf::from(candidate);
-            if is_executable(&path) {
-                return Some(path);
-            }
-        }
-        return None;
-    }
-
-    let path = env::var_os("PATH")?;
-    for dir in env::split_paths(&path) {
-        for candidate in &names {
-            let path = dir.join(candidate);
-            if is_executable(&path) {
-                return Some(path);
-            }
-        }
-    }
-    None
-}
-
-/// Windows 无扩展名时按 `PATHEXT` 依次尝试；其他平台只看原名。
-fn candidate_names(name: &str) -> Vec<String> {
-    // 只有 Windows 分支会追加候选名；非 Windows 下不持有可变的 `names`，
-    // 否则 `-D unused-mut`（Linux CI）会报错。
-    #[cfg(windows)]
-    {
-        if Path::new(name).extension().is_none() {
-            let pathext = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
-            let mut names = vec![name.to_string()];
-            for ext in pathext.split(';') {
-                let ext = ext.trim();
-                if !ext.is_empty() {
-                    names.push(format!("{name}{ext}"));
-                }
-            }
-            return names;
-        }
-    }
-
-    vec![name.to_string()]
-}
-
-fn is_executable(path: &Path) -> bool {
-    let Ok(metadata) = fs::metadata(path) else {
-        return false;
-    };
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    }
-
-    #[cfg(not(unix))]
-    {
-        metadata.is_file()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::common;
 
     #[test]
     fn missing_command_returns_none() {
@@ -155,7 +87,7 @@ mod tests {
 
     #[test]
     fn path_with_separator_is_checked_directly() {
-        let candidate = env::current_exe().expect("当前测试可执行文件");
+        let candidate = std::env::current_exe().expect("当前测试可执行文件");
         assert!(find_command(&candidate.display().to_string()).is_some());
     }
 
@@ -167,7 +99,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_candidates_include_pathext() {
-        let names = candidate_names("fcmd-no-ext");
+        let names = common::candidate_names("fcmd-no-ext");
         assert!(
             names
                 .iter()

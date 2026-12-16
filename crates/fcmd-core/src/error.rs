@@ -28,6 +28,30 @@ impl ExitCode {
     pub fn as_i32(self) -> i32 {
         self as i32
     }
+
+    /// 把进程退出码还原成退出码分类；H6 之外的非零值一律归为 [`ExitCode::Failure`]。
+    pub fn from_i32(code: i32) -> Self {
+        match code {
+            0 => Self::Ok,
+            2 => Self::Usage,
+            3 => Self::Precondition,
+            4 => Self::Data,
+            5 => Self::CheckFailed,
+            70 => Self::Internal,
+            _ => Self::Failure,
+        }
+    }
+
+    /// 失败上下文里的 `error.kind` 标识；`Ok` 与 `Usage` 归为 `failure`。
+    pub fn error_kind(self) -> &'static str {
+        match self {
+            Self::Precondition => "precondition",
+            Self::Data => "data",
+            Self::CheckFailed => "check_failed",
+            Self::Internal => "internal",
+            Self::Ok | Self::Failure | Self::Usage => "failure",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +131,17 @@ impl FcmdError {
         Self::new(ErrorKind::Internal, message)
     }
 
+    /// 按 [`kind`](Self::kind) 的稳定标识构造同等分类的错误（`cmd` 透传步骤失败时用）。
+    pub fn from_kind(kind: &str, message: impl Into<String>) -> Self {
+        match kind {
+            "precondition" => Self::precondition(message),
+            "data" => Self::data(message),
+            "check_failed" => Self::check_failed(message),
+            "internal" => Self::internal(message),
+            _ => Self::failure(message),
+        }
+    }
+
     /// 检查跑完了但结论不通过；不是 I/O 失败，也不是输入格式错误。
     pub fn check_failed(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::CheckFailed, message)
@@ -182,6 +217,26 @@ impl FcmdError {
     pub fn details(&self) -> Option<&serde_json::Value> {
         self.details.as_ref()
     }
+
+    /// 与 `--json` 信封里 `error` 对象同形的 JSON 值；可选字段缺省时不出现。
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut map = serde_json::Map::new();
+        map.insert("kind".to_string(), serde_json::Value::from(self.kind()));
+        map.insert(
+            "message".to_string(),
+            serde_json::Value::from(self.to_string()),
+        );
+        if let Some(code) = &self.code {
+            map.insert("code".to_string(), serde_json::Value::from(code.as_str()));
+        }
+        if let Some(hint) = &self.hint {
+            map.insert("hint".to_string(), serde_json::Value::from(hint.as_str()));
+        }
+        if let Some(details) = &self.details {
+            map.insert("details".to_string(), details.clone());
+        }
+        serde_json::Value::Object(map)
+    }
 }
 
 /// 工具的统一返回类型。
@@ -200,6 +255,73 @@ mod tests {
         assert_eq!(ExitCode::Data.as_i32(), 4);
         assert_eq!(ExitCode::CheckFailed.as_i32(), 5);
         assert_eq!(ExitCode::Internal.as_i32(), 70);
+    }
+
+    #[test]
+    fn from_i32_maps_every_exit_code_and_unknown_to_failure() {
+        for code in [
+            ExitCode::Ok,
+            ExitCode::Failure,
+            ExitCode::Usage,
+            ExitCode::Precondition,
+            ExitCode::Data,
+            ExitCode::CheckFailed,
+            ExitCode::Internal,
+        ] {
+            assert_eq!(ExitCode::from_i32(code.as_i32()), code);
+        }
+        assert_eq!(ExitCode::from_i32(1), ExitCode::Failure);
+        assert_eq!(ExitCode::from_i32(42), ExitCode::Failure);
+        assert_eq!(ExitCode::from_i32(-1), ExitCode::Failure);
+        assert_eq!(ExitCode::Precondition.error_kind(), "precondition");
+        assert_eq!(ExitCode::Data.error_kind(), "data");
+        assert_eq!(ExitCode::CheckFailed.error_kind(), "check_failed");
+        assert_eq!(ExitCode::Internal.error_kind(), "internal");
+        assert_eq!(ExitCode::Failure.error_kind(), "failure");
+        assert_eq!(ExitCode::Usage.error_kind(), "failure");
+        assert_eq!(ExitCode::Ok.error_kind(), "failure");
+    }
+
+    #[test]
+    fn from_kind_matches_error_kind_and_message() {
+        let err = FcmdError::from_kind("data", "坏了");
+        assert_eq!(err.kind(), "data");
+        assert_eq!(err.exit_code(), ExitCode::Data);
+        assert_eq!(err.to_string(), "坏了");
+        assert_eq!(
+            FcmdError::from_kind("precondition", "x").kind(),
+            "precondition"
+        );
+        assert_eq!(
+            FcmdError::from_kind("check_failed", "x").kind(),
+            "check_failed"
+        );
+        assert_eq!(FcmdError::from_kind("internal", "x").kind(), "internal");
+        assert_eq!(FcmdError::from_kind("failure", "x").kind(), "failure");
+        assert_eq!(FcmdError::from_kind("unknown", "x").kind(), "failure");
+    }
+
+    #[test]
+    fn to_json_matches_error_body_shape_and_omits_absent_fields() {
+        let plain = FcmdError::data("坏了").to_json();
+        assert_eq!(
+            plain,
+            serde_json::json!({"kind": "data", "message": "坏了"})
+        );
+        assert!(plain.get("code").is_none());
+        assert!(plain.get("hint").is_none());
+        assert!(plain.get("details").is_none());
+
+        let full = FcmdError::data("坏了")
+            .with_code("x.bad")
+            .with_hint("修一下")
+            .with_details(serde_json::json!([{"rule": "r"}]))
+            .to_json();
+        assert_eq!(full["kind"], "data");
+        assert_eq!(full["message"], "坏了");
+        assert_eq!(full["code"], "x.bad");
+        assert_eq!(full["hint"], "修一下");
+        assert_eq!(full["details"][0]["rule"], "r");
     }
 
     #[test]

@@ -22,6 +22,10 @@ use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use super::common;
+use super::gitops;
+use super::repo_profile::RepoProfile;
+
 pub const NAME: &str = "release";
 
 /// 骨架里的标记：`SKELETON_MARKER` 出现说明说明还没写完。
@@ -929,8 +933,8 @@ impl TargetDef {
 }
 
 const FCMD: ProfileDef = ProfileDef {
-    id: "fcmd",
-    title: "Cargo workspace + maturin wheel",
+    id: RepoProfile::Fcmd.id(),
+    title: RepoProfile::Fcmd.title(),
     targets: &[
         TargetDef::WorkspaceVersion("Cargo.toml"),
         TargetDef::LockPackages {
@@ -960,8 +964,8 @@ const FCMD: ProfileDef = ProfileDef {
 };
 
 const SPEEDA: ProfileDef = ProfileDef {
-    id: "speeda",
-    title: "Tauri 桌面 + OCI Windows 制品",
+    id: RepoProfile::Speeda.id(),
+    title: RepoProfile::Speeda.title(),
     targets: &[
         TargetDef::WorkspaceVersion("Cargo.toml"),
         TargetDef::PackageVersion("apps/desktop/src-tauri/Cargo.toml"),
@@ -1002,22 +1006,14 @@ const SPEEDA: ProfileDef = ProfileDef {
 };
 
 fn detect_profile(root: &Path) -> Result<&'static ProfileDef, FcmdError> {
-    let is_speeda = root
-        .join("apps/desktop/src-tauri/tauri.conf.json")
-        .is_file()
-        && root.join("crates/core/Cargo.toml").is_file();
-    if is_speeda {
-        return Ok(&SPEEDA);
+    match RepoProfile::detect(root) {
+        Some(RepoProfile::Speeda) => Ok(&SPEEDA),
+        Some(RepoProfile::Fcmd) => Ok(&FCMD),
+        None => Err(FcmdError::precondition(format!(
+            "{} 既不是 fcmd 也不是 speeda 仓库：找不到 crates/fcmd-core 或 apps/desktop/src-tauri/tauri.conf.json",
+            root.display()
+        ))),
     }
-    let is_fcmd =
-        root.join("crates/fcmd-core/Cargo.toml").is_file() && root.join("pyproject.toml").is_file();
-    if is_fcmd {
-        return Ok(&FCMD);
-    }
-    Err(FcmdError::precondition(format!(
-        "{} 既不是 fcmd 也不是 speeda 仓库：找不到 crates/fcmd-core 或 apps/desktop/src-tauri/tauri.conf.json",
-        root.display()
-    )))
 }
 
 fn read_current_version(root: &Path) -> Result<Version, FcmdError> {
@@ -1554,7 +1550,7 @@ fn draft_items(text: &str) -> usize {
 
 /// 上一个版本 tag：只认 `v` 开头的版本号，避免被别的 tag 干扰。
 fn last_release_tag(root: &Path) -> Option<String> {
-    let output = run_git(
+    let output = gitops::run_git(
         root,
         &["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
     )
@@ -1567,7 +1563,7 @@ fn last_release_tag(root: &Path) -> Option<String> {
 }
 
 fn shallow_repo(root: &Path) -> bool {
-    run_git(root, &["rev-parse", "--is-shallow-repository"])
+    gitops::run_git(root, &["rev-parse", "--is-shallow-repository"])
         .ok()
         .filter(|output| output.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).trim() == "true")
@@ -1593,7 +1589,7 @@ fn collect_commits(root: &Path, baseline: Option<&str>) -> Vec<CommitItem> {
     let range = baseline
         .map(|tag| format!("{tag}..HEAD"))
         .unwrap_or_else(|| "HEAD".to_string());
-    let output = match run_git(
+    let output = match gitops::run_git(
         root,
         &["log", "--no-merges", "--format=%h%x1f%s%x1f%b%x1e", &range],
     ) {
@@ -1787,27 +1783,9 @@ fn write_notes(path: &Path, notes_rel: &str, tag: &str, draft: &Draft) -> Result
 // git
 // ---------------------------------------------------------------------------
 
-fn run_git(root: &Path, args: &[&str]) -> Result<ProcessOutput, FcmdError> {
-    Command::new("git")
-        .current_dir(root)
-        .args(args)
-        .fcmd_output()
-        .map_err(|err| FcmdError::precondition(format!("无法执行 git：{err}（发版需要 git）")))
-}
-
-fn stderr_line(output: &ProcessOutput) -> String {
-    let text = String::from_utf8_lossy(&output.stderr);
-    let line = text.lines().next().unwrap_or("").trim();
-    if line.is_empty() {
-        format!("退出码 {}", output.code.unwrap_or(-1))
-    } else {
-        line.to_string()
-    }
-}
-
 /// 未指定 `--remote` 时的默认远端：`cnb`（本仓库群的主远端）> `origin` > 唯一远端。
 fn detect_remote(root: &Path) -> Option<String> {
-    let output = run_git(root, &["remote"]).ok()?;
+    let output = gitops::run_git(root, &["remote"]).ok()?;
     if !output.success() {
         return None;
     }
@@ -1824,7 +1802,7 @@ fn detect_remote(root: &Path) -> Option<String> {
 }
 
 fn ensure_git_repo(root: &Path) -> Result<(), FcmdError> {
-    let output = run_git(root, &["rev-parse", "--is-inside-work-tree"])?;
+    let output = gitops::run_git(root, &["rev-parse", "--is-inside-work-tree"])?;
     if output.success() && String::from_utf8_lossy(&output.stdout).trim() == "true" {
         Ok(())
     } else {
@@ -1836,11 +1814,11 @@ fn ensure_git_repo(root: &Path) -> Result<(), FcmdError> {
 }
 
 fn git_branch(root: &Path) -> Result<String, FcmdError> {
-    let symbolic = run_git(root, &["symbolic-ref", "--short", "HEAD"])?;
+    let symbolic = gitops::run_git(root, &["symbolic-ref", "--short", "HEAD"])?;
     if symbolic.success() {
         return Ok(String::from_utf8_lossy(&symbolic.stdout).trim().to_string());
     }
-    let detached = run_git(root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    let detached = gitops::run_git(root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
     if detached.success() {
         return Ok(String::from_utf8_lossy(&detached.stdout).trim().to_string());
     }
@@ -1848,11 +1826,11 @@ fn git_branch(root: &Path) -> Result<String, FcmdError> {
 }
 
 fn git_dirty(root: &Path) -> Result<usize, FcmdError> {
-    let output = run_git(root, &["status", "--porcelain"])?;
+    let output = gitops::run_git(root, &["status", "--porcelain"])?;
     if !output.success() {
         return Err(FcmdError::precondition(format!(
             "git status 失败：{}",
-            stderr_line(&output)
+            gitops::output_summary(&output)
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout)
@@ -1862,11 +1840,11 @@ fn git_dirty(root: &Path) -> Result<usize, FcmdError> {
 }
 
 fn tag_exists(root: &Path, tag: &str) -> Result<bool, FcmdError> {
-    let output = run_git(root, &["tag", "-l", tag])?;
+    let output = gitops::run_git(root, &["tag", "-l", tag])?;
     if !output.success() {
         return Err(FcmdError::precondition(format!(
             "git tag -l 失败：{}",
-            stderr_line(&output)
+            gitops::output_summary(&output)
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim() == tag)
@@ -1874,8 +1852,8 @@ fn tag_exists(root: &Path, tag: &str) -> Result<bool, FcmdError> {
 
 /// tag 是否已经指向当前提交：是的话 `--apply` 重跑可以直接复用，不重复打。
 fn tag_points_head(root: &Path, tag: &str) -> Result<bool, FcmdError> {
-    let tag_commit = run_git(root, &["rev-list", "-n", "1", tag])?;
-    let head = run_git(root, &["rev-parse", "HEAD"])?;
+    let tag_commit = gitops::run_git(root, &["rev-list", "-n", "1", tag])?;
+    let head = gitops::run_git(root, &["rev-parse", "HEAD"])?;
     if !tag_commit.success() || !head.success() {
         return Ok(false);
     }
@@ -1895,17 +1873,17 @@ fn remote_snapshot(
     branch: &str,
     tag: &str,
 ) -> Result<RemoteState, String> {
-    let fetch =
-        run_git(root, &["fetch", remote, "--tags", "--quiet"]).map_err(|err| err.to_string())?;
+    let fetch = gitops::run_git(root, &["fetch", remote, "--tags", "--quiet"])
+        .map_err(|err| err.to_string())?;
     if !fetch.success() {
         return Err(format!(
             "无法从 {remote} 拉取：{}（离线时不要用 --apply）",
-            stderr_line(&fetch)
+            gitops::output_summary(&fetch)
         ));
     }
 
     let upstream = format!("{remote}/{branch}");
-    let counts = run_git(
+    let counts = gitops::run_git(
         root,
         &[
             "rev-list",
@@ -1929,10 +1907,13 @@ fn remote_snapshot(
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
 
-    let tags =
-        run_git(root, &["ls-remote", "--tags", remote, tag]).map_err(|err| err.to_string())?;
+    let tags = gitops::run_git(root, &["ls-remote", "--tags", remote, tag])
+        .map_err(|err| err.to_string())?;
     if !tags.success() {
-        return Err(format!("无法查询 {remote} 的 tag：{}", stderr_line(&tags)));
+        return Err(format!(
+            "无法查询 {remote} 的 tag：{}",
+            gitops::output_summary(&tags)
+        ));
     }
     let wanted = format!("refs/tags/{tag}");
     let remote_tag = String::from_utf8_lossy(&tags.stdout)
@@ -1950,29 +1931,29 @@ fn git_commit(root: &Path, paths: &[String], message: &str) -> Result<bool, Fcmd
     for path in paths {
         args.push(path.as_str());
     }
-    let added = run_git(root, &args)?;
+    let added = gitops::run_git(root, &args)?;
     if !added.success() {
         return Err(FcmdError::failure(format!(
             "git add 失败：{}",
-            stderr_line(&added)
+            gitops::output_summary(&added)
         )));
     }
-    let staged = run_git(root, &["diff", "--cached", "--quiet"])?;
+    let staged = gitops::run_git(root, &["diff", "--cached", "--quiet"])?;
     match staged.code {
         Some(0) => return Ok(false),
         Some(1) => {}
         _ => {
             return Err(FcmdError::failure(format!(
                 "git diff --cached 失败：{}",
-                stderr_line(&staged)
+                gitops::output_summary(&staged)
             )));
         }
     }
-    let committed = run_git(root, &["commit", "-m", message])?;
+    let committed = gitops::run_git(root, &["commit", "-m", message])?;
     if !committed.success() {
         return Err(FcmdError::failure(format!(
             "git commit 失败：{}",
-            stderr_line(&committed)
+            gitops::output_summary(&committed)
         )));
     }
     Ok(true)
@@ -1980,11 +1961,11 @@ fn git_commit(root: &Path, paths: &[String], message: &str) -> Result<bool, Fcmd
 
 fn git_tag(root: &Path, tag: &str) -> Result<(), FcmdError> {
     let message = format!("release {tag}");
-    let output = run_git(root, &["tag", "-a", tag, "-m", &message])?;
+    let output = gitops::run_git(root, &["tag", "-a", tag, "-m", &message])?;
     if !output.success() {
         return Err(FcmdError::failure(format!(
             "git tag 失败：{}",
-            stderr_line(&output)
+            gitops::output_summary(&output)
         )));
     }
     Ok(())
@@ -1992,12 +1973,12 @@ fn git_tag(root: &Path, tag: &str) -> Result<(), FcmdError> {
 
 fn git_push(root: &Path, remote: &str, branch: &str, tag: &str) -> Result<(), FcmdError> {
     for args in [vec!["push", remote, branch], vec!["push", remote, tag]] {
-        let output = run_git(root, &args)?;
+        let output = gitops::run_git(root, &args)?;
         if !output.success() {
             return Err(FcmdError::failure(format!(
                 "git {} 失败：{}",
                 args.join(" "),
-                stderr_line(&output)
+                gitops::output_summary(&output)
             )));
         }
     }
@@ -3790,11 +3771,11 @@ fn env_value(name: &str) -> Option<String> {
 }
 
 fn git_remote_url(root: &Path, remote: &str) -> Result<String, FcmdError> {
-    let output = run_git(root, &["remote", "get-url", remote])?;
+    let output = gitops::run_git(root, &["remote", "get-url", remote])?;
     if !output.success() {
         return Err(FcmdError::precondition(format!(
             "读不到远端 {remote}：{}",
-            stderr_line(&output)
+            gitops::output_summary(&output)
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
@@ -4463,6 +4444,9 @@ fn dist_packages(root: &Path) -> Result<Vec<PathBuf>, FcmdError> {
 // ---------------------------------------------------------------------------
 
 fn command_available(name: &str) -> bool {
+    if common::find_command(name).is_none() {
+        return false;
+    }
     Command::new(name)
         .arg("--version")
         .stdout(Stdio::null())

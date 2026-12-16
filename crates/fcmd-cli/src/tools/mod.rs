@@ -45,6 +45,7 @@ pub mod filetime;
 pub(crate) mod fnmatch;
 #[cfg(feature = "tool-git")]
 pub mod git;
+pub(crate) mod gitops;
 #[cfg(feature = "tool-hash")]
 pub mod hash;
 #[cfg(feature = "tool-id")]
@@ -52,6 +53,7 @@ pub mod id;
 pub mod info;
 #[cfg(feature = "tool-ini")]
 pub mod ini;
+pub(crate) mod io;
 #[cfg(feature = "tool-ip")]
 pub mod ip;
 #[cfg(feature = "tool-json")]
@@ -69,6 +71,7 @@ pub mod release;
 pub mod rename;
 #[cfg(any(feature = "tool-regex", feature = "tool-rename"))]
 pub(crate) mod replacement;
+pub(crate) mod repo_profile;
 pub mod schema;
 #[cfg(feature = "tool-search")]
 pub mod search;

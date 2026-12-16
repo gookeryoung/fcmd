@@ -615,7 +615,7 @@ impl AttemptOutcome {
             exit_code: err.exit_code().as_i32(),
             error_kind: err.kind(),
             message: err.to_string(),
-            error: Some(error_json(err)),
+            error: Some(err.to_json()),
             tool,
             data,
             reported_inner: false,
@@ -633,7 +633,7 @@ impl AttemptOutcome {
         message: String,
         error: Option<Value>,
     ) -> Self {
-        let error = error.unwrap_or_else(|| error_object(error_kind, &message, None, None, None));
+        let error = error.unwrap_or_else(|| FcmdError::from_kind(error_kind, &message).to_json());
         Self {
             kind: AttemptKind::Failed,
             exit_code,
@@ -654,7 +654,7 @@ impl AttemptOutcome {
         Self {
             kind: AttemptKind::Failed,
             exit_code: exit.as_i32(),
-            error_kind: kind_for_exit_code(exit.as_i32()),
+            error_kind: exit.error_kind(),
             message: format!("内层工具返回退出码 {}", exit.as_i32()),
             error: None,
             tool: None,
@@ -864,7 +864,7 @@ fn run_steps_engine(
                             command.name, outcome.message
                         );
                         if !json_mode && outcome.reported_inner {
-                            return Err(FcmdError::already_reported(exit_code_from_i32(
+                            return Err(FcmdError::already_reported(ExitCode::from_i32(
                                 outcome.exit_code,
                             )));
                         }
@@ -1241,60 +1241,6 @@ fn skipped_step_record(index: usize, step: &Step, extra: &[String], reason: &str
     Value::Object(map)
 }
 
-fn error_object(
-    kind: &str,
-    message: &str,
-    code: Option<&str>,
-    hint: Option<&str>,
-    details: Option<&Value>,
-) -> Value {
-    let mut map = Map::new();
-    map.insert("kind".to_string(), json!(kind));
-    map.insert("message".to_string(), json!(message));
-    if let Some(code) = code {
-        map.insert("code".to_string(), json!(code));
-    }
-    if let Some(hint) = hint {
-        map.insert("hint".to_string(), json!(hint));
-    }
-    if let Some(details) = details {
-        map.insert("details".to_string(), details.clone());
-    }
-    Value::Object(map)
-}
-
-fn error_json(err: &FcmdError) -> Value {
-    error_object(
-        err.kind(),
-        &err.to_string(),
-        err.code(),
-        err.hint(),
-        err.details(),
-    )
-}
-
-fn kind_for_exit_code(code: i32) -> &'static str {
-    match code {
-        3 => "precondition",
-        4 => "data",
-        5 => "check_failed",
-        70 => "internal",
-        _ => "failure",
-    }
-}
-
-fn exit_code_from_i32(code: i32) -> ExitCode {
-    match code {
-        0 => ExitCode::Ok,
-        2 => ExitCode::Usage,
-        3 => ExitCode::Precondition,
-        4 => ExitCode::Data,
-        5 => ExitCode::CheckFailed,
-        70 => ExitCode::Internal,
-        _ => ExitCode::Failure,
-    }
-}
-
 fn step_value_unavailable(id: &str) -> FcmdError {
     FcmdError::data(format!(
         "无法引用步骤 `{id}` 的值：该步骤未成功执行或不可用"
@@ -1310,14 +1256,7 @@ fn step_output_invalid(id: &str, detail: &str) -> FcmdError {
 }
 
 fn step_failed_error(kind: &str, message: String, details: serde_json::Value) -> FcmdError {
-    let error = match kind {
-        "precondition" => FcmdError::precondition(message),
-        "data" => FcmdError::data(message),
-        "check_failed" => FcmdError::check_failed(message),
-        "internal" => FcmdError::internal(message),
-        _ => FcmdError::failure(message),
-    };
-    error
+    FcmdError::from_kind(kind, message)
         .with_details(details)
         .with_code("cmd.step-failed")
         .with_hint("查看 error.details 中失败步骤的输出并修复后重试")

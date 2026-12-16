@@ -17,6 +17,10 @@ use fcmd_core::style::Style;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::{Deserialize, Serialize};
 
+use super::common;
+use super::gitops;
+use super::repo_profile::RepoProfile;
+
 pub const NAME: &str = "toolchain";
 
 /// bash 功能探针的固定输出：Gow 的 win-bash 会静默不执行脚本。
@@ -59,8 +63,8 @@ impl Profile {
     fn id(self) -> &'static str {
         match self {
             Self::Auto => "auto",
-            Self::Fcmd => "fcmd",
-            Self::Speeda => "speeda",
+            Self::Fcmd => RepoProfile::Fcmd.id(),
+            Self::Speeda => RepoProfile::Speeda.id(),
         }
     }
 }
@@ -585,14 +589,14 @@ struct ProfileDef {
 }
 
 const FCMD_PROFILE: ProfileDef = ProfileDef {
-    id: "fcmd",
-    title: "Cargo workspace + maturin wheel",
+    id: RepoProfile::Fcmd.id(),
+    title: RepoProfile::Fcmd.title(),
     specs: FCMD_SPECS,
 };
 
 const SPEEDA_PROFILE: ProfileDef = ProfileDef {
-    id: "speeda",
-    title: "Tauri 桌面 + OCI Windows 制品",
+    id: RepoProfile::Speeda.id(),
+    title: RepoProfile::Speeda.title(),
     specs: SPEEDA_SPECS,
 };
 
@@ -880,10 +884,10 @@ fn resolve(root: &Path, args: &ToolchainArgs) -> Result<Resolved, FcmdError> {
         Profile::Auto => {}
     }
 
-    if let Some(profile) = detect(root) {
+    if let Some(profile) = RepoProfile::detect(root) {
         return Ok(Resolved::Builtin(match profile {
-            Profile::Speeda => &SPEEDA_PROFILE,
-            _ => &FCMD_PROFILE,
+            RepoProfile::Speeda => &SPEEDA_PROFILE,
+            RepoProfile::Fcmd => &FCMD_PROFILE,
         }));
     }
 
@@ -901,22 +905,6 @@ fn resolve(root: &Path, args: &ToolchainArgs) -> Result<Resolved, FcmdError> {
          用 `--profile` 指定内置画像，或用 `--manifest` 指定清单",
         root.display()
     )))
-}
-
-fn detect(root: &Path) -> Option<Profile> {
-    let is_speeda = root
-        .join("apps/desktop/src-tauri/tauri.conf.json")
-        .is_file()
-        && root.join("crates/core/Cargo.toml").is_file();
-    if is_speeda {
-        return Some(Profile::Speeda);
-    }
-    let is_fcmd =
-        root.join("crates/fcmd-core/Cargo.toml").is_file() && root.join("pyproject.toml").is_file();
-    if is_fcmd {
-        return Some(Profile::Fcmd);
-    }
-    None
 }
 
 /// `toolchain.toml`：项目自己声明要检查什么，不必往 fcmd 里加画像。
@@ -1067,7 +1055,7 @@ fn missing(spec: &Spec, detail: impl Into<String>) -> Outcome {
 }
 
 fn check_command(spec: &Spec, min: Option<&str>, pin: Option<&str>) -> Outcome {
-    let Some(path) = which(&spec.id) else {
+    let Some(path) = common::find_command(&spec.id) else {
         return missing(spec, format!("未安装（{}）", spec.why));
     };
     let line = capture(&path, &["--version"]);
@@ -1104,7 +1092,7 @@ fn check_command(spec: &Spec, min: Option<&str>, pin: Option<&str>) -> Outcome {
 }
 
 fn check_bash(spec: &Spec) -> Outcome {
-    let Some(path) = which("bash") else {
+    let Some(path) = common::find_command("bash") else {
         return missing(spec, format!("未安装（{}）", spec.why));
     };
 
@@ -1132,7 +1120,7 @@ fn check_bash(spec: &Spec) -> Outcome {
 }
 
 fn check_cargo_clippy(spec: &Spec) -> Outcome {
-    let Some(cargo) = which("cargo") else {
+    let Some(cargo) = common::find_command("cargo") else {
         return missing(spec, format!("未安装（随 cargo：{}）", spec.why));
     };
 
@@ -1151,7 +1139,7 @@ fn check_cargo_clippy(spec: &Spec) -> Outcome {
 
 fn check_powershell(spec: &Spec) -> Outcome {
     for name in ["powershell", "pwsh"] {
-        let Some(path) = which(name) else {
+        let Some(path) = common::find_command(name) else {
             continue;
         };
         let Some(version) = capture(
@@ -1178,7 +1166,7 @@ fn check_powershell(spec: &Spec) -> Outcome {
 
 fn check_python(spec: &Spec) -> Outcome {
     for name in ["python3", "python"] {
-        let Some(path) = which(name) else {
+        let Some(path) = common::find_command(name) else {
             continue;
         };
         // 用 output() 而不是 status()：Windows 的假 python 会把商店提示打到 stderr，
@@ -1194,7 +1182,7 @@ fn check_python(spec: &Spec) -> Outcome {
         }
     }
 
-    if which("uv").is_some() {
+    if common::find_command("uv").is_some() {
         return Outcome::ok("由 uv 提供（make wheel 走 uv run）");
     }
 
@@ -1209,18 +1197,14 @@ fn check_env(spec: &Spec) -> Outcome {
 }
 
 fn check_git_remote(spec: &Spec, root: &Path) -> Outcome {
-    let Some(git) = which("git") else {
+    if common::find_command("git").is_none() {
         return Outcome::warn(
             "git 未安装，无法检查远端".to_string(),
             Some(spec.fix.to_string()),
         );
-    };
+    }
 
-    let remotes: Vec<String> = Command::new(&git)
-        .arg("-C")
-        .arg(root)
-        .arg("remote")
-        .fcmd_output()
+    let remotes: Vec<String> = gitops::run_git(root, ["remote"])
         .ok()
         .map(|output| {
             String::from_utf8_lossy(&output.stdout)
@@ -1313,7 +1297,7 @@ fn check_seven_zip(spec: &Spec, root: &Path) -> Outcome {
     if let Ok(program_files) = std::env::var("ProgramFiles") {
         candidates.push(Path::new(&program_files).join("7-Zip").join("7z.exe"));
     }
-    if let Some(path) = which("7z") {
+    if let Some(path) = common::find_command("7z") {
         candidates.push(path);
     }
 
@@ -1383,7 +1367,7 @@ fn check_dir(spec: &Spec, root: &Path, rel: &str) -> Outcome {
 
 fn check_oras(spec: &Spec, root: &Path) -> Outcome {
     let mut candidates = vec![root.join("scripts/.tools/oras/oras.exe")];
-    if let Some(path) = which("oras") {
+    if let Some(path) = common::find_command("oras") {
         candidates.push(path);
     }
 
@@ -1401,34 +1385,6 @@ fn check_oras(spec: &Spec, root: &Path) -> Outcome {
             Some(spec.fix.to_string()),
         ),
     }
-}
-
-/// PATH 查找：Windows 上补全 PATHEXT，避免把 `git` 这类无扩展名的 shim 漏掉。
-fn which(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    let names = command_candidates(name);
-    for dir in std::env::split_paths(&path) {
-        if dir.as_os_str().is_empty() {
-            continue;
-        }
-        for candidate in &names {
-            let full = dir.join(candidate);
-            if full.is_file() {
-                return Some(full);
-            }
-        }
-    }
-    None
-}
-
-fn command_candidates(name: &str) -> Vec<String> {
-    let mut names = vec![name.to_string()];
-    if cfg!(windows) && Path::new(name).extension().is_none() {
-        for ext in [".exe", ".cmd", ".bat", ".com"] {
-            names.push(format!("{name}{ext}"));
-        }
-    }
-    names
 }
 
 fn capture(program: &Path, args: &[&str]) -> Option<String> {
@@ -1557,7 +1513,7 @@ mod tests {
         std::fs::create_dir_all(root.join("crates/core")).unwrap();
         std::fs::write(root.join("apps/desktop/src-tauri/tauri.conf.json"), "{}").unwrap();
         std::fs::write(root.join("crates/core/Cargo.toml"), "[package]\n").unwrap();
-        assert_eq!(detect(&root), Some(Profile::Speeda));
+        assert_eq!(RepoProfile::detect(&root), Some(RepoProfile::Speeda));
     }
 
     #[test]
@@ -1566,13 +1522,13 @@ mod tests {
         std::fs::create_dir_all(root.join("crates/fcmd-core")).unwrap();
         std::fs::write(root.join("crates/fcmd-core/Cargo.toml"), "[package]\n").unwrap();
         std::fs::write(root.join("pyproject.toml"), "[project]\n").unwrap();
-        assert_eq!(detect(&root), Some(Profile::Fcmd));
+        assert_eq!(RepoProfile::detect(&root), Some(RepoProfile::Fcmd));
     }
 
     #[test]
     fn unknown_layout_is_not_detected() {
         let root = temp("detect-unknown");
-        assert_eq!(detect(&root), None);
+        assert_eq!(RepoProfile::detect(&root), None);
     }
 
     #[test]

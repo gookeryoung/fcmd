@@ -1,7 +1,14 @@
-//! 工具之间共用的小型纯函数：数值格式化、十六进制、BOM、日期换算与标准输入。
+//! 工具之间共用的小型纯函数：数值格式化、十六进制、BOM、日期换算、标准输入与可执行查找。
 //!
 //! 只在多个工具确实用同一份实现时才放这里；工具自己的解析与错误码仍留在各自模块。
-//! 每项按使用它的 `tool-*` feature 门控，裁剪构建不产生未使用代码。
+//! 模块本身始终编译（`adr` / `release` 等常驻工具也要用）；裁剪构建里暂时用不到的
+//! 小助手由模块级 `allow(dead_code)` 放行，避免每加一个消费者就同步改一串 feature 清单。
+
+#![allow(dead_code)]
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// UTF-8 BOM 会让 JSON / ADR 解析在第一个字符就失败，先剥掉；这是编辑器常见残留。
 pub(crate) fn strip_bom(text: &str) -> &str {
@@ -9,7 +16,6 @@ pub(crate) fn strip_bom(text: &str) -> &str {
 }
 
 /// 浮点结果的文本形态：整数值保留一位小数（`4.0`），其余用最短表示。
-#[cfg(any(feature = "tool-conv", feature = "tool-math", feature = "tool-stat"))]
 pub(crate) fn format_float(value: f64) -> String {
     if value.fract() == 0.0 && value.abs() < 1e15 {
         format!("{value:.1}")
@@ -19,7 +25,6 @@ pub(crate) fn format_float(value: f64) -> String {
 }
 
 /// 单个十六进制字符（ASCII 字节）转数值 0..=15。
-#[cfg(any(feature = "tool-code", feature = "tool-url"))]
 pub(crate) fn hex_value(byte: u8) -> Option<u8> {
     match byte {
         b'0'..=b'9' => Some(byte - b'0'),
@@ -30,15 +35,6 @@ pub(crate) fn hex_value(byte: u8) -> Option<u8> {
 }
 
 /// 读完整个标准输入；失败统一归为运行失败。
-#[cfg(any(
-    feature = "tool-code",
-    feature = "tool-regex",
-    feature = "tool-toml",
-    feature = "tool-yaml",
-    feature = "tool-xml",
-    feature = "tool-stat",
-    feature = "tool-text"
-))]
 pub(crate) fn read_stdin() -> Result<String, fcmd_core::FcmdError> {
     use std::io::Read;
     let mut text = String::new();
@@ -50,10 +46,7 @@ pub(crate) fn read_stdin() -> Result<String, fcmd_core::FcmdError> {
 }
 
 /// 读取文件或标准输入（`-`），返回（来源, 已剥 BOM 的文本）。
-#[cfg(any(feature = "tool-toml", feature = "tool-yaml", feature = "tool-xml"))]
-pub(crate) fn read_source(
-    path: &std::path::Path,
-) -> Result<(String, String), fcmd_core::FcmdError> {
+pub(crate) fn read_source(path: &Path) -> Result<(String, String), fcmd_core::FcmdError> {
     let (source, text) = if path == std::path::Path::new("-") {
         ("-".to_string(), read_stdin()?)
     } else {
@@ -66,7 +59,6 @@ pub(crate) fn read_source(
 }
 
 /// 前推格里历日期 → 1970-01-01 起的天数（Howard Hinnant `days_from_civil`）。
-#[cfg(any(feature = "tool-date", feature = "tool-filetime"))]
 pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let year = year - i64::from(month <= 2);
     let era = if year >= 0 { year } else { year - 399 } / 400;
@@ -78,7 +70,6 @@ pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
 }
 
 /// 1970-01-01 起的天数 → 公历日期（Howard Hinnant `civil_from_days`）。
-#[cfg(any(feature = "tool-date", feature = "tool-filetime", feature = "tool-id"))]
 pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -92,12 +83,10 @@ pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (if month <= 2 { year + 1 } else { year }, month, day)
 }
 
-#[cfg(any(feature = "tool-date", feature = "tool-filetime"))]
 fn is_leap_year(year: i64) -> bool {
     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
-#[cfg(any(feature = "tool-date", feature = "tool-filetime"))]
 pub(crate) fn days_in_month(year: i64, month: u32) -> u32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -109,7 +98,6 @@ pub(crate) fn days_in_month(year: i64, month: u32) -> u32 {
 }
 
 /// Unix 秒 → UTC ISO 8601（秒级）。
-#[cfg(any(feature = "tool-filetime", feature = "tool-id"))]
 pub(crate) fn format_iso(seconds: i64) -> String {
     let days = seconds.div_euclid(86_400);
     let seconds_of_day = seconds.rem_euclid(86_400) as u64;
@@ -118,4 +106,75 @@ pub(crate) fn format_iso(seconds: i64) -> String {
     let minute = (seconds_of_day % 3_600) / 60;
     let second = seconds_of_day % 60;
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+/// 跨平台查找可执行命令路径：带路径分隔符时直接检查该路径，否则按 `PATH` 顺序查找；
+/// Windows 还会按 `PATHEXT` 尝试常见扩展名。
+pub(crate) fn find_command(name: &str) -> Option<PathBuf> {
+    if name.is_empty() {
+        return None;
+    }
+
+    let names = candidate_names(name);
+    let has_separator = name.chars().any(std::path::is_separator);
+
+    if has_separator {
+        for candidate in names {
+            let path = PathBuf::from(candidate);
+            if is_executable(&path) {
+                return Some(path);
+            }
+        }
+        return None;
+    }
+
+    let path = env::var_os("PATH")?;
+    for dir in env::split_paths(&path) {
+        for candidate in &names {
+            let path = dir.join(candidate);
+            if is_executable(&path) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+/// Windows 无扩展名时按 `PATHEXT` 依次尝试；其他平台只看原名。
+pub(crate) fn candidate_names(name: &str) -> Vec<String> {
+    // 只有 Windows 分支会追加候选名；非 Windows 下不持有可变的 `names`，
+    // 否则 `-D unused-mut`（Linux CI）会报错。
+    #[cfg(windows)]
+    {
+        if Path::new(name).extension().is_none() {
+            let pathext = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+            let mut names = vec![name.to_string()];
+            for ext in pathext.split(';') {
+                let ext = ext.trim();
+                if !ext.is_empty() {
+                    names.push(format!("{name}{ext}"));
+                }
+            }
+            return names;
+        }
+    }
+
+    vec![name.to_string()]
+}
+
+fn is_executable(path: &Path) -> bool {
+    let Ok(metadata) = fs::metadata(path) else {
+        return false;
+    };
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+    }
+
+    #[cfg(not(unix))]
+    {
+        metadata.is_file()
+    }
 }

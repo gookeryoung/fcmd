@@ -9,15 +9,15 @@
 //! 仅 `--dry-run` 出现的 `dry_run: true`。
 
 use fcmd_core::paths::machine_path;
-use fcmd_core::process::{self, ProcessOutput};
-use std::ffi::OsStr;
+use fcmd_core::process::ProcessOutput;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use clap::{Args, Subcommand};
 use fcmd_core::style::Style;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
+
+use super::gitops::{git_failure, last_line, lines, run_git};
 
 pub const NAME: &str = "git";
 
@@ -456,55 +456,6 @@ fn commit_detail(output: &ProcessOutput) -> String {
         .unwrap_or_else(|| "已提交".to_string())
 }
 
-fn run_git<I, S>(root: &Path, args: I) -> Result<ProcessOutput, FcmdError>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<OsStr>,
-{
-    let mut command = Command::new("git");
-    command.current_dir(root).args(args);
-    process::output(&mut command).map_err(|err| {
-        FcmdError::precondition(format!("无法执行 git：{err}（先装 Git 并放进 PATH）"))
-    })
-}
-
-fn git_failure(label: &str, output: &ProcessOutput) -> FcmdError {
-    if output.timed_out {
-        return FcmdError::failure(format!(
-            "{label} 失败：超过 {} 秒未完成，已终止（检查网络或凭据提示）",
-            fcmd_core::process::DEFAULT_TIMEOUT.as_secs()
-        ));
-    }
-    let detail =
-        failure_detail(output).unwrap_or_else(|| format!("退出码 {}", output.code.unwrap_or(-1)));
-    FcmdError::failure(format!("{label} 失败：{detail}"))
-}
-
-/// 优先取 git 的 `fatal:` / `error:` 行：`push` 把用法提示放在最后一行，
-/// 直接取末行会得到 `git push <name>` 这种没用的信息。
-fn failure_detail(output: &ProcessOutput) -> Option<String> {
-    let stderr = lines(&output.stderr);
-    stderr
-        .iter()
-        .find(|line| line.starts_with("fatal:") || line.starts_with("error:"))
-        .cloned()
-        .or_else(|| stderr.first().cloned())
-        .or_else(|| last_line(&output.stdout))
-}
-
-fn lines(bytes: &[u8]) -> Vec<String> {
-    String::from_utf8_lossy(bytes)
-        .lines()
-        .map(str::trim_end)
-        .filter(|line| !line.trim().is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
-fn last_line(bytes: &[u8]) -> Option<String> {
-    lines(bytes).into_iter().next_back()
-}
-
 fn render(printer: &Printer, report: &Report) {
     let mut header = format!("{} · {}", report.action, report.root);
     if let Some(branch) = &report.branch {
@@ -669,6 +620,7 @@ impl Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static SEQ: AtomicUsize = AtomicUsize::new(0);

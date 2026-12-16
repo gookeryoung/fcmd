@@ -3,7 +3,6 @@
 //! 只读写 `--file` 指定的文件（缺省 `.env`），不写 shell rc、注册表或任何全局环境。
 //! 默认不输出值；`set` 的输出不含值，避免密钥进入终端与 CI 日志。
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand, ValueEnum};
@@ -12,7 +11,14 @@ use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
+use super::io::IoErrors;
+
 pub const NAME: &str = "env";
+
+/// 环境变量文件 I/O 的错误码前缀与统一提示。
+const IO: IoErrors = IoErrors::new("env");
+const LABEL: &str = "环境变量文件";
+const UTF8_HINT: &str = "把文件保存为 UTF-8 编码后重试";
 
 #[derive(Debug, Args)]
 pub struct EnvArgs {
@@ -242,7 +248,7 @@ pub fn run(ctx: &Ctx, args: &EnvArgs) -> ToolResult {
             }
             dotenv::validate_value(&value)?;
 
-            let resolved = resolve_for_write(path, &display)?;
+            let resolved = IO.resolve_write(path, LABEL, &display)?;
             let existing = read_optional(&resolved, &display, "环境变量文件")?;
             let was_existing = existing.is_some();
             let original = existing.unwrap_or_default();
@@ -445,65 +451,23 @@ fn default_shell() -> ShellArg {
     }
 }
 
-fn resolve_for_write(path: &Path, display: &str) -> Result<PathBuf, FcmdError> {
-    fcmd_core::fsutil::resolve_target(path).map_err(|err| {
-        let message = format!("无法写入环境变量文件 {display}：{err}");
-        if err.is_symlink_precondition() {
-            FcmdError::precondition(message)
-                .with_code("env.write-failed")
-                .with_hint("检查目标路径的符号链接后重试")
-        } else {
-            FcmdError::failure(message)
-                .with_code("env.write-failed")
-                .with_hint("检查目标目录权限与占用后重试")
-        }
-    })
-}
-
 fn read_optional(path: &Path, display: &str, label: &str) -> Result<Option<String>, FcmdError> {
-    let target = match fcmd_core::fsutil::resolve_target(path) {
-        Ok(target) => target,
-        Err(err) => {
-            let message = format!("无法读取{label} {display}：{err}");
-            return Err(if err.is_symlink_precondition() {
-                FcmdError::precondition(message)
-                    .with_code("env.read-failed")
-                    .with_hint("检查目标路径的符号链接后重试")
-            } else {
-                FcmdError::failure(message)
-                    .with_code("env.read-failed")
-                    .with_hint("确认文件存在且有读取权限后重试")
-            });
-        }
-    };
+    let target = IO.resolve_read(path, label, display)?;
     match std::fs::read(&target) {
-        Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| {
-            FcmdError::data(format!("{label} {display} 不是合法 UTF-8"))
-                .with_code("env.invalid-utf8")
-                .with_hint("把文件保存为 UTF-8 编码后重试")
-        }),
+        Ok(bytes) => IO
+            .utf8(
+                bytes,
+                &format!("{label} {display} 不是合法 UTF-8"),
+                UTF8_HINT,
+            )
+            .map(Some),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(
-            FcmdError::failure(format!("无法读取{label} {display}：{err}"))
-                .with_code("env.read-failed")
-                .with_hint("确认文件存在且有读取权限后重试"),
-        ),
+        Err(err) => Err(IO.read_failed(label, display, &err)),
     }
 }
 
 fn write_env(path: &Path, display: &str, content: &str, existed: bool) -> Result<(), FcmdError> {
-    fcmd_core::fsutil::write_atomic(path, content.as_bytes()).map_err(|err| {
-        let message = format!("无法写入环境变量文件 {display}：{err}");
-        if err.is_symlink_precondition() {
-            FcmdError::precondition(message)
-                .with_code("env.write-failed")
-                .with_hint("检查目标路径的符号链接后重试")
-        } else {
-            FcmdError::failure(message)
-                .with_code("env.write-failed")
-                .with_hint("检查目标目录权限与占用后重试")
-        }
-    })?;
+    IO.write_atomic(path, LABEL, display, content)?;
     #[cfg(unix)]
     if !existed {
         use std::os::unix::fs::PermissionsExt;
@@ -516,20 +480,7 @@ fn write_env(path: &Path, display: &str, content: &str, existed: bool) -> Result
 }
 
 fn read_stdin_value() -> Result<String, FcmdError> {
-    let mut bytes = Vec::new();
-    std::io::stdin()
-        .lock()
-        .read_to_end(&mut bytes)
-        .map_err(|err| {
-            FcmdError::failure(format!("读取标准输入失败：{err}"))
-                .with_code("env.read-failed")
-                .with_hint("检查标准输入是否可读后重试")
-        })?;
-    String::from_utf8(bytes).map_err(|_| {
-        FcmdError::data("标准输入不是合法 UTF-8")
-            .with_code("env.invalid-utf8")
-            .with_hint("以 UTF-8 编码传入值后重试")
-    })
+    IO.stdin_text("标准输入不是合法 UTF-8", "以 UTF-8 编码传入值后重试")
 }
 
 fn render_export(document: &Document, shell: ShellArg) -> String {

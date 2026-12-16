@@ -478,6 +478,54 @@ fn starts_with_at(chars: &[(usize, char)], index: usize, needle: &[char]) -> boo
             .eq(needle.iter().copied())
 }
 
+/// 递归收集 `*.md`：按名字排序保证问题顺序稳定；跳过点目录与 `__pycache__`。
+fn collect_markdown(dir: &Path, depth: usize, files: &mut Vec<PathBuf>) -> Result<(), FcmdError> {
+    if depth > MAX_DEPTH {
+        return Err(FcmdError::failure(format!(
+            "{} 超过 {MAX_DEPTH} 层：疑似符号链接成环",
+            dir.display()
+        )));
+    }
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            return Err(FcmdError::failure(format!(
+                "无法读取目录 {}：{err}",
+                dir.display()
+            )));
+        }
+    };
+    let mut entries: Vec<_> = entries
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| FcmdError::failure(format!("无法读取目录 {}：{err}", dir.display())))?;
+    entries.sort_by_key(|entry| entry.file_name());
+
+    for entry in entries {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') || name == "__pycache__" {
+            continue;
+        }
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|err| FcmdError::failure(format!("无法读取 {}：{err}", path.display())))?;
+        // 符号链接按目标判断，与「人看目录」的直觉一致。
+        let is_dir = if file_type.is_symlink() {
+            path.is_dir()
+        } else {
+            file_type.is_dir()
+        };
+        if is_dir {
+            collect_markdown(&path, depth + 1, files)?;
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("md") {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- 文档门禁
 
 mod docs {
@@ -491,7 +539,7 @@ mod docs {
         if readme.is_file() {
             files.push(readme);
         }
-        walk(&root.join("docs"), 0, &mut files)?;
+        collect_markdown(&root.join("docs"), 0, &mut files)?;
         let agents = root.join("AGENTS.md");
         if agents.is_file() {
             files.push(agents);
@@ -517,54 +565,6 @@ mod docs {
             problems,
             warnings: Vec::new(),
         })
-    }
-
-    /// 递归收集 `*.md`：按名字排序保证问题顺序稳定；跳过点目录与 `__pycache__`。
-    fn walk(dir: &Path, depth: usize, files: &mut Vec<PathBuf>) -> Result<(), FcmdError> {
-        if depth > MAX_DEPTH {
-            return Err(FcmdError::failure(format!(
-                "{} 超过 {MAX_DEPTH} 层：疑似符号链接成环",
-                dir.display()
-            )));
-        }
-        let entries = match fs::read_dir(dir) {
-            Ok(entries) => entries,
-            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(err) => {
-                return Err(FcmdError::failure(format!(
-                    "无法读取目录 {}：{err}",
-                    dir.display()
-                )));
-            }
-        };
-        let mut entries: Vec<_> = entries
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|err| FcmdError::failure(format!("无法读取目录 {}：{err}", dir.display())))?;
-        entries.sort_by_key(|entry| entry.file_name());
-
-        for entry in entries {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if name.starts_with('.') || name == "__pycache__" {
-                continue;
-            }
-            let path = entry.path();
-            let file_type = entry
-                .file_type()
-                .map_err(|err| FcmdError::failure(format!("无法读取 {}：{err}", path.display())))?;
-            // 符号链接按目标判断，与「人看目录」的直觉一致。
-            let is_dir = if file_type.is_symlink() {
-                path.is_dir()
-            } else {
-                file_type.is_dir()
-            };
-            if is_dir {
-                walk(&path, depth + 1, files)?;
-            } else if path.extension().and_then(|ext| ext.to_str()) == Some("md") {
-                files.push(path);
-            }
-        }
-        Ok(())
     }
 
     fn scan_file(

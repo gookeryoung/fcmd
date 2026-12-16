@@ -40,51 +40,6 @@ impl Node {
     }
 }
 
-fn collect_markdown(dir: &Path, depth: usize, files: &mut Vec<PathBuf>) -> Result<(), FcmdError> {
-    if depth > MAX_DEPTH {
-        return Err(FcmdError::failure(format!(
-            "{} 超过 {MAX_DEPTH} 层：疑似符号链接成环",
-            dir.display()
-        )));
-    }
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(err) => {
-            return Err(FcmdError::failure(format!(
-                "无法读取目录 {}：{err}",
-                dir.display()
-            )));
-        }
-    };
-    let mut entries: Vec<_> = entries
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|err| FcmdError::failure(format!("无法读取目录 {}：{err}", dir.display())))?;
-    entries.sort_by_key(|entry| entry.file_name());
-    for entry in entries {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with('.') || name == "__pycache__" {
-            continue;
-        }
-        let path = entry.path();
-        let file_type = entry
-            .file_type()
-            .map_err(|err| FcmdError::failure(format!("无法读取 {}：{err}", path.display())))?;
-        let is_dir = if file_type.is_symlink() {
-            path.is_dir()
-        } else {
-            file_type.is_dir()
-        };
-        if is_dir {
-            collect_markdown(&path, depth + 1, files)?;
-        } else if path.extension().and_then(|ext| ext.to_str()) == Some("md") {
-            files.push(path);
-        }
-    }
-    Ok(())
-}
-
 fn tool_tree() -> Vec<Node> {
     let mut root = crate::command();
     root.build();
