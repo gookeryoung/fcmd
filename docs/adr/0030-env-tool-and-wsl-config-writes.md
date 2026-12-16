@@ -1,6 +1,6 @@
 # ADR 0030: 环境变量配置工具与 WSL/Windows 共用配置写入
 
-Status: Proposed
+Status: Implemented
 Date: 2026-12-16
 Related: `crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-core/src/context.rs`、`crates/fcmd-core/src/textfile.rs`、`crates/fcmd-core/src/dotenv.rs`、`crates/fcmd-cli/src/tools/env.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/registry.rs`、`crates/fcmd-cli/Cargo.toml`、[S0001](../specs/0001-cli-contract.md)、[S0003](../specs/0003-tool-contracts-text-data.md)、[S0005](../specs/0005-tool-contracts-governance.md)、[ADR 0001](0001-toolkit-architecture-and-distribution.md)、[ADR 0004](0004-config-file-toml-schema.md)、[ADR 0005](0005-shell-completions-runtime-generation.md)、[ADR 0019](0019-dry-run-apply-convention.md)、[ADR 0025](0025-reliable-filesystem-and-process.md)
 
@@ -147,12 +147,12 @@ eval "$(uvx fcmd env export --shell bash)"
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 | --- | --- | --- | --- | --- |
-| P0 | 未开始 | `crates/fcmd-core/src/dotenv.rs`、`crates/fcmd-core/src/textfile.rs`、`crates/fcmd-cli/src/tools/env.rs`（规划） | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
-| P1 | 未开始 | `crates/fcmd-cli/src/tools/env.rs`（规划） | `crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P0 | 已落地 | `crates/fcmd-core/src/textfile.rs`、`crates/fcmd-core/src/dotenv.rs`、`crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/env.rs` | `crates/fcmd-core/src/dotenv.rs`、`crates/fcmd-core/src/textfile.rs`、`crates/fcmd-core/src/fsutil.rs`、`crates/fcmd-core/src/config.rs`、`crates/fcmd-cli/src/tools/env.rs`、`crates/fcmd-cli/tests/cli_e2e.rs`（env 8 项 E2E） | `20f0dea` |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/env.rs`（export / check）、`README.md`、`docs/development.md` | `crates/fcmd-cli/tests/cli_e2e.rs`（env export / check）、`make check`、`make feature-matrix`、WSL Ubuntu Linux（69 core + 10 env E2E） | `20f0dea` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：等待人工评审（Proposed）
-- 已完成：需求收敛与设计草案：`env` 子命令面、dotenv 语法子集、写盘 helper 抽取、符号链接处理、WSL / DrvFs 与 `uvx` 边界
-- 下一步：评审通过后先抽 `textfile` helper 与 `write_atomic` 符号链接处理并跑 `config` 回归，再实现 `dotenv` 与 `env` 工具、更新规格与 E2E
-- 已知坑：CI 没有 WSL，`/mnt/<盘>` 与跨系统共享只能手动验收并在文档注明；`write_atomic` 改为跟随符号链接会影响现有全部写盘调用点，需要确认 `csv` / `adr` / `release` 回归；`FCMD_HOME` 不能通过 `config set` 持久化；不得往任何 shell rc 写内容
+- 当前阶段：已完成（Implemented）
+- 已完成：`fcmd-core::textfile` 抽取与 `config` 复用、`dotenv` 安全子集解析与逐行编辑、`write_atomic` 符号链接解析（最多 8 层）与调用点适配、`fcmd env` 的 list / get / set / unset / export / check、规格 S0001 / S0003 / S0005 与 README / 开发文档更新、单元与 CLI E2E 覆盖
+- 下一步：无必须改动；在可访问 `/mnt/<盘>` 的 WSL 环境按 `docs/development.md` §10 补做 DrvFs 共享盘与 `uvx` wheel 实机验收记录
+- 已知坑：CI 没有 WSL；本机 WSL 的 `/mnt/c` / `/mnt/f` 为空占位目录，DrvFs 验收未执行（已在 `docs/development.md` §10 记录）；`write_atomic` 改为跟随符号链接会影响现有全部写盘调用点，已由 `config` / `csv` / `adr` / `release` 回归覆盖；`FCMD_HOME` 不能通过 `config set` 持久化；不得往任何 shell rc 写内容
