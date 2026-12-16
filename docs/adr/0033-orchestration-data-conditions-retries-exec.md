@@ -1,6 +1,6 @@
 # ADR 0033: 命令编排增强：步骤间数据传递、条件 / 重试与外部程序执行
 
-Status: Proposed
+Status: Implemented
 Date: 2026-12-16
 Related: `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-core/src/process.rs`、`crates/fcmd-core/src/output.rs`、[ADR 0032](0032-multi-step-commands.md)、[ADR 0031](0031-user-command-library.md)、[ADR 0012](0012-cli-output-contract.md)、[ADR 0019](0019-dry-run-apply-convention.md)、[ADR 0025](0025-reliable-filesystem-and-process.md)、[ADR 0028](0028-error-self-correction.md)、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)
 
@@ -138,13 +138,13 @@ steps:
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P1 | 未开始 | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-core/src/process.rs` | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | — |
-| P2 | 未开始 | `crates/fcmd-cli/src/tools/cmd.rs` | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | — |
-| P3 | 未开始 | `crates/fcmd-cli/src/tools/cmd.rs` | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | — |
+| P1 | 已落地 | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-core/src/process.rs` | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | 6e44dbd |
+| P2 | 已落地 | `crates/fcmd-cli/src/tools/cmd.rs` | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | 6e44dbd |
+| P3 | 已落地 | `crates/fcmd-cli/src/tools/cmd.rs` | `crates/fcmd-cli/src/tools/cmd.rs`、`crates/fcmd-cli/tests/cli_e2e.rs` | 6e44dbd |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：Proposed，待人工评审；尚未改代码与规格
-- 已完成：需求边界、三期拆分、schema / 输出 / 错误 / 安全边界草案
-- 下一步：评审通过后按 P1 → P2 → P3 推进；每期同轮更新 S0001 / S0005 / README、ADR 0032 边界与测试
-- 已知坑：`fcmd` 步骤在文本/JSON 模式下的输出形态不同，禁止直接定义其 stdout 变量；`exec` 原始退出码不能作为 fcmd 退出码；条件/重试必须与 `allow_failure`、跳过状态和 summary 一起设计测试；`--dry-run` 必须零执行
+- 当前阶段：P1 / P2 / P3 均已落地并提交（ADR Implemented）
+- 已完成：`fcmd-core::process::output_limited` 有界捕获与超时；`cmd` 步骤 schema（`id`/`exec`/`stdin`/`timeout_ms`/`when`/`retry`/`allow_failure`）、严格校验、统一执行引擎、`exec` 错误归一化、占位符与条件判断、重试与 `allow_failure`、dry-run/show 适配、单元与 E2E 测试、S0001 / S0005 / README / ADR 0031/0032 边界更新
+- 下一步：无；后续若扩展 shell、表达式语言或让 `fcmd` 步骤输出变量，需另立 ADR 并更新边界
+- 已知坑：文本模式下配置了 `retry` 的 `fcmd` 步骤，失败尝试的错误会由 `run_embedded` 直接输出、无法丢弃前几次 stderr（JSON 模式无此问题）；`when` 与占位符严格按 UTF-8 解码并去末尾 CR/LF，`stdin` 用原始字节（不要求 UTF-8，但截断仍视为不可引用）；`timeout_ms` 写在 `fcmd` 步骤只报适用范围错误
