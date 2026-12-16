@@ -2,6 +2,8 @@
 
 use super::*;
 
+use fcmd_core::process::decode_output;
+
 pub(super) fn expand_argv(
     argv: &[String],
     extra: &[String],
@@ -581,8 +583,8 @@ pub(super) fn run_exec_once(
         }
         Ok(output) => {
             let data = json!({
-                "stdout": String::from_utf8_lossy(&output.stdout),
-                "stderr": String::from_utf8_lossy(&output.stderr),
+                "stdout": decode_output(&output.stdout),
+                "stderr": decode_output(&output.stderr),
                 "program_exit_code": output.code,
                 "timed_out": output.timed_out,
                 "truncated": output.truncated,

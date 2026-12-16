@@ -10,7 +10,7 @@
 //! 仅 `--dry-run` 出现的 `dry_run: true`。
 
 use fcmd_core::paths::machine_path;
-use fcmd_core::process::ProcessOutput;
+use fcmd_core::process::{ProcessOutput, decode_output};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
@@ -481,7 +481,7 @@ fn repo_root(root: &Path) -> Result<Option<PathBuf>, FcmdError> {
     if !output.success() {
         return Ok(None);
     }
-    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let text = decode_output(&output.stdout).trim().to_string();
     Ok((!text.is_empty()).then(|| PathBuf::from(text)))
 }
 
@@ -490,7 +490,7 @@ fn branch(root: &Path) -> Result<Option<String>, FcmdError> {
     if !output.success() {
         return Ok(None);
     }
-    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let text = decode_output(&output.stdout).trim().to_string();
     Ok((!text.is_empty()).then_some(text))
 }
 

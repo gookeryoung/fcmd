@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`crates/fcmd-cli/src/tools/repo/check/mod.rs`、`crates/fcmd-cli/src/tools/repo/bump.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0031](../adr/0031-user-command-library.md)、[ADR 0032](../adr/0032-multi-step-commands.md)、[ADR 0033](../adr/0033-orchestration-data-conditions-retries-exec.md)、[ADR 0035](../adr/0035-taskk-process-tool-and-system-category.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0031](../adr/0031-user-command-library.md)、[ADR 0032](../adr/0032-multi-step-commands.md)、[ADR 0033](../adr/0033-orchestration-data-conditions-retries-exec.md)、[ADR 0035](../adr/0035-taskk-process-tool-and-system-category.md)、[ADR 0036](../adr/0036-external-command-output-decoding.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -107,6 +107,12 @@ fcmd [全局开关] <工具> [工具参数]
   不翻译 `/mnt/<盘>` 与 `C:\` 路径；权限复制与 `0600` 在 DrvFs 上尽力而为，不提供跨系统文件锁。
 - CLI 调用的外部命令（git、curl、tar、构建工具等）统一经 `fcmd_core::process`：
   stdin 固定关闭，默认 300 秒超时，超时即终止并返回可读的失败说明，不等待交互输入。
+- 外部命令的 stdout / stderr 文本统一按平台感知规则解码（ADR 0036）：合法 UTF-8 原样保留；
+  带 UTF-16 BOM 的按 UTF-16 解码；Windows 上其余非 UTF-8 字节按系统 OEM 代码页解码
+  （中文 Windows 为 CP936 / GBK，另含常见单字节 DOS OEM 页），不再按 UTF-8 有损替换成 U+FFFD 乱码；
+  其他平台或未知代码页退回 UTF-8 有损解码。该规则覆盖错误摘要、`taskk` / `git` / `release` /
+  `toolchain` 等命令结果与 `cmd exec` 的步骤记录（`stdout` / `stderr`）；文件读取工具与
+  `cmd` 占位符 / 条件的严格 UTF-8 校验不在此列。
 - `cmd` 只读、不写命令库，不启动 shell；`cmd run` 的内置 `fcmd` 步骤进程内转派，`exec` 步骤按显式 argv 直接启动外部程序（不经 shell，可限时/重试；步骤间可传 `exec` 输出并条件执行，契约见 S0005）；`path`/`list`/`show`/`validate`/`--dry-run` 永不执行外部程序。
 
 ## 变更类工具开关

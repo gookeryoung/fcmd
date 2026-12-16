@@ -97,7 +97,7 @@ pub(super) fn git_remote_url(root: &Path, remote: &str) -> Result<String, FcmdEr
             gitops::output_summary(&output)
         )));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Ok(decode_output(&output.stdout).trim().to_string())
 }
 
 pub(super) fn parse_cnb_slug(url: &str) -> Option<String> {
@@ -135,7 +135,7 @@ pub(super) fn git_credential_token(root: &Path, url: &str) -> Option<String> {
     if !output.status.success() {
         return None;
     }
-    String::from_utf8_lossy(&output.stdout)
+    decode_output(&output.stdout)
         .lines()
         .find_map(|line| line.strip_prefix("password=").map(str::to_string))
 }
@@ -484,7 +484,7 @@ pub(super) fn http_request_full(
         .current_dir(root)
         .fcmd_output()
         .map_err(|err| FcmdError::precondition(format!("无法执行 curl：{err}")))?;
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let stderr = decode_output(&output.stderr).trim().to_string();
     if !output.success() {
         let _ = fs::remove_dir_all(&dir);
         return Err(FcmdError::failure(format!(
@@ -492,7 +492,7 @@ pub(super) fn http_request_full(
             output.code.unwrap_or(-1)
         )));
     }
-    let meta = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let meta = decode_output(&output.stdout).trim().to_string();
     let (status_text, redirect) = meta.split_once(' ').unwrap_or((meta.as_str(), ""));
     let status = status_text
         .parse::<u16>()

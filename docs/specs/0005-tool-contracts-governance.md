@@ -209,7 +209,7 @@ scope = "build"
 - `steps`：非空数组；每项必须有且仅有一个 `fcmd` 或 `exec`，可选 `id`（`^[a-z][a-z0-9_-]{0,31}$` 且命令内唯一）、`when`、`retry`、`allow_failure`；
   仅 `exec` 可用 `stdin`（值恰为 `{steps.<id>.stdout}`，传原始字节）与 `timeout_ms`（1..=3_600_000，缺省 300000）；未知字段/误用/类型错均 `invalid-schema`。
 - `exec`：非空字符串数组，首项程序名或路径且禁止占位符，其余为参数；**不经 shell**、不做通配符/重定向/引号拆分，继承 cwd/env；
-  单流捕获上限 1 MiB（超限 `truncated:true` 不终止子进程），记录文本为 UTF-8 有损解码；
+  单流捕获上限 1 MiB（超限 `truncated:true` 不终止子进程），记录文本按平台解码（ADR 0036）；
   退出码归一：0 成功，非 0 → `failure`/退出 1/`cmd.external-failed`（记录 `program_exit_code`），超时 → `failure`/退出 1/`cmd.external-timeout`/`timed_out:true`/`program_exit_code:null`，
   启动失败 → `precondition`/退出 3/`cmd.external-spawn-failed`；原始退出码绝不作为 fcmd 退出码。
 - 占位符与引用：整元素 `{args}` 与 `{steps.<id>.stdout|stderr}`；后者及 `stdin`/`when.step` 只能引用更早的、有 `id` 的 `exec` 步骤

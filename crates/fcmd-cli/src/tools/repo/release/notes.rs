@@ -95,7 +95,7 @@ pub(super) fn last_release_tag(root: &Path) -> Option<String> {
     if !output.success() {
         return None;
     }
-    let tag = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let tag = decode_output(&output.stdout).trim().to_string();
     (!tag.is_empty()).then_some(tag)
 }
 
@@ -103,7 +103,7 @@ pub(super) fn shallow_repo(root: &Path) -> bool {
     gitops::run_git(root, ["rev-parse", "--is-shallow-repository"])
         .ok()
         .filter(|output| output.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim() == "true")
+        .map(|output| decode_output(&output.stdout).trim() == "true")
         .unwrap_or(false)
 }
 
@@ -133,7 +133,7 @@ pub(super) fn collect_commits(root: &Path, baseline: Option<&str>) -> Vec<Commit
         Ok(output) if output.success() => output,
         _ => return Vec::new(),
     };
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = decode_output(&output.stdout);
     text.split('\u{1e}')
         .filter_map(parse_record)
         .filter(|item| !item.is_release_commit())

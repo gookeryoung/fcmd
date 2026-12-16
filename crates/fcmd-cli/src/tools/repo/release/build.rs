@@ -132,7 +132,7 @@ pub(super) fn validate_sdist(root: &Path, tarball: &Path) -> Result<(), FcmdErro
     if !output.success() {
         return Err(FcmdError::failure("sdist 不是可读的 tar.gz"));
     }
-    let listing = String::from_utf8_lossy(&output.stdout);
+    let listing = decode_output(&output.stdout);
     for item in required {
         let suffix = format!("/{item}");
         if !listing.lines().any(|line| line.ends_with(&suffix)) {
@@ -305,7 +305,7 @@ pub(super) fn host_triple(root: &Path) -> Result<String, FcmdError> {
     if !output.success() {
         return Err(FcmdError::failure("rustc -vV 失败"));
     }
-    String::from_utf8_lossy(&output.stdout)
+    decode_output(&output.stdout)
         .lines()
         .find_map(|line| line.strip_prefix("host: ").map(str::to_string))
         .ok_or_else(|| FcmdError::failure("rustc -vV 里没有 host"))
@@ -317,7 +317,7 @@ pub(super) fn ensure_python_313(root: &Path) -> Result<PathBuf, FcmdError> {
         .current_dir(root)
         .fcmd_output()
     {
-        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let path = decode_output(&output.stdout).trim().to_string();
         if output.success() && !path.is_empty() {
             return Ok(PathBuf::from(path));
         }
@@ -331,7 +331,7 @@ pub(super) fn ensure_python_313(root: &Path) -> Result<PathBuf, FcmdError> {
         .current_dir(root)
         .fcmd_output()
         .map_err(|err| FcmdError::precondition(format!("无法执行 uv：{err}")))?;
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let path = decode_output(&output.stdout).trim().to_string();
     if output.success() && !path.is_empty() {
         Ok(PathBuf::from(path))
     } else {

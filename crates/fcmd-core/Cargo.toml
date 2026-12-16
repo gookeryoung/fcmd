@@ -9,7 +9,9 @@ license.workspace = true
 [dependencies]
 anstream.workspace = true
 dirs.workspace = true
+encoding_rs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+yore.workspace = true

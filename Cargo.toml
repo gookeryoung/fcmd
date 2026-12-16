@@ -17,6 +17,7 @@ base64 = "0.22"
 clap = { version = "4", features = ["derive", "string"] }
 clap_complete = "4"
 dirs = "6"
+encoding_rs = "0.8"
 getrandom = "0.3"
 pyo3 = { version = "0.30", features = ["abi3-py310"] }
 regex-lite = "0.1"
@@ -26,6 +27,7 @@ serde_yaml_ng = "0.10"
 sha2 = "0.10"
 thiserror = "2"
 toml = "0.8"
+yore = "2.1"
 
 # 体积与启动：wheel 内的 cdylib 只保留必要符号，二进制开 strip。
 # 不用 panic = "abort"：PyO3 跨 FFI 的 panic 必须被 catch_unwind 拦住（见 fcmd-cli::run）。

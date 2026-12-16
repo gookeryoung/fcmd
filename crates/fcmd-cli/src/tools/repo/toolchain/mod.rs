@@ -8,7 +8,7 @@
 //! 与 `fcmd release` 共用同一套识别口径，避免两个工具对「这是什么仓库」各说一套。
 
 use fcmd_core::paths::machine_path;
-use fcmd_core::process::CommandOutputExt;
+use fcmd_core::process::{CommandOutputExt, decode_output};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

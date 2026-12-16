@@ -74,7 +74,7 @@ pub(super) fn check_bash(spec: &Spec) -> Outcome {
         .args(["-c", "printf fcmd-toolchain-probe"])
         .fcmd_output()
         .map(|output| {
-            output.success() && String::from_utf8_lossy(&output.stdout).trim() == BASH_PROBE
+            output.success() && decode_output(&output.stdout).trim() == BASH_PROBE
         })
         .unwrap_or(false);
 
@@ -103,7 +103,7 @@ pub(super) fn check_cargo_clippy(spec: &Spec) -> Outcome {
         .fcmd_output();
     match output {
         Ok(output) if output.success() => {
-            let text = String::from_utf8_lossy(&output.stdout).to_string();
+            let text = decode_output(&output.stdout);
             let version = first_line(&text).and_then(|line| first_version(&line));
             Outcome::ok_version(version, cargo.display().to_string())
         }
@@ -181,7 +181,7 @@ pub(super) fn check_git_remote(spec: &Spec, root: &Path) -> Outcome {
     let remotes: Vec<String> = gitops::run_git(root, ["remote"])
         .ok()
         .map(|output| {
-            String::from_utf8_lossy(&output.stdout)
+            decode_output(&output.stdout)
                 .split_whitespace()
                 .map(str::to_string)
                 .collect()
@@ -247,7 +247,7 @@ pub(super) fn check_webview2(spec: &Spec) -> Outcome {
         .ok()
         .filter(|output| output.success())
         .and_then(|output| {
-            let text = String::from_utf8_lossy(&output.stdout).to_string();
+            let text = decode_output(&output.stdout);
             text.lines()
                 .find(|line| line.contains("REG_SZ"))
                 .and_then(|line| line.split_whitespace().last().map(str::to_string))
@@ -363,12 +363,12 @@ pub(super) fn check_oras(spec: &Spec, root: &Path) -> Outcome {
 
 pub(super) fn capture(program: &Path, args: &[&str]) -> Option<String> {
     let output = Command::new(program).args(args).fcmd_output().ok()?;
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stdout = decode_output(&output.stdout);
     if let Some(line) = first_line(&stdout) {
         return Some(line);
     }
     if !output.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        let stderr = decode_output(&output.stderr);
         return first_line(&stderr);
     }
     None

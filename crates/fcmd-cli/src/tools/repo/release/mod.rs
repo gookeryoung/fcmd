@@ -6,7 +6,9 @@
 //! 只有两个入口：默认预演（只读），`--apply` 顺序跑完全部步骤。
 
 use fcmd_core::paths::machine_path;
-use fcmd_core::process::{CommandOutputExt, DEFAULT_TIMEOUT, ProcessOutput, output_with_timeout};
+use fcmd_core::process::{
+    CommandOutputExt, DEFAULT_TIMEOUT, ProcessOutput, decode_output, output_with_timeout,
+};
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
@@ -798,8 +800,8 @@ fn execute(
             let step_started = Instant::now();
             let output = run_command(root, command)?;
             if !output.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                let stderr = String::from_utf8_lossy(&output.stderr);
+                let stdout = decode_output(&output.stdout);
+                let stderr = decode_output(&output.stderr);
                 if !ctx.json {
                     printer.fail(format!("门禁失败：{}", command.join(" ")));
                 }

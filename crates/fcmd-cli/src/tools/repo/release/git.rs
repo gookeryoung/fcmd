@@ -8,7 +8,7 @@ pub(super) fn detect_remote(root: &Path) -> Option<String> {
     if !output.success() {
         return None;
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stdout = decode_output(&output.stdout);
     let remotes: Vec<&str> = stdout
         .lines()
         .map(str::trim)
@@ -22,7 +22,7 @@ pub(super) fn detect_remote(root: &Path) -> Option<String> {
 
 pub(super) fn ensure_git_repo(root: &Path) -> Result<(), FcmdError> {
     let output = gitops::run_git(root, ["rev-parse", "--is-inside-work-tree"])?;
-    if output.success() && String::from_utf8_lossy(&output.stdout).trim() == "true" {
+    if output.success() && decode_output(&output.stdout).trim() == "true" {
         Ok(())
     } else {
         Err(FcmdError::precondition(format!(
@@ -35,11 +35,11 @@ pub(super) fn ensure_git_repo(root: &Path) -> Result<(), FcmdError> {
 pub(super) fn git_branch(root: &Path) -> Result<String, FcmdError> {
     let symbolic = gitops::run_git(root, ["symbolic-ref", "--short", "HEAD"])?;
     if symbolic.success() {
-        return Ok(String::from_utf8_lossy(&symbolic.stdout).trim().to_string());
+        return Ok(decode_output(&symbolic.stdout).trim().to_string());
     }
     let detached = gitops::run_git(root, ["rev-parse", "--abbrev-ref", "HEAD"])?;
     if detached.success() {
-        return Ok(String::from_utf8_lossy(&detached.stdout).trim().to_string());
+        return Ok(decode_output(&detached.stdout).trim().to_string());
     }
     Ok(DEFAULT_BRANCH.to_string())
 }
@@ -52,7 +52,7 @@ pub(super) fn git_dirty(root: &Path) -> Result<usize, FcmdError> {
             gitops::output_summary(&output)
         )));
     }
-    Ok(String::from_utf8_lossy(&output.stdout)
+    Ok(decode_output(&output.stdout)
         .lines()
         .filter(|line| !line.trim().is_empty())
         .count())
@@ -66,7 +66,7 @@ pub(super) fn tag_exists(root: &Path, tag: &str) -> Result<bool, FcmdError> {
             gitops::output_summary(&output)
         )));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim() == tag)
+    Ok(decode_output(&output.stdout).trim() == tag)
 }
 
 /// tag 是否已经指向当前提交：是的话 `--apply` 重跑可以直接复用，不重复打。
@@ -76,8 +76,8 @@ pub(super) fn tag_points_head(root: &Path, tag: &str) -> Result<bool, FcmdError>
     if !tag_commit.success() || !head.success() {
         return Ok(false);
     }
-    Ok(String::from_utf8_lossy(&tag_commit.stdout).trim()
-        == String::from_utf8_lossy(&head.stdout).trim())
+    Ok(decode_output(&tag_commit.stdout).trim()
+        == decode_output(&head.stdout).trim())
 }
 
 pub(super) struct RemoteState {
@@ -115,7 +115,7 @@ pub(super) fn remote_snapshot(
     if !counts.success() {
         return Err(format!("远端没有 {upstream}，先把 {branch} 推上去"));
     }
-    let text = String::from_utf8_lossy(&counts.stdout);
+    let text = decode_output(&counts.stdout);
     let mut parts = text.split_whitespace();
     let ahead = parts
         .next()
@@ -135,7 +135,7 @@ pub(super) fn remote_snapshot(
         ));
     }
     let wanted = format!("refs/tags/{tag}");
-    let remote_tag = String::from_utf8_lossy(&tags.stdout)
+    let remote_tag = decode_output(&tags.stdout)
         .lines()
         .any(|line| line.ends_with(&wanted));
     Ok(RemoteState {

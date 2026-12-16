@@ -41,8 +41,8 @@ pub(super) fn run_checked_with_timeout(
     if output.success() {
         return Ok(output);
     }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = decode_output(&output.stderr);
+    let stdout = decode_output(&output.stdout);
     let text = if stderr.trim().is_empty() {
         stdout.trim().to_string()
     } else {

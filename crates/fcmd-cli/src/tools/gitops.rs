@@ -25,7 +25,7 @@ where
 
 /// git 失败时的一行摘要：取 stderr 首行；为空时退回退出码。
 pub(crate) fn output_summary(output: &ProcessOutput) -> String {
-    let text = String::from_utf8_lossy(&output.stderr);
+    let text = process::decode_output(&output.stderr);
     let line = text.lines().next().unwrap_or("").trim();
     if line.is_empty() {
         format!("退出码 {}", output.code.unwrap_or(-1))
@@ -64,7 +64,7 @@ pub(crate) fn failure_detail(output: &ProcessOutput) -> Option<String> {
 /// 非空输出行（已去掉行尾空白）。
 #[cfg(feature = "tool-git")]
 pub(crate) fn lines(bytes: &[u8]) -> Vec<String> {
-    String::from_utf8_lossy(bytes)
+    process::decode_output(bytes)
         .lines()
         .map(str::trim_end)
         .filter(|line| !line.trim().is_empty())

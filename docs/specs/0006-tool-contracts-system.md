@@ -3,7 +3,7 @@
 规格编号：S0006
 来源代码：`crates/fcmd-cli/src/tools/system/taskk.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0035](../adr/0035-taskk-process-tool-and-system-category.md)
+相关 ADR：[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0035](../adr/0035-taskk-process-tool-and-system-category.md)、[ADR 0036](../adr/0036-external-command-output-decoding.md)
 相关约束：H5、H6、H7
 
 ## `taskk`
@@ -52,6 +52,6 @@ fcmd taskk [PATTERN]... [-P|--port PORT]... [-I|--pid PID]... [--dry-run]
 ### 平台与边界
 
 - Windows：`tasklist /FO CSV /NH` 枚举进程（不枚举 PID 0/4），`netstat -ano` 取 TCP `LISTENING` 与 UDP 绑定端口，`taskkill /PID <pid> /F` 终止；Linux：读 `/proc` 枚举进程（不枚举 PID 0/1），读 `/proc/net/{tcp,tcp6,udp,udp6}` 与 `/proc/<pid>/fd` 解析端口归属，`kill -9 <pid>` 终止。
-- 外部命令一律经 `fcmd_core::process`，不经 shell；不新增依赖、不用 `unsafe`、不联网。
+- 外部命令一律经 `fcmd_core::process`，不经 shell；输出按平台感知规则解码（ADR 0036），Windows 本地化的 `taskkill` / `tasklist` / `netstat` 提示不会出现乱码；不用 `unsafe`、不联网。
 - 名字 / 端口匹配命中当前进程自身时进入 `skipped`（`reason="self"`），不终止自己；`--pid` 显式指向自身是错误。
 - 只终止目标进程本身，不递归终止子进程树，不做优雅退出两阶段；进程在枚举与终止之间退出按终止失败处理。
