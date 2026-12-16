@@ -128,7 +128,7 @@
 
 ### `git`
 
-`git` 管仓库日常：初始化、暂存提交、子目录批量初始化、清理与推拉。默认只操作 `--root` 指定的目录（默认当前目录），不联网；`push` / `pull` 直接交给本机 git，网络与凭据由 git 自己处理。
+`git` 管仓库日常：初始化、暂存提交、子目录批量初始化、清理与推拉。默认只操作 `--root` 指定的目录（默认当前目录），不联网；`push` 对每个已配置远端执行 `git push <remote> HEAD --tags`，`pull` 直接执行 `git pull`；网络与凭据都由 git 自己处理。
 
 ```text
 fcmd git [--root DIR] <init|commit|subrepos|clean|push|pull> [参数]
@@ -142,7 +142,7 @@ fcmd git [--root DIR] <init|commit|subrepos|clean|push|pull> [参数]
 | `commit` | `a` | 暂存全部更改并提交（要求已是仓库） |
 | `subrepos` | `isub` | 为当前目录下每个非隐藏子目录初始化仓库并提交 |
 | `clean` | `c` | 清理未跟踪文件并打印状态；`--all` 对应旧版 `ca` |
-| `push` | `p` | 推送当前分支 |
+| `push` | `p` | 向所有远端推送当前分支与全部 tags |
 | `pull` | `pl` | 拉取当前分支 |
 
 ```json
@@ -155,6 +155,7 @@ fcmd git [--root DIR] <init|commit|subrepos|clean|push|pull> [参数]
 - `clean` 默认执行 `git clean -xfd` 并保留 `.vscode` / `.idea` / `.editorconfig` / `.trae` / `.qoder` / `.venv` / `.ruff_cache` / `.tox` / `node_modules`，以及 fcmd 自己的扩展 `_fcmd*.pyd` / `_fcmd*.so` / `_fcmd*.dylib`（editable 安装时它就是正在运行的模块，被映射的 PE 删不掉，会让整条命令以 1 退出）与正在执行的二进制自身（`current_exe` 落在仓库内时，按其相对仓库根的路径再加一条 `-e`；不在仓库内则不加）；`--all` 连这些一起清。清理后的 `git status --porcelain` 进 `changes[]`；
 - `clean --dry-run` 用 `git clean -ndx` 预览，排除列表与执行路径同源（`--all` 时不加排除），不删任何文件；`data.dry_run=true` 只在预览时出现，`data.removed` 是本次删除（预览时为将删除）的路径数，`steps[0].detail` 说「将删除 N 个未跟踪路径」，`changes[]` 仍是当前 `git status --porcelain`（不预演删除后的状态）；
 - `subrepos` 跳过以 `.` 开头的目录与已是仓库的子目录；某个子目录失败不中断其余目录，成功的照常打印，整体退出 1、`error.kind="failure"`，`error.details[]` 每项 `{"path","status","detail"}`；
-- `push` / `pull` 失败（没有远端、没有 upstream、网络或凭据问题）退出 1，`error.message` 带 git 的最后一行；分支取自 `symbolic-ref --short HEAD`，detached 时 `branch` 缺省；
+- `push` 遍历 `git remote` 列出的全部远端（按名字排序），逐个执行 `git push <remote> HEAD --tags`：当前分支按同名推到远端（不要求先配 upstream 或 `push.default`），并推送全部本地 tags；每个远端对应一条 `steps[]`，`name` 为 `push <remote>`、`status` 为 `ok` / `failed`；某个远端失败不拦其余远端，`summary.failed > 0` 时整体退出 1、`error.kind="failure"`，`error.message` 逐条带失败远端与 git 的 `fatal:` / `error:` 行；没有配置任何远端也退出 1；
+- `pull` 直接执行 `git pull`，失败（没有远端、没有 upstream、网络或凭据问题）退出 1，`error.message` 带 git 的 `fatal:` / `error:` 行；分支取自 `symbolic-ref --short HEAD`，detached 时 `branch` 缺省；
 - `summary` 与 `steps`（`subrepos` 时为 `repos`）逐项对得上；`skipped` 表示已在仓库、没有可提交内容或没有可初始化的子目录；
 - `--root` 不存在或提交信息为空白退出 4；找不到 `git` 可执行文件退出 3。

@@ -142,3 +142,70 @@ fn git_old_short_aliases_still_work() {
         "别名应指向同一套子命令：{stdout}"
     );
 }
+
+#[test]
+fn git_push_json_pushes_every_remote_and_tags() {
+    let root = git_temp("push-all");
+    std::fs::write(root.join("a.txt"), "a").expect("写测试文件");
+    let (code, _, stderr) = run_git_cli(&root, &["init", "--json"]);
+    assert_eq!(code, 0, "初始化失败：{stderr}");
+
+    let mut remotes = Vec::new();
+    for name in ["one", "two"] {
+        let bare = git_temp(&format!("push-remote-{name}"));
+        let init = Command::new("git")
+            .args(["init", "--bare", "-q"])
+            .arg(&bare)
+            .status()
+            .expect("执行 git init --bare");
+        assert!(init.success(), "git init --bare 失败");
+        let added = Command::new("git")
+            .args(["remote", "add", name])
+            .arg(&bare)
+            .current_dir(&root)
+            .status()
+            .expect("执行 git remote add");
+        assert!(added.success(), "git remote add 失败");
+        remotes.push(bare);
+    }
+    let tagged = Command::new("git")
+        .args(["tag", "v9.9.9"])
+        .current_dir(&root)
+        .status()
+        .expect("执行 git tag");
+    assert!(tagged.success(), "git tag 失败");
+
+    let (code, stdout, stderr) = run_git_cli(&root, &["p", "--json"]);
+    assert_eq!(code, 0, "推送到所有远端失败：{stderr}\n{stdout}");
+    let value = parse_json(&stdout);
+    let data = &value["data"];
+    assert_eq!(data["action"], "push");
+    assert_eq!(data["summary"]["ok"], 2);
+    assert_eq!(data["summary"]["failed"], 0);
+    let steps = data["steps"].as_array().expect("steps 应为数组");
+    assert!(
+        steps.iter().all(|step| step["status"] == "ok"),
+        "两个远端都应推送成功：{steps:?}"
+    );
+    assert_eq!(steps[0]["name"], "push one");
+    assert_eq!(steps[1]["name"], "push two");
+
+    for bare in &remotes {
+        let refs = Command::new("git")
+            .arg("-C")
+            .arg(bare)
+            .args(["for-each-ref", "--format=%(refname)"])
+            .output()
+            .expect("读取裸仓库引用");
+        assert!(refs.status.success());
+        let text = String::from_utf8_lossy(&refs.stdout);
+        assert!(
+            text.lines().any(|line| line == "refs/heads/main"),
+            "{bare:?} 缺 main：{text}"
+        );
+        assert!(
+            text.lines().any(|line| line == "refs/tags/v9.9.9"),
+            "{bare:?} 缺 tag：{text}"
+        );
+    }
+}

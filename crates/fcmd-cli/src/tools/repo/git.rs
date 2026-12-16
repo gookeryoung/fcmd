@@ -2,7 +2,8 @@
 //!
 //! 对标 fcmd-old 的 `gittool`：`init` / `commit` / `subrepos` / `clean` / `push` / `pull`
 //! 覆盖旧版的 `i` / `a` / `isub` / `c` / `ca` / `p` / `pl`。默认只操作本机仓库，
-//! 只有 `push` / `pull` 会联网，网络与凭据都交给 git 自己处理。
+//! 只有 `push` / `pull` 会联网：`push` 向每个已配置远端推送当前分支与全部 tags，
+//! `pull` 拉取当前分支；网络与凭据都交给 git 自己处理。
 //!
 //! `--json` 的 `data` 固定含 `action` / `root` / `steps` / `summary`；`subrepos` 另给
 //! `repos[]`，`clean` 另给 `removed` / `changes[]`（清理后的 `git status --porcelain`）与
@@ -17,7 +18,7 @@ use fcmd_core::style::Style;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
-use crate::tools::gitops::{git_failure, last_line, lines, run_git};
+use crate::tools::gitops::{failure_detail, git_failure, last_line, lines, run_git};
 
 pub const NAME: &str = "git";
 
@@ -79,7 +80,7 @@ pub enum GitCommand {
     /// 清理未跟踪文件并打印状态
     #[command(visible_alias = "c")]
     Clean(CleanArgs),
-    /// 推送当前分支
+    /// 向所有远端推送当前分支与全部 tags
     #[command(visible_alias = "p")]
     Push,
     /// 拉取当前分支
@@ -136,7 +137,7 @@ fn execute(root: &Path, command: &GitCommand) -> Result<Report, FcmdError> {
         GitCommand::Commit(args) => run_commit(root, args),
         GitCommand::Subrepos(args) => run_subrepos(root, args),
         GitCommand::Clean(args) => run_clean(root, args),
-        GitCommand::Push => run_remote(root, "push"),
+        GitCommand::Push => run_push(root),
         GitCommand::Pull => run_remote(root, "pull"),
     }
 }
@@ -334,6 +335,61 @@ fn relative_pattern(repo: &Path, path: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
+/// `push` 把当前分支与全部 tags 推到每个已配置的远端：仓库可能同时挂着 cnb、github
+/// 等多个远端，而 `git push` 默认只去一个。某个远端失败不拦其余远端，结束后把失败汇总成错误。
+fn run_push(root: &Path) -> Result<Report, FcmdError> {
+    require_repo(root)?;
+    let mut report = Report::new("push", root);
+    report.branch = branch(root)?;
+
+    let remotes = remotes(root)?;
+    if remotes.is_empty() {
+        return Err(FcmdError::failure(
+            "git push 失败：没有配置远端（先运行 `git remote add <name> <url>`）",
+        ));
+    }
+
+    for remote in remotes {
+        // `HEAD` 按当前分支名推送，新远端不必先配 upstream；`--tags` 带上全部 tag。
+        let output = run_git(root, ["push", remote.as_str(), "HEAD", "--tags"])?;
+        let name = format!("push {remote}");
+        if output.success() {
+            let detail = last_line(&output.stderr)
+                .or_else(|| last_line(&output.stdout))
+                .unwrap_or_else(|| format!("已推送到 {remote}"));
+            report.steps.push(Step::ok(name, detail));
+        } else {
+            report
+                .steps
+                .push(Step::failed(name, remote_failure_detail(&output)));
+        }
+    }
+    report.summarize();
+    Ok(report)
+}
+
+fn remotes(root: &Path) -> Result<Vec<String>, FcmdError> {
+    let output = run_git(root, ["remote"])?;
+    if !output.success() {
+        return Err(git_failure("git remote", &output));
+    }
+    // `git remote` 本身按名字排序；这里再排一次，JSON 步骤顺序不依赖 git 版本。
+    let mut names = lines(&output.stdout);
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+fn remote_failure_detail(output: &ProcessOutput) -> String {
+    if output.timed_out {
+        return format!(
+            "超过 {} 秒未完成，已终止（检查网络或凭据提示）",
+            fcmd_core::process::DEFAULT_TIMEOUT.as_secs()
+        );
+    }
+    failure_detail(output).unwrap_or_else(|| format!("退出码 {}", output.code.unwrap_or(-1)))
+}
+
 fn run_remote(root: &Path, action: &'static str) -> Result<Report, FcmdError> {
     require_repo(root)?;
     let mut report = Report::new(action, root);
@@ -464,7 +520,7 @@ fn render(printer: &Printer, report: &Report) {
     printer.line(header);
 
     for step in &report.steps {
-        render_item(printer, step.name, step.status, &step.detail);
+        render_item(printer, &step.name, step.status, &step.detail);
     }
     for repo in &report.repos {
         render_item(printer, &repo.path, repo.status, &repo.detail);
@@ -504,24 +560,32 @@ enum Outcome {
 
 #[derive(Debug, Serialize)]
 struct Step {
-    name: &'static str,
+    name: String,
     status: Outcome,
     detail: String,
 }
 
 impl Step {
-    fn ok(name: &'static str, detail: impl Into<String>) -> Self {
+    fn ok(name: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
-            name,
+            name: name.into(),
             status: Outcome::Ok,
             detail: detail.into(),
         }
     }
 
-    fn skipped(name: &'static str, detail: impl Into<String>) -> Self {
+    fn skipped(name: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
-            name,
+            name: name.into(),
             status: Outcome::Skipped,
+            detail: detail.into(),
+        }
+    }
+
+    fn failed(name: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            status: Outcome::Failed,
             detail: detail.into(),
         }
     }
@@ -605,15 +669,29 @@ impl Report {
     }
 
     fn into_error(self) -> FcmdError {
-        let failed: Vec<&RepoResult> = self
-            .repos
+        if !self.repos.is_empty() {
+            let failed: Vec<&RepoResult> = self
+                .repos
+                .iter()
+                .filter(|repo| repo.status == Outcome::Failed)
+                .collect();
+            return FcmdError::failure_with_details(
+                format!("{} 个子目录初始化失败", failed.len()),
+                serde_json::json!(failed),
+            );
+        }
+        let failed: Vec<String> = self
+            .steps
             .iter()
-            .filter(|repo| repo.status == Outcome::Failed)
+            .filter(|step| step.status == Outcome::Failed)
+            .map(|step| format!("{} 失败：{}", step.name, step.detail))
             .collect();
-        FcmdError::failure_with_details(
-            format!("{} 个子目录初始化失败", failed.len()),
-            serde_json::json!(failed),
-        )
+        let message = if failed.is_empty() {
+            "git 操作失败".to_string()
+        } else {
+            failed.join("；")
+        };
+        FcmdError::failure(message)
     }
 }
 
@@ -654,6 +732,19 @@ mod tests {
 
     fn write(dir: &Path, name: &str, text: &str) {
         std::fs::write(dir.join(name), text).expect("写测试文件");
+    }
+
+    fn bare_remote(name: &str) -> PathBuf {
+        let bare = temp(name);
+        assert!(run_git(&bare, ["init", "--bare"]).unwrap().success());
+        // bare 的 HEAD 也要固定：clone 会照着它的默认分支检出，不固定就跟
+        // `init.defaultBranch` 走（老版本 git 是 master），与推上来的 main 对不上。
+        assert!(
+            run_git(&bare, ["symbolic-ref", "HEAD", "refs/heads/main"])
+                .unwrap()
+                .success()
+        );
+        bare
     }
 
     fn message(text: &str) -> MessageArgs {
@@ -931,7 +1022,7 @@ mod tests {
     }
 
     #[test]
-    fn push_without_remote_reports_fatal_line() {
+    fn push_without_remote_fails_with_clear_message() {
         let dir = temp("push-no-remote");
         init_repo(&dir);
         write(&dir, "a.txt", "a");
@@ -940,22 +1031,14 @@ mod tests {
         let err = execute(&dir, &GitCommand::Push).unwrap_err();
         assert_eq!(err.kind(), "failure");
         assert!(
-            err.to_string().contains("fatal:"),
-            "错误信息应取 fatal 行，而不是用法末尾：{err}"
+            err.to_string().contains("没有配置远端"),
+            "没有远端时应直接说明：{err}"
         );
     }
 
     #[test]
     fn push_and_pull_work_with_local_bare_remote() {
-        let bare = temp("bare");
-        assert!(run_git(&bare, ["init", "--bare"]).unwrap().success());
-        // bare 的 HEAD 也要固定：clone 会照着它的默认分支检出，不固定就跟
-        // `init.defaultBranch` 走（老版本 git 是 master），与推上来的 main 对不上。
-        assert!(
-            run_git(&bare, ["symbolic-ref", "HEAD", "refs/heads/main"])
-                .unwrap()
-                .success()
-        );
+        let bare = bare_remote("bare");
 
         let src = temp("push-src");
         init_repo(&src);
@@ -966,12 +1049,8 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        assert!(
-            run_git(&src, ["config", "push.default", "current"])
-                .unwrap()
-                .success()
-        );
 
+        // 不配 push.default / upstream：push 用 HEAD 按当前分支名推到远端。
         let pushed = execute(&src, &GitCommand::Push).unwrap();
         assert_eq!(pushed.steps[0].status, Outcome::Ok);
 
@@ -991,5 +1070,88 @@ mod tests {
         let pulled = execute(&clone, &GitCommand::Pull).unwrap();
         assert_eq!(pulled.steps[0].status, Outcome::Ok);
         assert!(clone.join("b.txt").exists());
+    }
+
+    #[test]
+    fn push_reaches_all_remotes_and_pushes_tags() {
+        let first = bare_remote("push-all-first");
+        let second = bare_remote("push-all-second");
+
+        let src = temp("push-all-src");
+        init_repo(&src);
+        write(&src, "a.txt", "1");
+        execute(&src, &GitCommand::Commit(message("one"))).unwrap();
+        assert!(run_git(&src, ["tag", "v1.0.0"]).unwrap().success());
+
+        // 反序添加远端，结果按名字排序；都不配 upstream / push.default。
+        for (name, bare) in [("zeta", &second), ("alpha", &first)] {
+            assert!(
+                run_git(&src, ["remote", "add", name, bare.to_str().unwrap()])
+                    .unwrap()
+                    .success()
+            );
+        }
+
+        let report = execute(&src, &GitCommand::Push).unwrap();
+        let names: Vec<&str> = report.steps.iter().map(|step| step.name.as_str()).collect();
+        assert_eq!(names, ["push alpha", "push zeta"]);
+        assert!(report.steps.iter().all(|step| step.status == Outcome::Ok));
+        assert_eq!(report.summary.ok, 2);
+        assert_eq!(report.summary.failed, 0);
+
+        for bare in [&first, &second] {
+            let refs =
+                run_git(&src, ["ls-remote", "--heads", "--tags", bare.to_str().unwrap()]).unwrap();
+            let text = String::from_utf8_lossy(&refs.stdout);
+            assert!(
+                text.lines().any(|line| line.ends_with("\trefs/heads/main")),
+                "{} 应收到 main：{text}",
+                bare.display()
+            );
+            assert!(
+                text.lines().any(|line| line.ends_with("\trefs/tags/v1.0.0")),
+                "{} 应收到 tag：{text}",
+                bare.display()
+            );
+        }
+    }
+
+    #[test]
+    fn push_continues_after_remote_failure() {
+        let good = bare_remote("push-partial-good");
+        let src = temp("push-partial-src");
+        init_repo(&src);
+        write(&src, "a.txt", "1");
+        execute(&src, &GitCommand::Commit(message("one"))).unwrap();
+
+        let missing = temp("push-partial-missing").join("nope.git");
+        assert!(
+            run_git(&src, ["remote", "add", "broken", missing.to_str().unwrap()])
+                .unwrap()
+                .success()
+        );
+        assert!(
+            run_git(&src, ["remote", "add", "good", good.to_str().unwrap()])
+                .unwrap()
+                .success()
+        );
+
+        let report = execute(&src, &GitCommand::Push).unwrap();
+        assert_eq!(report.summary.ok, 1);
+        assert_eq!(report.summary.failed, 1);
+        assert_eq!(report.steps[0].name, "push broken");
+        assert_eq!(report.steps[0].status, Outcome::Failed);
+        assert_eq!(report.steps[1].name, "push good");
+        assert_eq!(report.steps[1].status, Outcome::Ok);
+
+        let refs = run_git(&src, ["ls-remote", "--heads", good.to_str().unwrap()]).unwrap();
+        assert!(
+            String::from_utf8_lossy(&refs.stdout).contains("refs/heads/main"),
+            "失败远端不能拦住其余远端"
+        );
+
+        let err = report.into_error();
+        assert_eq!(err.kind(), "failure");
+        assert!(err.to_string().contains("push broken 失败："), "{err}");
     }
 }
