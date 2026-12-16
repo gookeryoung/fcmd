@@ -128,12 +128,20 @@ pub fn edit(home: &Path, change: Change<'_>) -> Result<Config, FcmdError> {
         }
     };
 
-    let updated = match change {
+    let has_bom = original.starts_with('\u{feff}');
+    let body = original.strip_prefix('\u{feff}').unwrap_or(&original);
+    let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
+    let updated_body = match change {
         Change::Set { key, value } => {
             let rendered = render_value(key, value)?;
-            set_line(&original, key.as_str(), &rendered)
+            set_line(body, key.as_str(), &rendered, eol)
         }
-        Change::Unset { key } => remove_line(&original, key.as_str()),
+        Change::Unset { key } => remove_line(body, key.as_str(), eol),
+    };
+    let updated = if has_bom {
+        format!("\u{feff}{updated_body}")
+    } else {
+        updated_body
     };
 
     // 先校验再写：用户手写的坏文件不能因为一次 set 变得更坏。
@@ -144,7 +152,7 @@ pub fn edit(home: &Path, change: Change<'_>) -> Result<Config, FcmdError> {
             FcmdError::precondition(format!("建不了目录 {}：{err}", parent.display()))
         })?;
     }
-    std::fs::write(&path, updated).map_err(|err| {
+    crate::fsutil::write_atomic(&path, updated.as_bytes()).map_err(|err| {
         FcmdError::precondition(format!("写不了配置文件 {}：{err}", path.display()))
     })?;
     Ok(config)
@@ -188,7 +196,7 @@ fn line_key(line: &str) -> Option<&str> {
     Some(key)
 }
 
-fn set_line(text: &str, key: &str, rendered: &str) -> String {
+fn set_line(text: &str, key: &str, rendered: &str, eol: &str) -> String {
     let mut out = Vec::new();
     let mut replaced = false;
     for line in text.lines() {
@@ -204,24 +212,24 @@ fn set_line(text: &str, key: &str, rendered: &str) -> String {
     if !replaced {
         out.push(format!("{key} = {rendered}"));
     }
-    join_lines(out)
+    join_lines(out, eol)
 }
 
-fn remove_line(text: &str, key: &str) -> String {
+fn remove_line(text: &str, key: &str, eol: &str) -> String {
     let out: Vec<String> = text
         .lines()
         .filter(|line| line_key(line) != Some(key))
         .map(str::to_string)
         .collect();
-    join_lines(out)
+    join_lines(out, eol)
 }
 
-fn join_lines(lines: Vec<String>) -> String {
+fn join_lines(lines: Vec<String>, eol: &str) -> String {
     if lines.is_empty() {
         return String::new();
     }
-    let mut text = lines.join("\n");
-    text.push('\n');
+    let mut text = lines.join(eol);
+    text.push_str(eol);
     text
 }
 
@@ -323,5 +331,31 @@ mod tests {
     fn invalid_value_is_data_error() {
         let err = render_value(Key::Color, "purple").expect_err("非法颜色");
         assert_eq!(err.exit_code().as_i32(), 4);
+    }
+
+    #[test]
+    fn edit_preserves_bom_and_crlf() {
+        let home = temp_home("bom-crlf");
+        let path = path_in(&home);
+        fs::write(&path, "\u{feff}# 注释\r\ncolor = \"never\"\r\n").expect("写初值");
+        let config = edit(
+            &home,
+            Change::Set {
+                key: Key::Output,
+                value: "json",
+            },
+        )
+        .expect("写入配置");
+        assert_eq!(config.output, Some(Output::Json));
+        let bytes = fs::read(&path).expect("读回");
+        assert_eq!(
+            bytes,
+            "\u{feff}# 注释\r\ncolor = \"never\"\r\noutput = \"json\"\r\n".as_bytes()
+        );
+        edit(&home, Change::Unset { key: Key::Color }).expect("删除配置");
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            "\u{feff}# 注释\r\noutput = \"json\"\r\n".as_bytes()
+        );
     }
 }

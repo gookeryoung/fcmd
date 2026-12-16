@@ -85,6 +85,13 @@ fcmd [全局开关] <工具> [工具参数]
 
 `auto` 的完整判定见上一节（`NO_COLOR` / `CLICOLOR_FORCE` / `TERM` / 终端）；`always` 忽略这些条件（`--quiet` 仍然不输出装饰）。`--color` 也作用于 clap 生成的帮助与用法错误。
 
+## 写盘与外部命令
+
+- 配置、CSV、ADR 与 release 状态文件的整文件改写走同目录临时文件 + 同步落盘 + 原子替换；
+  失败时清理临时文件，保留目标原有权限、BOM 与换行风格（Windows 目标为目录时直接失败）。
+- CLI 调用的外部命令（git、curl、tar、构建工具等）统一经 `fcmd_core::process`：
+  stdin 固定关闭，默认 300 秒超时，超时即终止并返回可读的失败说明，不等待交互输入。
+
 ## 变更类工具开关
 
 会改文件 / 仓库状态的工具只用两个词（[ADR 0019](../adr/0019-dry-run-apply-convention.md)）：

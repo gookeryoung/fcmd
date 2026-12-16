@@ -7,6 +7,7 @@
 //! `fcmd` 是本仓库，`speeda` 是 Tauri 桌面 + OCI 制品仓库。
 //! 与 `fcmd release` 共用同一套识别口径，避免两个工具对「这是什么仓库」各说一套。
 
+use fcmd_core::process::CommandOutputExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -1108,9 +1109,9 @@ fn check_bash(spec: &Spec) -> Outcome {
 
     let executed = Command::new(&path)
         .args(["-c", "printf fcmd-toolchain-probe"])
-        .output()
+        .fcmd_output()
         .map(|output| {
-            output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == BASH_PROBE
+            output.success() && String::from_utf8_lossy(&output.stdout).trim() == BASH_PROBE
         })
         .unwrap_or(false);
 
@@ -1134,9 +1135,11 @@ fn check_cargo_clippy(spec: &Spec) -> Outcome {
         return missing(spec, format!("未安装（随 cargo：{}）", spec.why));
     };
 
-    let output = Command::new(&cargo).args(["clippy", "--version"]).output();
+    let output = Command::new(&cargo)
+        .args(["clippy", "--version"])
+        .fcmd_output();
     match output {
-        Ok(output) if output.status.success() => {
+        Ok(output) if output.success() => {
             let text = String::from_utf8_lossy(&output.stdout).to_string();
             let version = first_line(&text).and_then(|line| first_version(&line));
             Outcome::ok_version(version, cargo.display().to_string())
@@ -1181,8 +1184,8 @@ fn check_python(spec: &Spec) -> Outcome {
         // 体检不该把这种噪声漏到用户的终端里。
         let usable = Command::new(&path)
             .args(["-c", "import sys; sys.exit(0)"])
-            .output()
-            .map(|output| output.status.success())
+            .fcmd_output()
+            .map(|output| output.success())
             .unwrap_or(false);
         if usable {
             let version = capture(&path, &["--version"]).and_then(|line| first_version(&line));
@@ -1216,7 +1219,7 @@ fn check_git_remote(spec: &Spec, root: &Path) -> Outcome {
         .arg("-C")
         .arg(root)
         .arg("remote")
-        .output()
+        .fcmd_output()
         .ok()
         .map(|output| {
             String::from_utf8_lossy(&output.stdout)
@@ -1281,9 +1284,9 @@ fn check_webview2(spec: &Spec) -> Outcome {
 
     let version = Command::new("reg")
         .args(["query", KEY, "/v", "pv"])
-        .output()
+        .fcmd_output()
         .ok()
-        .filter(|output| output.status.success())
+        .filter(|output| output.success())
         .and_then(|output| {
             let text = String::from_utf8_lossy(&output.stdout).to_string();
             text.lines()
@@ -1428,12 +1431,12 @@ fn command_candidates(name: &str) -> Vec<String> {
 }
 
 fn capture(program: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).output().ok()?;
+    let output = Command::new(program).args(args).fcmd_output().ok()?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     if let Some(line) = first_line(&stdout) {
         return Some(line);
     }
-    if !output.status.success() {
+    if !output.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
         return first_line(&stderr);
     }

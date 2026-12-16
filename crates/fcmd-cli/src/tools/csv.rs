@@ -1,7 +1,7 @@
 //! `fcmd csv`：CSV 预览、JSON 双向转换、列筛选与多文件合并。
 //!
-//! 读取按 RFC 4180 处理引号、转义引号与字段内换行；写入统一使用 `\n`。
-//! 行列不足时按空字符串补齐，和旧版 `csvtool` 的行为保持一致。
+//! 读取按 RFC 4180 处理引号、转义引号与字段内换行；新建输出统一使用 `\n`，
+//! 覆盖已有文件时沿用其 CRLF/LF 风格。行列不足时按空字符串补齐，和旧版 `csvtool` 的行为保持一致。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -507,7 +507,13 @@ fn write_table(
     for row in rows {
         write_record(&mut text, row);
     }
-    fs::write(path, text)
+    // 覆盖已有文件时沿用它的换行风格（Windows 记事本常见的 CRLF 不被悄悄改掉）。
+    if let Ok(existing) = fs::read(path)
+        && String::from_utf8_lossy(&existing).contains("\r\n")
+    {
+        text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
+    fcmd_core::fsutil::write_atomic(path, text)
         .map_err(|err| FcmdError::failure(format!("无法写入 {}：{err}", path.display())))
 }
 
@@ -902,5 +908,22 @@ mod tests {
         let value = table_to_json(&header, &rows);
         let text = render_json(&value, 0).unwrap();
         assert!(text.find("\"name\"").unwrap() < text.find("\"age\"").unwrap());
+    }
+
+    #[test]
+    fn write_table_preserves_existing_crlf() {
+        let dir = std::env::temp_dir().join(format!("fcmd-csv-crlf-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.csv");
+        fs::write(&path, b"a,b\r\n1,2\r\n").unwrap();
+        write_table(
+            &path,
+            Some(&["a".to_string(), "b".to_string()]),
+            &[vec!["3".to_string(), "4".to_string()]],
+        )
+        .expect("写 CSV");
+        assert_eq!(fs::read(&path).unwrap(), b"a,b\r\n3,4\r\n");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

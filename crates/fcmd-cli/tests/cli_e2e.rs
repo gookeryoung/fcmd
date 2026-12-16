@@ -2826,11 +2826,13 @@ fn check_passes_on_clean_docs_and_ledger() {
         .iter()
         .map(|check| check["id"].as_str().unwrap_or_default())
         .collect();
-    assert_eq!(ids, ["docs", "constraints", "adr"]);
+    assert_eq!(ids, ["docs", "constraints", "adr", "commands"]);
     // README.md + docs/CONSTRAINTS.md + docs/adr/0001-demo.md
     assert_eq!(checks[0]["checked"], 3);
     assert_eq!(checks[1]["checked"], 1);
     assert_eq!(checks[2]["checked"], 1);
+    // README.md + docs/CONSTRAINTS.md 会被命令门禁扫描但无需解析出命令。
+    assert_eq!(checks[3]["checked"], 2);
 }
 
 #[test]

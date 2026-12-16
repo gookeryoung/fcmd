@@ -8,9 +8,10 @@
 //! `repos[]`，`clean` 另给 `removed` / `changes[]`（清理后的 `git status --porcelain`）与
 //! 仅 `--dry-run` 出现的 `dry_run: true`。
 
+use fcmd_core::process::{self, ProcessOutput};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
 use clap::{Args, Subcommand};
 use fcmd_core::style::Style;
@@ -149,7 +150,7 @@ fn run_init(root: &Path, args: &MessageArgs) -> Result<Report, FcmdError> {
         steps.push(Step::skipped("init", "已在 Git 仓库内，跳过初始化"));
     } else {
         let output = run_git(root, ["init"])?;
-        if !output.status.success() {
+        if !output.success() {
             return Err(git_failure("git init", &output));
         }
         steps.push(Step::ok("init", "已初始化仓库"));
@@ -247,14 +248,14 @@ fn run_clean(root: &Path, args: &CleanArgs) -> Result<Report, FcmdError> {
         root,
         clean_args(args.all, args.dry_run, self_exe.as_deref()),
     )?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(git_failure("git clean", &output));
     }
     let removed = lines(&output.stdout).len();
     report.removed = Some(removed);
 
     let status = run_git(root, ["status", "--porcelain"])?;
-    if !status.status.success() {
+    if !status.success() {
         return Err(git_failure("git status", &status));
     }
     let changes = lines(&status.stdout);
@@ -338,7 +339,7 @@ fn run_remote(root: &Path, action: &'static str) -> Result<Report, FcmdError> {
     report.branch = branch(root)?;
 
     let output = run_git(root, [action])?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(git_failure(&format!("git {action}"), &output));
     }
 
@@ -360,7 +361,7 @@ fn resolve_message(args: &MessageArgs, default: &str) -> Result<String, FcmdErro
 
 fn add_and_commit(root: &Path, message: &str, steps: &mut Vec<Step>) -> Result<(), FcmdError> {
     let output = run_git(root, ADD_ARGS)?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(git_failure("git add", &output));
     }
 
@@ -380,7 +381,7 @@ fn add_and_commit(root: &Path, message: &str, steps: &mut Vec<Step>) -> Result<(
     }
 
     let output = run_git(root, ["commit", "-m", message])?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(git_failure("git commit", &output));
     }
     steps.push(Step::ok("commit", commit_detail(&output)));
@@ -389,12 +390,12 @@ fn add_and_commit(root: &Path, message: &str, steps: &mut Vec<Step>) -> Result<(
 
 fn init_subrepo(dir: &Path, message: &str) -> Result<(Outcome, String), FcmdError> {
     let output = run_git(dir, ["init"])?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(git_failure("git init", &output));
     }
 
     let output = run_git(dir, ADD_ARGS)?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(git_failure("git add", &output));
     }
 
@@ -403,7 +404,7 @@ fn init_subrepo(dir: &Path, message: &str) -> Result<(Outcome, String), FcmdErro
     }
 
     let output = run_git(dir, ["commit", "-m", message])?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(git_failure("git commit", &output));
     }
     Ok((Outcome::Ok, "已初始化并提交".to_string()))
@@ -420,7 +421,7 @@ fn require_repo(root: &Path) -> Result<PathBuf, FcmdError> {
 
 fn repo_root(root: &Path) -> Result<Option<PathBuf>, FcmdError> {
     let output = run_git(root, ["rev-parse", "--show-toplevel"])?;
-    if !output.status.success() {
+    if !output.success() {
         return Ok(None);
     }
     let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -429,7 +430,7 @@ fn repo_root(root: &Path) -> Result<Option<PathBuf>, FcmdError> {
 
 fn branch(root: &Path) -> Result<Option<String>, FcmdError> {
     let output = run_git(root, ["symbolic-ref", "--short", "HEAD"])?;
-    if !output.status.success() {
+    if !output.success() {
         return Ok(None);
     }
     let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -438,7 +439,7 @@ fn branch(root: &Path) -> Result<Option<String>, FcmdError> {
 
 fn staged_count(root: &Path) -> Result<usize, FcmdError> {
     let output = run_git(root, ["status", "--porcelain"])?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(git_failure("git status", &output));
     }
     Ok(lines(&output.stdout)
@@ -447,36 +448,40 @@ fn staged_count(root: &Path) -> Result<usize, FcmdError> {
         .count())
 }
 
-fn commit_detail(output: &Output) -> String {
+fn commit_detail(output: &ProcessOutput) -> String {
     lines(&output.stdout)
         .into_iter()
         .next()
         .unwrap_or_else(|| "已提交".to_string())
 }
 
-fn run_git<I, S>(root: &Path, args: I) -> Result<Output, FcmdError>
+fn run_git<I, S>(root: &Path, args: I) -> Result<ProcessOutput, FcmdError>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    Command::new("git")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .map_err(|err| {
-            FcmdError::precondition(format!("无法执行 git：{err}（先装 Git 并放进 PATH）"))
-        })
+    let mut command = Command::new("git");
+    command.current_dir(root).args(args);
+    process::output(&mut command).map_err(|err| {
+        FcmdError::precondition(format!("无法执行 git：{err}（先装 Git 并放进 PATH）"))
+    })
 }
 
-fn git_failure(label: &str, output: &Output) -> FcmdError {
-    let detail = failure_detail(output)
-        .unwrap_or_else(|| format!("退出码 {}", output.status.code().unwrap_or(-1)));
+fn git_failure(label: &str, output: &ProcessOutput) -> FcmdError {
+    if output.timed_out {
+        return FcmdError::failure(format!(
+            "{label} 失败：超过 {} 秒未完成，已终止（检查网络或凭据提示）",
+            fcmd_core::process::DEFAULT_TIMEOUT.as_secs()
+        ));
+    }
+    let detail =
+        failure_detail(output).unwrap_or_else(|| format!("退出码 {}", output.code.unwrap_or(-1)));
     FcmdError::failure(format!("{label} 失败：{detail}"))
 }
 
 /// 优先取 git 的 `fatal:` / `error:` 行：`push` 把用法提示放在最后一行，
 /// 直接取末行会得到 `git push <name>` 这种没用的信息。
-fn failure_detail(output: &Output) -> Option<String> {
+fn failure_detail(output: &ProcessOutput) -> Option<String> {
     let stderr = lines(&output.stderr);
     stderr
         .iter()
@@ -679,24 +684,18 @@ mod tests {
     }
 
     fn init_repo(dir: &Path) {
-        assert!(run_git(dir, ["init"]).unwrap().status.success());
+        assert!(run_git(dir, ["init"]).unwrap().success());
         // 固定分支名，避免 CI 与本地 `init.defaultBranch` 不同导致 push/pull 对不上。
         assert!(
             run_git(dir, ["symbolic-ref", "HEAD", "refs/heads/main"])
                 .unwrap()
-                .status
                 .success()
         );
         for (key, value) in [
             ("user.name", "fcmd-test"),
             ("user.email", "fcmd-test@example.invalid"),
         ] {
-            assert!(
-                run_git(dir, ["config", key, value])
-                    .unwrap()
-                    .status
-                    .success()
-            );
+            assert!(run_git(dir, ["config", key, value]).unwrap().success());
         }
     }
 
@@ -725,7 +724,7 @@ mod tests {
         assert_eq!(report.summary.skipped, 1);
 
         let log = run_git(&dir, ["log", "--oneline"]).unwrap();
-        assert!(log.status.success());
+        assert!(log.success());
         assert_eq!(lines(&log.stdout).len(), 1);
     }
 
@@ -882,7 +881,7 @@ mod tests {
             clean_args(false, false, Some("target/debug/fcmd.exe")),
         )
         .unwrap();
-        assert!(output.status.success());
+        assert!(output.success());
         assert!(
             dir.join("target/debug/fcmd.exe").exists(),
             "排除项命中的二进制不删"
@@ -996,13 +995,12 @@ mod tests {
     #[test]
     fn push_and_pull_work_with_local_bare_remote() {
         let bare = temp("bare");
-        assert!(run_git(&bare, ["init", "--bare"]).unwrap().status.success());
+        assert!(run_git(&bare, ["init", "--bare"]).unwrap().success());
         // bare 的 HEAD 也要固定：clone 会照着它的默认分支检出，不固定就跟
         // `init.defaultBranch` 走（老版本 git 是 master），与推上来的 main 对不上。
         assert!(
             run_git(&bare, ["symbolic-ref", "HEAD", "refs/heads/main"])
                 .unwrap()
-                .status
                 .success()
         );
 
@@ -1013,13 +1011,11 @@ mod tests {
         assert!(
             run_git(&src, ["remote", "add", "origin", bare.to_str().unwrap()])
                 .unwrap()
-                .status
                 .success()
         );
         assert!(
             run_git(&src, ["config", "push.default", "current"])
                 .unwrap()
-                .status
                 .success()
         );
 

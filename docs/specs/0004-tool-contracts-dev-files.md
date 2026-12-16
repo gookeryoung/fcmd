@@ -65,9 +65,9 @@
   可重复，匹配文件名、任一路径分量或相对路径的条目跳过；`--files-only` 每个命中文件只输出一条路径；
   `-C N` / `--context N` 给每处命中带前后各 N 行，JSON 的命中对象多出 `before` / `after` 数组，
   文本模式上下文行写作 `<path>-<line>-<text>`；`--files-only` 与 `-C` 互斥（用法错误退出 2）；
-- `content --json` 的 `data.scanned` 是成功读取并搜索的文件数，`data.skipped` 是因二进制或读取失败跳过的
-  文件数；`--files-only` 时 `matches` 是路径字符串数组并带 `"files_only":true`；
-- 二进制文件（前 8192 字节含 NUL）跳过，每个文件最多读 100000 行；
+- `content --json` 的 `data.scanned` 是成功读取并搜索的文件数，`data.skipped` 是因二进制、非 UTF-8
+  文本或读取失败跳过的文件数；`--files-only` 时 `matches` 是路径字符串数组并带 `"files_only":true`；
+- 二进制文件（前 8192 字节含 NUL）与非 UTF-8 文件整体跳过，不做有损替换，每个文件最多读 100000 行；
 - 默认跳过 `.git`、`__pycache__`、`.venv`、`.idea`、`.vscode`、`node_modules`、`dist`、
   `build`、`.pytest_cache`、`.tox`、`.mypy_cache`、`.ruff_cache`、`.pyrefly_cache` 与 `*.egg-info`；
 - 不递归进入符号链接目录；JSON 里的路径统一用正斜杠；

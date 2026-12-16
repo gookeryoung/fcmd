@@ -6,12 +6,13 @@
 //! 只有两个入口：默认预演（只读），`--apply` 顺序跑完全部步骤。
 #![allow(clippy::items_after_test_module)]
 
+use fcmd_core::process::{CommandOutputExt, ProcessOutput};
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use clap::Args;
@@ -757,7 +758,7 @@ fn execute(
         for command in profile.gates {
             let step_started = Instant::now();
             let output = run_command(root, command)?;
-            if !output.status.success() {
+            if !output.success() {
                 let stdout = String::from_utf8_lossy(&output.stdout);
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 if !ctx.json {
@@ -767,7 +768,7 @@ fn execute(
                 return Err(FcmdError::failure(format!(
                     "门禁失败：{}（退出码 {}）",
                     command.join(" "),
-                    output.status.code().unwrap_or(-1)
+                    output.code.unwrap_or(-1)
                 )));
             }
             printer.ok(format!(
@@ -1265,7 +1266,7 @@ where
     if updated == text {
         return Ok(false);
     }
-    std::fs::write(&path, updated)
+    fcmd_core::fsutil::write_atomic(&path, updated.as_bytes())
         .map_err(|err| FcmdError::failure(format!("写不了 {rel}：{err}")))?;
     Ok(true)
 }
@@ -1540,7 +1541,7 @@ fn last_release_tag(root: &Path) -> Option<String> {
         &["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
     )
     .ok()?;
-    if !output.status.success() {
+    if !output.success() {
         return None;
     }
     let tag = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -1550,7 +1551,7 @@ fn last_release_tag(root: &Path) -> Option<String> {
 fn shallow_repo(root: &Path) -> bool {
     run_git(root, &["rev-parse", "--is-shallow-repository"])
         .ok()
-        .filter(|output| output.status.success())
+        .filter(|output| output.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).trim() == "true")
         .unwrap_or(false)
 }
@@ -1578,7 +1579,7 @@ fn collect_commits(root: &Path, baseline: Option<&str>) -> Vec<CommitItem> {
         root,
         &["log", "--no-merges", "--format=%h%x1f%s%x1f%b%x1e", &range],
     ) {
-        Ok(output) if output.status.success() => output,
+        Ok(output) if output.success() => output,
         _ => return Vec::new(),
     };
     let text = String::from_utf8_lossy(&output.stdout);
@@ -1754,7 +1755,7 @@ fn write_notes(path: &Path, notes_rel: &str, tag: &str, draft: &Draft) -> Result
     } else {
         draft_notes(tag, draft)
     };
-    std::fs::write(path, body)
+    fcmd_core::fsutil::write_atomic(path, body.as_bytes())
         .map_err(|err| FcmdError::failure(format!("写不了 {notes_rel}：{err}")))
 }
 
@@ -1762,19 +1763,19 @@ fn write_notes(path: &Path, notes_rel: &str, tag: &str, draft: &Draft) -> Result
 // git
 // ---------------------------------------------------------------------------
 
-fn run_git(root: &Path, args: &[&str]) -> Result<Output, FcmdError> {
+fn run_git(root: &Path, args: &[&str]) -> Result<ProcessOutput, FcmdError> {
     Command::new("git")
         .current_dir(root)
         .args(args)
-        .output()
+        .fcmd_output()
         .map_err(|err| FcmdError::precondition(format!("无法执行 git：{err}（发版需要 git）")))
 }
 
-fn stderr_line(output: &Output) -> String {
+fn stderr_line(output: &ProcessOutput) -> String {
     let text = String::from_utf8_lossy(&output.stderr);
     let line = text.lines().next().unwrap_or("").trim();
     if line.is_empty() {
-        format!("退出码 {}", output.status.code().unwrap_or(-1))
+        format!("退出码 {}", output.code.unwrap_or(-1))
     } else {
         line.to_string()
     }
@@ -1783,7 +1784,7 @@ fn stderr_line(output: &Output) -> String {
 /// 未指定 `--remote` 时的默认远端：`cnb`（本仓库群的主远端）> `origin` > 唯一远端。
 fn detect_remote(root: &Path) -> Option<String> {
     let output = run_git(root, &["remote"]).ok()?;
-    if !output.status.success() {
+    if !output.success() {
         return None;
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1800,7 +1801,7 @@ fn detect_remote(root: &Path) -> Option<String> {
 
 fn ensure_git_repo(root: &Path) -> Result<(), FcmdError> {
     let output = run_git(root, &["rev-parse", "--is-inside-work-tree"])?;
-    if output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "true" {
+    if output.success() && String::from_utf8_lossy(&output.stdout).trim() == "true" {
         Ok(())
     } else {
         Err(FcmdError::precondition(format!(
@@ -1812,11 +1813,11 @@ fn ensure_git_repo(root: &Path) -> Result<(), FcmdError> {
 
 fn git_branch(root: &Path) -> Result<String, FcmdError> {
     let symbolic = run_git(root, &["symbolic-ref", "--short", "HEAD"])?;
-    if symbolic.status.success() {
+    if symbolic.success() {
         return Ok(String::from_utf8_lossy(&symbolic.stdout).trim().to_string());
     }
     let detached = run_git(root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
-    if detached.status.success() {
+    if detached.success() {
         return Ok(String::from_utf8_lossy(&detached.stdout).trim().to_string());
     }
     Ok(DEFAULT_BRANCH.to_string())
@@ -1824,7 +1825,7 @@ fn git_branch(root: &Path) -> Result<String, FcmdError> {
 
 fn git_dirty(root: &Path) -> Result<usize, FcmdError> {
     let output = run_git(root, &["status", "--porcelain"])?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(FcmdError::precondition(format!(
             "git status 失败：{}",
             stderr_line(&output)
@@ -1838,7 +1839,7 @@ fn git_dirty(root: &Path) -> Result<usize, FcmdError> {
 
 fn tag_exists(root: &Path, tag: &str) -> Result<bool, FcmdError> {
     let output = run_git(root, &["tag", "-l", tag])?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(FcmdError::precondition(format!(
             "git tag -l 失败：{}",
             stderr_line(&output)
@@ -1851,7 +1852,7 @@ fn tag_exists(root: &Path, tag: &str) -> Result<bool, FcmdError> {
 fn tag_points_head(root: &Path, tag: &str) -> Result<bool, FcmdError> {
     let tag_commit = run_git(root, &["rev-list", "-n", "1", tag])?;
     let head = run_git(root, &["rev-parse", "HEAD"])?;
-    if !tag_commit.status.success() || !head.status.success() {
+    if !tag_commit.success() || !head.success() {
         return Ok(false);
     }
     Ok(String::from_utf8_lossy(&tag_commit.stdout).trim()
@@ -1872,7 +1873,7 @@ fn remote_snapshot(
 ) -> Result<RemoteState, String> {
     let fetch =
         run_git(root, &["fetch", remote, "--tags", "--quiet"]).map_err(|err| err.to_string())?;
-    if !fetch.status.success() {
+    if !fetch.success() {
         return Err(format!(
             "无法从 {remote} 拉取：{}（离线时不要用 --apply）",
             stderr_line(&fetch)
@@ -1890,7 +1891,7 @@ fn remote_snapshot(
         ],
     )
     .map_err(|err| err.to_string())?;
-    if !counts.status.success() {
+    if !counts.success() {
         return Err(format!("远端没有 {upstream}，先把 {branch} 推上去"));
     }
     let text = String::from_utf8_lossy(&counts.stdout);
@@ -1906,7 +1907,7 @@ fn remote_snapshot(
 
     let tags =
         run_git(root, &["ls-remote", "--tags", remote, tag]).map_err(|err| err.to_string())?;
-    if !tags.status.success() {
+    if !tags.success() {
         return Err(format!("无法查询 {remote} 的 tag：{}", stderr_line(&tags)));
     }
     let wanted = format!("refs/tags/{tag}");
@@ -1926,14 +1927,14 @@ fn git_commit(root: &Path, paths: &[String], message: &str) -> Result<bool, Fcmd
         args.push(path.as_str());
     }
     let added = run_git(root, &args)?;
-    if !added.status.success() {
+    if !added.success() {
         return Err(FcmdError::failure(format!(
             "git add 失败：{}",
             stderr_line(&added)
         )));
     }
     let staged = run_git(root, &["diff", "--cached", "--quiet"])?;
-    match staged.status.code() {
+    match staged.code {
         Some(0) => return Ok(false),
         Some(1) => {}
         _ => {
@@ -1944,7 +1945,7 @@ fn git_commit(root: &Path, paths: &[String], message: &str) -> Result<bool, Fcmd
         }
     }
     let committed = run_git(root, &["commit", "-m", message])?;
-    if !committed.status.success() {
+    if !committed.success() {
         return Err(FcmdError::failure(format!(
             "git commit 失败：{}",
             stderr_line(&committed)
@@ -1956,7 +1957,7 @@ fn git_commit(root: &Path, paths: &[String], message: &str) -> Result<bool, Fcmd
 fn git_tag(root: &Path, tag: &str) -> Result<(), FcmdError> {
     let message = format!("release {tag}");
     let output = run_git(root, &["tag", "-a", tag, "-m", &message])?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(FcmdError::failure(format!(
             "git tag 失败：{}",
             stderr_line(&output)
@@ -1968,7 +1969,7 @@ fn git_tag(root: &Path, tag: &str) -> Result<(), FcmdError> {
 fn git_push(root: &Path, remote: &str, branch: &str, tag: &str) -> Result<(), FcmdError> {
     for args in [vec!["push", remote, branch], vec!["push", remote, tag]] {
         let output = run_git(root, &args)?;
-        if !output.status.success() {
+        if !output.success() {
             return Err(FcmdError::failure(format!(
                 "git {} 失败：{}",
                 args.join(" "),
@@ -1979,14 +1980,14 @@ fn git_push(root: &Path, remote: &str, branch: &str, tag: &str) -> Result<(), Fc
     Ok(())
 }
 
-fn run_command(root: &Path, command: &[&str]) -> Result<Output, FcmdError> {
+fn run_command(root: &Path, command: &[&str]) -> Result<ProcessOutput, FcmdError> {
     let Some((program, args)) = command.split_first() else {
         return Err(FcmdError::internal("空的门禁命令"));
     };
     Command::new(program)
         .args(args)
         .current_dir(root)
-        .output()
+        .fcmd_output()
         .map_err(|err| FcmdError::precondition(format!("无法执行 {program}：{err}")))
 }
 
@@ -2014,7 +2015,7 @@ fn write_marker(root: &Path, version: &Version) -> Result<(), FcmdError> {
     let Some(path) = marker_path(root) else {
         return Ok(());
     };
-    std::fs::write(path, format!("{version}\n"))
+    fcmd_core::fsutil::write_atomic(&path, format!("{version}\n").as_bytes())
         .map_err(|err| FcmdError::failure(format!("写不了版本标记：{err}")))
 }
 
@@ -3235,9 +3236,9 @@ fn validate_sdist(root: &Path, tarball: &Path) -> Result<(), FcmdError> {
         .arg("-tzf")
         .arg(tarball)
         .current_dir(root)
-        .output()
+        .fcmd_output()
         .map_err(|err| FcmdError::precondition(format!("无法执行 tar：{err}")))?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(FcmdError::failure("sdist 不是可读的 tar.gz"));
     }
     let listing = String::from_utf8_lossy(&output.stdout);
@@ -3408,9 +3409,9 @@ fn host_triple(root: &Path) -> Result<String, FcmdError> {
     let output = Command::new("rustc")
         .arg("-vV")
         .current_dir(root)
-        .output()
+        .fcmd_output()
         .map_err(|err| FcmdError::precondition(format!("无法执行 rustc：{err}")))?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(FcmdError::failure("rustc -vV 失败"));
     }
     String::from_utf8_lossy(&output.stdout)
@@ -3423,10 +3424,10 @@ fn ensure_python_313(root: &Path) -> Result<PathBuf, FcmdError> {
     if let Ok(output) = Command::new("uv")
         .args(["python", "find", "3.13"])
         .current_dir(root)
-        .output()
+        .fcmd_output()
     {
         let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if output.status.success() && !path.is_empty() {
+        if output.success() && !path.is_empty() {
             return Ok(PathBuf::from(path));
         }
     }
@@ -3437,10 +3438,10 @@ fn ensure_python_313(root: &Path) -> Result<PathBuf, FcmdError> {
     let output = Command::new("uv")
         .args(["python", "find", "3.13"])
         .current_dir(root)
-        .output()
+        .fcmd_output()
         .map_err(|err| FcmdError::precondition(format!("无法执行 uv：{err}")))?;
     let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if output.status.success() && !path.is_empty() {
+    if output.success() && !path.is_empty() {
         Ok(PathBuf::from(path))
     } else {
         Err(FcmdError::failure("uv 找不到 Python 3.13"))
@@ -3732,7 +3733,7 @@ fn env_value(name: &str) -> Option<String> {
 
 fn git_remote_url(root: &Path, remote: &str) -> Result<String, FcmdError> {
     let output = run_git(root, &["remote", "get-url", remote])?;
-    if !output.status.success() {
+    if !output.success() {
         return Err(FcmdError::precondition(format!(
             "读不到远端 {remote}：{}",
             stderr_line(&output)
@@ -4117,14 +4118,14 @@ fn http_request_full(
         .arg("--config")
         .arg(&config)
         .current_dir(root)
-        .output()
+        .fcmd_output()
         .map_err(|err| FcmdError::precondition(format!("无法执行 curl：{err}")))?;
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    if !output.status.success() {
+    if !output.success() {
         let _ = fs::remove_dir_all(&dir);
         return Err(FcmdError::failure(format!(
             "curl 失败（{}）：{stderr}",
-            output.status.code().unwrap_or(-1)
+            output.code.unwrap_or(-1)
         )));
     }
     let meta = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -4410,12 +4411,16 @@ fn command_available(name: &str) -> bool {
             .unwrap_or(false)
 }
 
-fn run_checked(root: &Path, command: &mut Command, label: &str) -> Result<Output, FcmdError> {
+fn run_checked(
+    root: &Path,
+    command: &mut Command,
+    label: &str,
+) -> Result<ProcessOutput, FcmdError> {
     let output = command
         .current_dir(root)
-        .output()
+        .fcmd_output()
         .map_err(|err| FcmdError::precondition(format!("无法执行 {label}：{err}")))?;
-    if output.status.success() {
+    if output.success() {
         return Ok(output);
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -4436,7 +4441,7 @@ fn run_checked(root: &Path, command: &mut Command, label: &str) -> Result<Output
         .join("\n");
     Err(FcmdError::failure(format!(
         "{label} 失败（退出码 {}）\n{tail}",
-        output.status.code().unwrap_or(-1)
+        output.code.unwrap_or(-1)
     )))
 }
 

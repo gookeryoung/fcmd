@@ -1375,7 +1375,7 @@ fn prepare(root: &Path, dir: Option<&Path>, force: bool) -> Result<InitReport, F
             report.kept.push(display_path(root, &path));
             continue;
         }
-        std::fs::write(&path, body)
+        fcmd_core::fsutil::write_atomic(&path, body.as_bytes())
             .map_err(|err| FcmdError::failure(format!("无法写入 {}：{err}", path.display())))?;
         report.created.push(display_path(root, &path));
     }
@@ -1466,7 +1466,7 @@ fn create_draft(
         .filter(|text| !text.trim().is_empty())
         .unwrap_or_else(|| TEMPLATE_BODY.to_string());
     let body = render_template(&template, &number, &title, date.as_deref());
-    std::fs::write(&path, body)
+    fcmd_core::fsutil::write_atomic(&path, body.as_bytes())
         .map_err(|err| FcmdError::failure(format!("无法写入 {}：{err}", path.display())))?;
 
     Ok(NewReport {

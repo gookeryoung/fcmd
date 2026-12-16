@@ -456,7 +456,7 @@ fn read_text_lines(path: &Path) -> Option<Vec<String>> {
     if bytes.iter().take(8192).any(|byte| *byte == 0) {
         return None;
     }
-    let text = String::from_utf8_lossy(&bytes);
+    let text = String::from_utf8(bytes).ok()?;
     Some(
         text.lines()
             .take(MAX_LINES_PER_FILE)
@@ -535,6 +535,16 @@ mod tests {
         let file = dir.join("bin.dat");
         fs::create_dir_all(&dir).unwrap();
         fs::write(&file, b"a\0b").unwrap();
+        assert!(read_text_lines(&file).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_text_lines_skips_invalid_utf8() {
+        let dir = std::env::temp_dir().join(format!("fcmd-search-utf8-{}", std::process::id()));
+        let file = dir.join("gbk.txt");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&file, b"ok\n\xFF\xFE\n").unwrap();
         assert!(read_text_lines(&file).is_none());
         let _ = fs::remove_dir_all(&dir);
     }

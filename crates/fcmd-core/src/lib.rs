@@ -7,7 +7,9 @@
 pub mod config;
 pub mod context;
 pub mod error;
+pub mod fsutil;
 pub mod output;
+pub mod process;
 pub mod runtime;
 pub mod style;
 
