@@ -510,8 +510,14 @@ fn write_table(
     {
         text = text.replace("\r\n", "\n").replace('\n', "\r\n");
     }
-    fcmd_core::fsutil::write_atomic(path, text)
-        .map_err(|err| FcmdError::failure(format!("无法写入 {}：{err}", path.display())))
+    fcmd_core::fsutil::write_atomic(path, text).map_err(|err| {
+        let message = format!("无法写入 {}：{err}", path.display());
+        if err.is_symlink_precondition() {
+            FcmdError::precondition(message).with_hint("检查目标路径的符号链接后重试")
+        } else {
+            FcmdError::failure(message)
+        }
+    })
 }
 
 fn write_record(out: &mut String, fields: &[String]) {

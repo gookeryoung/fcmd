@@ -3,7 +3,7 @@
 规格编号：S0005
 来源代码：`crates/fcmd-cli/src/tools/doctor.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-cli/src/tools/config.rs`、`crates/fcmd-cli/src/tools/completions.rs`、`crates/fcmd-cli/src/tools/list.rs`、`crates/fcmd-cli/src/tools/info.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)
+相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
@@ -184,7 +184,8 @@ scope = "build"
 ```
 
 - `get` 在键未设置时退出 3；`unset` 对不存在的键返回 `removed:false` 且退出 0（幂等）；
-- `set` 的取值非法退出 4；写入前会重新解析整份文件，注释与键顺序保留；
+- `set` 的取值非法退出 4；写入前会重新解析整份文件，注释与键顺序保留；写入复用 `fcmd_core::textfile`
+  的 BOM / 换行探测与 `fsutil::write_atomic` 的原子替换和符号链接跟随（[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)），行为与字段不变；
 - 配置文件解析失败时，除 `doctor` / `config` 外的命令退出 3，并在 `--json` 下给出 `kind:"precondition"`；
 - `doctor` / `config` 自身不读配置默认值（否则坏配置会让修复入口也起不来），需要 JSON 时显式 `--json`；
 - 错误码：`config.invalid-value`（`set` 取值非法）、`config.invalid-toml`（配置文件语法错误）、`config.unknown-key`（配置文件出现未知键）、`config.key-unset`（`get` 的键未设置）、`config.read-failed`（读配置失败）、`config.write-failed`（写配置失败）。

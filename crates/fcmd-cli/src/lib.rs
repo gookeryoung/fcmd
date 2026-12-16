@@ -152,6 +152,9 @@ pub enum Commands {
     #[cfg(feature = "tool-which")]
     #[command(visible_aliases = ["wch"])]
     Which(tools::which::WhichArgs),
+    /// 管理项目 .env 环境变量：列出、读取、设置、删除、导出与校验
+    #[cfg(feature = "tool-env")]
+    Env(tools::env::EnvArgs),
     /// 读写 $FCMD_HOME/config.toml
     #[cfg(feature = "tool-config")]
     Config(tools::config::ConfigArgs),
@@ -232,6 +235,8 @@ impl Commands {
             Self::Which(_) => tools::which::NAME,
             #[cfg(feature = "tool-config")]
             Self::Config(_) => tools::config::NAME,
+            #[cfg(feature = "tool-env")]
+            Self::Env(_) => tools::env::NAME,
             #[cfg(feature = "tool-completions")]
             Self::Completions(_) => tools::completions::NAME,
             Self::Info(_) => tools::info::NAME,
@@ -427,6 +432,8 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Which(args) => tools::which::run(&ctx, args),
         #[cfg(feature = "tool-config")]
         Commands::Config(args) => tools::config::run(&ctx, args),
+        #[cfg(feature = "tool-env")]
+        Commands::Env(args) => tools::env::run(&ctx, args),
         #[cfg(feature = "tool-completions")]
         Commands::Completions(args) => tools::completions::run(&ctx, args),
         Commands::Info(args) => tools::info::run(&ctx, args),

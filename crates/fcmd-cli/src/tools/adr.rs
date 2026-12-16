@@ -1390,9 +1390,16 @@ fn prepare(root: &Path, dir: Option<&Path>, force: bool) -> Result<InitReport, F
             continue;
         }
         fcmd_core::fsutil::write_atomic(&path, body.as_bytes()).map_err(|err| {
-            FcmdError::failure(format!("无法写入 {}：{err}", path.display()))
-                .with_code("adr.write-failed")
-                .with_hint("检查目标目录权限与占用后重试")
+            let message = format!("无法写入 {}：{err}", path.display());
+            if err.is_symlink_precondition() {
+                FcmdError::precondition(message)
+                    .with_code("adr.write-failed")
+                    .with_hint("检查目标路径的符号链接后重试")
+            } else {
+                FcmdError::failure(message)
+                    .with_code("adr.write-failed")
+                    .with_hint("检查目标目录权限与占用后重试")
+            }
         })?;
         report.created.push(display_path(root, &path));
     }
@@ -1491,9 +1498,16 @@ fn create_draft(
         .unwrap_or_else(|| TEMPLATE_BODY.to_string());
     let body = render_template(&template, &number, &title, date.as_deref());
     fcmd_core::fsutil::write_atomic(&path, body.as_bytes()).map_err(|err| {
-        FcmdError::failure(format!("无法写入 {}：{err}", path.display()))
-            .with_code("adr.write-failed")
-            .with_hint("检查目标目录权限与占用后重试")
+        let message = format!("无法写入 {}：{err}", path.display());
+        if err.is_symlink_precondition() {
+            FcmdError::precondition(message)
+                .with_code("adr.write-failed")
+                .with_hint("检查目标路径的符号链接后重试")
+        } else {
+            FcmdError::failure(message)
+                .with_code("adr.write-failed")
+                .with_hint("检查目标目录权限与占用后重试")
+        }
     })?;
 
     Ok(NewReport {

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::context::ColorMode;
 use crate::error::FcmdError;
+use crate::textfile::TextFile;
 
 pub const CONFIG_FILE: &str = "config.toml";
 
@@ -142,21 +143,35 @@ pub fn edit(home: &Path, change: Change<'_>) -> Result<Config, FcmdError> {
         }
     };
 
-    let has_bom = original.starts_with('\u{feff}');
-    let body = original.strip_prefix('\u{feff}').unwrap_or(&original);
-    let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
-    let updated_body = match change {
+    let mut doc = TextFile::parse(&original);
+    match change {
         Change::Set { key, value } => {
             let rendered = render_value(key, value)?;
-            set_line(body, key.as_str(), &rendered, eol)
+            let target = key.as_str();
+            let line = format!("{target} = {rendered}");
+            let mut out = Vec::with_capacity(doc.lines.len() + 1);
+            let mut replaced = false;
+            for existing in &doc.lines {
+                if line_key(existing) == Some(target) {
+                    if !replaced {
+                        out.push(line.clone());
+                        replaced = true;
+                    }
+                    continue;
+                }
+                out.push(existing.clone());
+            }
+            if !replaced {
+                out.push(line);
+            }
+            doc.lines = out;
         }
-        Change::Unset { key } => remove_line(body, key.as_str(), eol),
-    };
-    let updated = if has_bom {
-        format!("\u{feff}{updated_body}")
-    } else {
-        updated_body
-    };
+        Change::Unset { key } => {
+            let target = key.as_str();
+            doc.lines.retain(|line| line_key(line) != Some(target));
+        }
+    }
+    let updated = doc.render();
 
     // 先校验再写：用户手写的坏文件不能因为一次 set 变得更坏。
     let config = parse(&path, &updated)?;
@@ -218,43 +233,6 @@ fn line_key(line: &str) -> Option<&str> {
         return None;
     }
     Some(key)
-}
-
-fn set_line(text: &str, key: &str, rendered: &str, eol: &str) -> String {
-    let mut out = Vec::new();
-    let mut replaced = false;
-    for line in text.lines() {
-        if line_key(line) == Some(key) {
-            if !replaced {
-                out.push(format!("{key} = {rendered}"));
-                replaced = true;
-            }
-            continue;
-        }
-        out.push(line.to_string());
-    }
-    if !replaced {
-        out.push(format!("{key} = {rendered}"));
-    }
-    join_lines(out, eol)
-}
-
-fn remove_line(text: &str, key: &str, eol: &str) -> String {
-    let out: Vec<String> = text
-        .lines()
-        .filter(|line| line_key(line) != Some(key))
-        .map(str::to_string)
-        .collect();
-    join_lines(out, eol)
-}
-
-fn join_lines(lines: Vec<String>, eol: &str) -> String {
-    if lines.is_empty() {
-        return String::new();
-    }
-    let mut text = lines.join(eol);
-    text.push_str(eol);
-    text
 }
 
 #[cfg(test)]

@@ -1,9 +1,9 @@
 # S0003 文本与数据工具契约
 
 规格编号：S0003
-来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`
+来源代码：`crates/fcmd-cli/src/tools/code.rs`、`crates/fcmd-cli/src/tools/regex.rs`、`crates/fcmd-cli/src/tools/toml.rs`、`crates/fcmd-cli/src/tools/yaml.rs`、`crates/fcmd-cli/src/tools/env.rs`、`crates/fcmd-cli/src/tools/path.rs`、`crates/fcmd-cli/src/tools/stat.rs`、`crates/fcmd-cli/src/tools/wc.rs`、`crates/fcmd-cli/src/tools/csv.rs`、`crates/fcmd-cli/src/tools/diff.rs`、`crates/fcmd-cli/src/tools/id.rs`、`crates/fcmd-cli/src/tools/date.rs`、`crates/fcmd-cli/src/tools/conv.rs`、`crates/fcmd-cli/src/tools/case.rs`、`crates/fcmd-cli/src/tools/text.rs`、`crates/fcmd-cli/src/tools/math.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)
+相关 ADR：[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
@@ -76,6 +76,43 @@
 - `to-json` 文本模式输出缩进的 JSON；`get` 文本模式对标量输出原值，对数组 / 对象输出缩进 JSON；
 - `validate` 只校验语法，成功时 `valid:true`；文件读不到退出 1，YAML 语法错误或多文档输入退出 4；
 - 错误码：`yaml.invalid-syntax`（语法错误）、`yaml.invalid-key`（空路径 / 空段 / 非数组下标 / 键非标量）、`yaml.missing-key`（键不存在或中途不可索引）、`yaml.index-out-of-range`（数组下标越界）、`yaml.duplicate-key`（映射键转换后重复）、`yaml.not-mapping`（顶层不是映射）、`yaml.non-finite-number`（非有限数字无法转 JSON）、`yaml.unsupported-number`（不支持的 YAML 数字）。
+
+### `env`
+
+管理项目 `.env` 文件；`-f` / `--file` 是全局参数，缺省 `.env`，放在子命令前后都可以，不接受 `-`。
+只写指定的 `.env`，不写 shell rc、`/etc/environment` 或 Windows 注册表。
+
+子命令：`list [--show-values]` / `get <KEY>` / `set <KEY> <VALUE> [--stdin] [--dry-run]` /
+`unset <KEY> [--dry-run]` / `export [--shell bash|powershell]` / `check [--template <PATH>]`。
+
+dotenv 安全子集：空行、`#` 注释、可选 `export ` 前缀、`KEY=VALUE`、单双引号与基本转义
+（双引号内 `\\` / `\"` / `\'` / `\t`）；`${VAR}` 与 `$(...)` 按字面读取与保存，不插值、不执行。
+键名必须匹配 `[A-Za-z_][A-Za-z0-9_]*`，值不能包含换行、回车或 NUL；非法行 / 键 / 值退出 4，
+非法行带行号。重复键读取时后出现者生效（`list` / `export` / `check` 按首次出现顺序）；
+`set` 折叠为一行并保留首行 `export ` 前缀，`unset` 删除所有出现；写回按需加双引号，
+保留原 BOM、CRLF / LF、注释、空行、键顺序与结尾换行；新文件 LF、无 BOM，Unix 新文件尽力设为 0600；
+写盘走 `write_atomic` 并跟随符号链接写真实目标。
+
+- `list`：文本每行一个键名，`--show-values` 输出 `KEY=value`；JSON 为 `action` / `file` / `exists` / `entries`，
+  条目默认只有 `key`，`--show-values` 才多 `value`；文件不存在也算成功（`exists:false`、空数组）。
+- `get`：文本输出裸值；JSON 为 `action` / `file` / `key` / `value`；文件或键不存在退出 3
+  （`env.missing-file` / `env.missing-key`）。
+- `set`：文本输出 `已设置 KEY` 且不回显值；JSON 为 `action` / `file` / `key` / `changed`
+  （`--dry-run` 多 `dry_run:true`）；值未变化时 `changed:false` 且不写盘；父目录或文件不存在时创建；
+  `--stdin` 原样读标准输入（不剥尾换行，`echo` 带来的换行按非法值退出 4）。
+- `unset`：幂等；JSON 为 `action` / `file` / `key` / `removed`（`--dry-run` 多 `dry_run:true`）；
+  文件不存在不创建文件并返回 `removed:false`。
+- `export`：只读；缺省 shell 在 Windows 为 `powershell`、其他为 `bash`；输出 `export KEY='...'`
+  或 `$env:KEY = '...'`（单引号分别转义为 `'\''` / `''`）；JSON 为 `action` / `file` / `shell` / `script`；
+  文件不存在退出 3。
+- `check`：只读；无模板只校验语法，JSON 为 `action` / `file` / `template`（`null`）/ `missing` / `extra`；
+  有模板时按模板键集合比对，缺键退出 5、`error.kind="check_failed"`、`error.code="env.missing-keys"`，
+  `error.details` 与成功 `data` 同形，`extra` 只报告不失败；模板不存在退出 3（`env.template-missing`）。
+- `--dry-run` 只输出计划：不建文件、不建父目录、不改权限；`data` 带 `dry_run:true`。
+- 错误码：`env.invalid-key` / `env.invalid-value` / `env.invalid-line` / `env.invalid-utf8`（退出 4）；
+  `env.missing-file` / `env.missing-key` / `env.template-missing`（退出 3）；
+  `env.write-failed` 在符号链接成环或无法解析时退出 3、其他写盘失败退出 1；
+  `env.read-failed` 在读取遇到符号链接环时退出 3、其他读取失败退出 1；`env.missing-keys`（退出 5）。
 
 ### `path`
 

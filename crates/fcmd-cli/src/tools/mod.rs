@@ -32,6 +32,8 @@ pub mod date;
 pub mod diff;
 #[cfg(feature = "tool-doctor")]
 pub mod doctor;
+#[cfg(feature = "tool-env")]
+pub mod env;
 #[cfg(any(feature = "tool-search", feature = "tool-diff"))]
 pub(crate) mod fnmatch;
 #[cfg(feature = "tool-git")]

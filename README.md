@@ -47,6 +47,7 @@ sh install.sh
 | `fcmd regex` | 正则匹配、查找、替换与分割（文本或标准输入） |
 | `fcmd toml` | TOML 取值、顶层键、JSON 格式化与语法校验 |
 | `fcmd yaml` | YAML 取值、顶层键、JSON 转换与语法校验 |
+| `fcmd env` | 项目 `.env` 环境变量：列出 / 读取 / 设置 / 删除 / 导出当前会话 / 模板校验；默认不回显值，支持 `--stdin` 与 `--dry-run` |
 | `fcmd path` | 路径拼接、规范化、相对化、拆分与差异比较 |
 | `fcmd search` | 按文件名 glob 或内容正则递归搜索，默认跳过常见缓存目录 |
 | `fcmd rename` | 批量重命名文件名主干：正则替换、插入、大小写；`--dry-run`（别名 `--preview`）可预演 |
@@ -96,6 +97,31 @@ if result.ok:
 else:
     print(result.error.kind, result.error.message)
 ```
+
+## WSL 与 `uvx fcmd` 配置
+
+```bash
+# fcmd 自身配置：WSL 缺省写 Linux 侧 ~/.fcmd/config.toml，与 Windows 侧独立
+uvx fcmd config set output json
+
+# 与 Windows 共用配置：显式指向挂载盘（对应 C:\Users\<user>\.fcmd）
+export FCMD_HOME=/mnt/c/Users/<user>/.fcmd
+uvx fcmd config set color never
+
+# 项目在 /mnt/f/... 时直接改项目 .env；保留原有 CRLF / BOM / 注释 / 键顺序
+cd /mnt/f/proj
+uvx fcmd env set API_BASE http://localhost:8080
+printf '%s' "$SECRET" | uvx fcmd env set API_KEY --stdin
+
+# 只对当前 shell 会话生效（不写 ~/.bashrc）
+eval "$(uvx fcmd env export --shell bash)"
+```
+
+- `FCMD_HOME` 只认环境变量（缺省 `~/.fcmd`），fcmd 不自动探测 WSL，也不翻译 `/mnt/<盘>` 与 `C:\`
+  路径；两个系统默认各有一份独立配置，共用时必须显式设置同一个 `FCMD_HOME`。
+- `env` 只改项目 `.env`，不写 shell rc、`/etc/environment` 或 Windows 注册表；`--stdin` 不剥尾换行，
+  请用 `printf '%s'` 避免 `echo` 追加换行。
+- DrvFs 上的权限复制与 `0600` 尽力而为；`.env` 或 `config.toml` 是符号链接时写真实目标并保留链接本身。
 
 ## 开发
 

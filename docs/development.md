@@ -154,3 +154,17 @@ fcmd config unset output
 
 优先级：CLI 参数 > 环境变量 > 配置文件 > 内置默认。配置文件写坏时，
 除 `doctor` / `config` 外的命令退出 3——`doctor` 报告问题，`fcmd config` 用来修。
+
+## 10. WSL 手动验收（ADR 0030）
+
+共享盘验收步骤（在 `/mnt/<盘>` 可访问的 WSL 发行版里执行）：
+
+1. 用 `uvx --from ./dist/fcmd-<ver>-cp310-abi3-manylinux...whl fcmd` 在 `/mnt/<盘>` 上对含 BOM + CRLF 的 `.env` 执行 `env set` / `unset`，再从 Windows 侧读取文件字节，确认 BOM、CRLF、注释与键顺序保留；
+2. 设置 `FCMD_HOME=/mnt/c/Users/<user>/.fcmd`，在 WSL 与 Windows 两侧交替执行 `config set` / `config get`，确认互读同一份 `config.toml` 且格式保留；
+3. 在 WSL 执行 `eval "$(uvx fcmd env export --shell bash)"`，确认只影响当前 shell，且没有任何 shell rc 或注册表被改写。
+
+2026-12-16 记录（Ubuntu 24.04 WSL2，`rustc 1.100.1` / `cargo 1.100.1`）：当前环境中 `/mnt/c` 与 `/mnt/f`
+是空的挂载占位目录，无法执行上面的 DrvFs 共享盘与 wheel 验收；改将源码快照复制到 WSL 内 `/tmp/fcmd-src`
+运行 `cargo test -p fcmd-core --lib`（69 个单元测试，含 Unix 符号链接跟随 / 悬空链接 / 环 / 8 层与 9 层链）
+与 `cargo test -p fcmd-cli --test cli_e2e env_`（10 个 `env` E2E，含 Unix 新文件 `0600`、符号链接保留与环 / 超层退出 3），
+全部通过。待有可访问 `/mnt/<盘>` 的环境时补做上面三步的实机记录。

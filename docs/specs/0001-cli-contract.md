@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/adr.rs`、`crates/fcmd-cli/src/tools/check.rs`、`crates/fcmd-cli/src/tools/bump.rs`、`crates/fcmd-cli/src/tools/release.rs`、`crates/fcmd-cli/src/tools/git.rs`、`crates/fcmd-cli/src/tools/toolchain.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-16
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -31,6 +31,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `which` | 文件 | 跨平台查找可执行命令路径 | P1 |
 | `code` | 数据 | Base64 / Hex / URL / HTML / ROT13 编解码 | P1 |
 | `csv` | 数据 | CSV 预览、JSON 双向转换、列筛选与多文件合并 | P1 |
+| `env` | 数据 | 项目 `.env` 环境变量：列出 / 读取 / 设置 / 删除 / 导出当前会话 / 模板校验 | P1 |
 | `id` | 数据 | UUID v1/v4、UTC 时间戳与随机字母数字串 | P1 |
 | `json` | 数据 | 校验、格式化、压缩 JSON | P0 |
 | `toml` | 数据 | TOML 取值、顶层键、JSON 格式化与语法校验 | P1 |
@@ -88,8 +89,13 @@ fcmd [全局开关] <工具> [工具参数]
 
 ## 写盘与外部命令
 
-- 配置、CSV、ADR 与 release 状态文件的整文件改写走同目录临时文件 + 同步落盘 + 原子替换；
+- 配置、环境变量、CSV、ADR 与 release 状态文件的整文件改写走同目录临时文件 + 同步落盘 + 原子替换；
   失败时清理临时文件，保留目标原有权限、BOM 与换行风格（Windows 目标为目录时直接失败）。
+- 整文件写在替换前解析目标路径上的符号链接（最多 8 层）：在真实目标同目录建临时文件并替换，
+  保留链接本身；链接成环或无法解析退出 3。`config` 与 `env` 共用 `fcmd_core::textfile` 的
+  BOM / 换行探测与逐行拼接，`env` 写前重新解析整份文件、坏行不落盘；Unix 上新 `.env` 尽力设为 0600。
+- WSL / DrvFs 边界：`FCMD_HOME` 只认环境变量（缺省 `~/.fcmd`），不自动探测 WSL，
+  不翻译 `/mnt/<盘>` 与 `C:\` 路径；权限复制与 `0600` 在 DrvFs 上尽力而为，不提供跨系统文件锁。
 - CLI 调用的外部命令（git、curl、tar、构建工具等）统一经 `fcmd_core::process`：
   stdin 固定关闭，默认 300 秒超时，超时即终止并返回可读的失败说明，不等待交互输入。
 
@@ -109,6 +115,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `bump` | 执行 | `--dry-run` | 默认 |
 | `release` | 预演 | 默认即预演；`--publish --dry-run` 预览发布步骤 | `--apply` |
 | `git clean` | 执行 | `--dry-run` | 默认 |
+| `env set` / `env unset` | 执行 | `--dry-run` | 默认 |
 
 - 一义一名：`--dry-run` 不得表示执行，`--apply` 只表示从预演转入执行；
   `--force` 不承担确认语义（`bump --force` 仍是「允许同版本 / 降级」）。
@@ -192,7 +199,7 @@ fcmd [全局开关] <工具> [工具参数]
 
 | 规格 | 内容 | 覆盖工具 |
 | --- | --- | --- |
-| [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`regex`、`toml`、`yaml`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`date`、`conv`、`case`、`text`、`math` |
+| [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`regex`、`toml`、`yaml`、`env`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`date`、`conv`、`case`、`text`、`math` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具 | `hash`、`json`、`which`、`search`、`rename`、`git` |
 | [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`check`、`bump`、`release`、`toolchain`、`config`、`completions`、`info`、`tools`、`schema` |
 

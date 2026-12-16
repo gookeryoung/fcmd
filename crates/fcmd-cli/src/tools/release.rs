@@ -1275,8 +1275,14 @@ where
     if updated == text {
         return Ok(false);
     }
-    fcmd_core::fsutil::write_atomic(&path, updated.as_bytes())
-        .map_err(|err| FcmdError::failure(format!("写不了 {rel}：{err}")))?;
+    fcmd_core::fsutil::write_atomic(&path, updated.as_bytes()).map_err(|err| {
+        let message = format!("写不了 {rel}：{err}");
+        if err.is_symlink_precondition() {
+            FcmdError::precondition(message).with_hint("检查目标路径的符号链接后重试")
+        } else {
+            FcmdError::failure(message)
+        }
+    })?;
     Ok(true)
 }
 
@@ -1764,8 +1770,14 @@ fn write_notes(path: &Path, notes_rel: &str, tag: &str, draft: &Draft) -> Result
     } else {
         draft_notes(tag, draft)
     };
-    fcmd_core::fsutil::write_atomic(path, body.as_bytes())
-        .map_err(|err| FcmdError::failure(format!("写不了 {notes_rel}：{err}")))
+    fcmd_core::fsutil::write_atomic(path, body.as_bytes()).map_err(|err| {
+        let message = format!("写不了 {notes_rel}：{err}");
+        if err.is_symlink_precondition() {
+            FcmdError::precondition(message).with_hint("检查目标路径的符号链接后重试")
+        } else {
+            FcmdError::failure(message)
+        }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -2024,8 +2036,14 @@ fn write_marker(root: &Path, version: &Version) -> Result<(), FcmdError> {
     let Some(path) = marker_path(root) else {
         return Ok(());
     };
-    fcmd_core::fsutil::write_atomic(&path, format!("{version}\n").as_bytes())
-        .map_err(|err| FcmdError::failure(format!("写不了版本标记：{err}")))
+    fcmd_core::fsutil::write_atomic(&path, format!("{version}\n").as_bytes()).map_err(|err| {
+        let message = format!("写不了版本标记：{err}");
+        if err.is_symlink_precondition() {
+            FcmdError::precondition(message).with_hint("检查目标路径的符号链接后重试")
+        } else {
+            FcmdError::failure(message)
+        }
+    })
 }
 
 fn clear_marker(root: &Path) {

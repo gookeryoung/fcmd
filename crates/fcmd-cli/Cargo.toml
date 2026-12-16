@@ -29,6 +29,7 @@ full = [
   "tool-date",
   "tool-diff",
   "tool-doctor",
+  "tool-env",
   "tool-git",
   "tool-hash",
   "tool-id",
@@ -59,6 +60,7 @@ tool-csv = []
 tool-date = []
 tool-diff = []
 tool-doctor = []
+tool-env = []
 tool-git = []
 tool-hash = []
 tool-id = ["dep:getrandom"]
