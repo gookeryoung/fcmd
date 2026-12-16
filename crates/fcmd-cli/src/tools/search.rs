@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
-use regex_lite::Regex;
+use regex_lite::RegexBuilder;
 use serde_json::json;
 
 use super::fnmatch::glob_match;
@@ -69,13 +69,34 @@ pub struct NameArgs {
 
 #[derive(Debug, Args)]
 pub struct ContentArgs {
-    /// 搜索根目录
+    /// 搜索根目录或单个文件
     pub directory: PathBuf,
     /// 内容正则
     pub pattern: String,
     /// 限定扩展名（如 .py；也接受 py）
     #[arg(long)]
     pub extension: Option<String>,
+    /// 只搜索文件名（含路径时按相对路径）匹配该 glob 的文件
+    #[arg(long, value_name = "GLOB")]
+    pub glob: Option<String>,
+    /// 排除文件名或任一路径分量匹配该 glob 的文件（可重复）
+    #[arg(long, value_name = "GLOB")]
+    pub exclude: Vec<String>,
+    /// 正则与 glob 都忽略大小写
+    #[arg(long)]
+    pub ignore_case: bool,
+    /// 只列出包含匹配的文件（每个文件一条）
+    #[arg(long, conflicts_with = "context")]
+    pub files_only: bool,
+    /// 每处匹配带前后各 N 行上下文
+    #[arg(
+        short = 'C',
+        long = "context",
+        value_name = "N",
+        default_value_t = 0,
+        conflicts_with = "files_only"
+    )]
+    pub context: usize,
     /// 最多返回多少条（0 表示不限）
     #[arg(long, default_value_t = 0)]
     pub limit: usize,
@@ -89,6 +110,14 @@ struct Hit {
     path: PathBuf,
     line: usize,
     text: String,
+    before: Vec<String>,
+    after: Vec<String>,
+}
+
+#[derive(Debug, Default)]
+struct ContentStats {
+    scanned: usize,
+    skipped: usize,
 }
 
 pub fn run(ctx: &Ctx, args: &SearchArgs) -> ToolResult {
@@ -100,10 +129,10 @@ pub fn run(ctx: &Ctx, args: &SearchArgs) -> ToolResult {
 }
 
 fn run_name(printer: &Printer, args: &NameArgs) -> ToolResult {
-    ensure_directory(&args.directory)?;
+    let single_file = ensure_input(&args.directory)?;
     let case_sensitive = args.case_sensitive || !cfg!(windows);
     let mut matches = Vec::new();
-    walk(&args.directory, &mut |path, is_dir| {
+    walk_target(&args.directory, single_file, &mut |path, is_dir| {
         if is_dir && !args.include_dirs {
             return;
         }
@@ -150,20 +179,36 @@ fn run_name(printer: &Printer, args: &NameArgs) -> ToolResult {
 }
 
 fn run_content(printer: &Printer, args: &ContentArgs) -> ToolResult {
-    ensure_directory(&args.directory)?;
-    let regex = Regex::new(&args.pattern)
+    let single_file = ensure_input(&args.directory)?;
+    let mut builder = RegexBuilder::new(&args.pattern);
+    builder.case_insensitive(args.ignore_case);
+    let regex = builder
+        .build()
         .map_err(|err| FcmdError::data(format!("正则表达式错误: {err}")))?;
     let extension = args
         .extension
         .as_deref()
         .map(normalize_extension)
         .filter(|value| !value.is_empty());
+    let case_sensitive = !args.ignore_case;
 
     let mut hits = Vec::new();
-    walk(&args.directory, &mut |path, is_dir| {
+    let mut matched_files: Vec<PathBuf> = Vec::new();
+    let mut stats = ContentStats::default();
+    walk_target(&args.directory, single_file, &mut |path, is_dir| {
         if is_dir || !path.is_file() {
             return;
         }
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let relative = if single_file {
+            name.clone()
+        } else {
+            relative_posix(&args.directory, path)
+        };
         if let Some(extension) = &extension
             && path
                 .extension()
@@ -173,36 +218,126 @@ fn run_content(printer: &Printer, args: &ContentArgs) -> ToolResult {
         {
             return;
         }
+        if let Some(pattern) = &args.glob
+            && !includes_glob(pattern, &name, &relative, case_sensitive)
+        {
+            return;
+        }
+        if args
+            .exclude
+            .iter()
+            .any(|pattern| excludes_glob(pattern, &name, &relative, case_sensitive))
+        {
+            return;
+        }
         let Some(lines) = read_text_lines(path) else {
+            stats.skipped += 1;
             return;
         };
+        stats.scanned += 1;
         for (index, line) in lines.iter().enumerate() {
             if regex.is_match(line) {
+                if args.files_only {
+                    matched_files.push(path.to_path_buf());
+                    break;
+                }
+                let before_start = index.saturating_sub(args.context);
+                let before = if args.context > 0 {
+                    lines[before_start..index].to_vec()
+                } else {
+                    Vec::new()
+                };
+                let after_end = (index + 1 + args.context).min(lines.len());
+                let after = if args.context > 0 {
+                    lines[index + 1..after_end].to_vec()
+                } else {
+                    Vec::new()
+                };
                 hits.push(Hit {
                     path: path.to_path_buf(),
                     line: index + 1,
                     text: line.clone(),
+                    before,
+                    after,
                 });
             }
         }
     });
     hits.sort_by_key(|hit| path_key(&hit.path));
+    matched_files.sort_by_key(|path| path_key(path));
+
+    if args.files_only {
+        let total = matched_files.len();
+        let shown = take_limit(&matched_files, args.limit);
+        if printer.is_json() {
+            if args.count {
+                printer.data(&json!({
+                    "action": "content",
+                    "files_only": true,
+                    "total": total,
+                    "scanned": stats.scanned,
+                    "skipped": stats.skipped,
+                }));
+                return Ok(());
+            }
+            let paths: Vec<String> = shown.iter().map(|path| path_key(path)).collect();
+            printer.data(&json!({
+                "action": "content",
+                "files_only": true,
+                "matches": paths,
+                "total": total,
+                "returned": shown.len(),
+                "truncated": shown.len() < total,
+                "scanned": stats.scanned,
+                "skipped": stats.skipped,
+            }));
+            return Ok(());
+        }
+        if args.count {
+            printer.line(total.to_string());
+            return Ok(());
+        }
+        if shown.is_empty() {
+            printer.line("（无匹配）");
+            return Ok(());
+        }
+        for path in shown {
+            printer.line(path_key(path));
+        }
+        if shown.len() < total {
+            printer.line(format!(
+                "（共 {total} 个文件，已显示前 {} 个）",
+                shown.len()
+            ));
+        }
+        return Ok(());
+    }
 
     let total = hits.len();
     let shown = take_limit(&hits, args.limit);
     if printer.is_json() {
         if args.count {
-            printer.data(&json!({ "action": "content", "total": total }));
+            printer.data(&json!({
+                "action": "content",
+                "total": total,
+                "scanned": stats.scanned,
+                "skipped": stats.skipped,
+            }));
             return Ok(());
         }
         let matches: Vec<serde_json::Value> = shown
             .iter()
             .map(|hit| {
-                json!({
+                let mut value = json!({
                     "path": path_key(&hit.path),
                     "line": hit.line,
                     "text": hit.text,
-                })
+                });
+                if args.context > 0 {
+                    value["before"] = json!(hit.before);
+                    value["after"] = json!(hit.after);
+                }
+                value
             })
             .collect();
         printer.data(&json!({
@@ -211,6 +346,8 @@ fn run_content(printer: &Printer, args: &ContentArgs) -> ToolResult {
             "total": total,
             "returned": shown.len(),
             "truncated": shown.len() < total,
+            "scanned": stats.scanned,
+            "skipped": stats.skipped,
         }));
         return Ok(());
     }
@@ -224,7 +361,15 @@ fn run_content(printer: &Printer, args: &ContentArgs) -> ToolResult {
         return Ok(());
     }
     for hit in shown {
-        printer.line(format!("{}:{}:{}", path_key(&hit.path), hit.line, hit.text));
+        let path = path_key(&hit.path);
+        for (offset, text) in hit.before.iter().enumerate() {
+            let line = hit.line - hit.before.len() + offset;
+            printer.line(format!("{path}-{line}-{text}"));
+        }
+        printer.line(format!("{path}:{}:{}", hit.line, hit.text));
+        for (offset, text) in hit.after.iter().enumerate() {
+            printer.line(format!("{path}-{}-{text}", hit.line + 1 + offset));
+        }
     }
     if shown.len() < total {
         printer.line(format!("（共 {total} 条，已显示前 {} 条）", shown.len()));
@@ -232,21 +377,30 @@ fn run_content(printer: &Printer, args: &ContentArgs) -> ToolResult {
     Ok(())
 }
 
-fn ensure_directory(directory: &Path) -> Result<(), FcmdError> {
+fn ensure_input(directory: &Path) -> Result<bool, FcmdError> {
     match fs::metadata(directory) {
-        Ok(metadata) if metadata.is_dir() => Ok(()),
+        Ok(metadata) if metadata.is_dir() => Ok(false),
+        Ok(metadata) if metadata.is_file() => Ok(true),
         Ok(_) => Err(FcmdError::data(format!(
-            "不是目录: {}",
+            "不是文件或目录: {}",
             directory.display()
         ))),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(FcmdError::data(format!(
-            "目录不存在: {}",
+            "路径不存在: {}",
             directory.display()
         ))),
         Err(err) => Err(FcmdError::failure(format!(
             "无法访问 {}：{err}",
             directory.display()
         ))),
+    }
+}
+
+fn walk_target(root: &Path, single_file: bool, visit: &mut impl FnMut(&Path, bool)) {
+    if single_file {
+        visit(root, false);
+    } else {
+        walk(root, visit);
     }
 }
 
@@ -323,12 +477,38 @@ fn take_limit<T>(items: &[T], limit: usize) -> &[T] {
     }
 }
 
+/// JSON 里的路径统一用正斜杠，Windows 与 POSIX 的消费方拿到同一种形状。
 fn path_key(path: &Path) -> String {
-    let text = path.display().to_string();
-    text.strip_prefix("./")
-        .or_else(|| text.strip_prefix(".\\"))
-        .unwrap_or(&text)
-        .to_string()
+    let text = path.to_string_lossy().replace('\\', "/");
+    text.strip_prefix("./").unwrap_or(&text).to_string()
+}
+
+/// 相对搜索根的 POSIX 路径，供带 `/` 的 glob 与排除规则匹配。
+fn relative_posix(root: &Path, path: &Path) -> String {
+    let rel = path.strip_prefix(root).unwrap_or(path);
+    let text = rel.to_string_lossy().replace('\\', "/");
+    text.strip_prefix("./").unwrap_or(&text).to_string()
+}
+
+fn includes_glob(pattern: &str, name: &str, relative: &str, case_sensitive: bool) -> bool {
+    if pattern.contains(['/', '\\']) {
+        let pattern = pattern.replace('\\', "/");
+        glob_match(&pattern, relative, case_sensitive)
+    } else {
+        glob_match(pattern, name, case_sensitive)
+    }
+}
+
+fn excludes_glob(pattern: &str, name: &str, relative: &str, case_sensitive: bool) -> bool {
+    if pattern.contains(['/', '\\']) {
+        let pattern = pattern.replace('\\', "/");
+        glob_match(&pattern, relative, case_sensitive)
+    } else {
+        glob_match(pattern, name, case_sensitive)
+            || relative
+                .split('/')
+                .any(|part| glob_match(pattern, part, case_sensitive))
+    }
 }
 
 #[cfg(test)]
@@ -361,7 +541,40 @@ mod tests {
 
     #[test]
     fn content_regex_matches_unicode_literal() {
-        let regex = Regex::new("中文").unwrap();
+        let regex = RegexBuilder::new("中文").build().unwrap();
         assert!(regex.is_match("这里中文"));
+    }
+
+    #[test]
+    fn glob_filters_handle_names_paths_and_components() {
+        assert!(includes_glob("*.rs", "main.rs", "src/main.rs", true));
+        assert!(!includes_glob("*.rs", "main.py", "src/main.py", true));
+        assert!(includes_glob("src/*.rs", "main.rs", "src/main.rs", true));
+        assert!(!includes_glob("src/*.rs", "main.rs", "tests/main.rs", true));
+        assert!(excludes_glob("vendor", "a.rs", "vendor/a.rs", true));
+        assert!(excludes_glob(
+            "*.min.js",
+            "app.min.js",
+            "web/app.min.js",
+            true
+        ));
+        assert!(excludes_glob("web/*.js", "app.js", "web/app.js", true));
+        assert!(!excludes_glob("*.min.js", "app.js", "web/app.js", true));
+    }
+
+    #[test]
+    fn path_key_always_uses_forward_slashes() {
+        let key = path_key(Path::new(r"src\lib\main.rs"));
+        assert_eq!(key, "src/lib/main.rs");
+    }
+
+    #[test]
+    fn read_text_lines_keeps_utf8_text() {
+        let dir = std::env::temp_dir().join(format!("fcmd-search-text-{}", std::process::id()));
+        let file = dir.join("a.txt");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&file, "one\ntwo\n").unwrap();
+        assert_eq!(read_text_lines(&file).unwrap(), vec!["one", "two"]);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

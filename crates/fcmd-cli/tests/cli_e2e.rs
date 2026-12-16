@@ -2155,6 +2155,94 @@ fn search_name_and_content_skip_common_caches() {
 }
 
 #[test]
+fn search_content_supports_glob_exclude_ignore_case_and_single_file() {
+    let home = temp_home("search-content-v2");
+    std::fs::create_dir_all(home.join("vendor")).unwrap();
+    std::fs::write(home.join("a.txt"), "Alpha\nneedle one\ntail\n").unwrap();
+    std::fs::write(home.join("b.rs"), "NEEDLE two\n").unwrap();
+    std::fs::write(home.join("skip.txt"), "needle\n").unwrap();
+    std::fs::write(home.join("vendor/c.txt"), "needle\n").unwrap();
+    let root = home.to_str().expect("路径不是 UTF-8");
+
+    let (code, stdout, stderr) = run(&[
+        "search",
+        "content",
+        root,
+        "needle",
+        "--glob",
+        "*.txt",
+        "--exclude",
+        "skip.txt",
+        "--exclude",
+        "vendor",
+        "--ignore-case",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["total"], 1);
+    assert_eq!(value["data"]["scanned"], 1);
+    assert_eq!(value["data"]["skipped"], 0);
+    let hit = &value["data"]["matches"][0];
+    assert_eq!(hit["line"], 2);
+    assert_eq!(hit["text"], "needle one");
+
+    let (code, stdout, stderr) = run(&[
+        "search",
+        "content",
+        home.join("a.txt").to_str().unwrap(),
+        "needle",
+        "-C",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    let hit = &value["data"]["matches"][0];
+    assert_eq!(hit["before"][0], "Alpha");
+    assert_eq!(hit["after"][0], "tail");
+
+    let (code, stdout, stderr) = run(&[
+        "search",
+        "content",
+        home.join("b.rs").to_str().unwrap(),
+        "needle",
+        "--ignore-case",
+        "--files-only",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["files_only"], true);
+    assert_eq!(value["data"]["total"], 1);
+    assert_eq!(value["data"]["scanned"], 1);
+    assert_eq!(
+        value["data"]["matches"][0].as_str().unwrap(),
+        home.join("b.rs").to_string_lossy().replace('\\', "/")
+    );
+}
+
+#[test]
+fn search_content_counts_binary_files_as_skipped() {
+    let home = temp_home("search-binary");
+    std::fs::write(home.join("bin.dat"), b"needle\0data").unwrap();
+    let (code, stdout, stderr) = run(&[
+        "search",
+        "content",
+        home.to_str().unwrap(),
+        "needle",
+        "--glob",
+        "*.dat",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("不是合法 JSON");
+    assert_eq!(value["data"]["total"], 0);
+    assert_eq!(value["data"]["scanned"], 0);
+    assert_eq!(value["data"]["skipped"], 1);
+}
+
+#[test]
 fn search_missing_directory_is_data_error() {
     let home = temp_home("search-missing");
     let missing = home.join("no-such-directory");

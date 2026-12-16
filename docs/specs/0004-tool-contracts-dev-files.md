@@ -51,7 +51,7 @@
 
 ### `search`
 
-子命令：`name <DIR> <GLOB>` / `content <DIR> <REGEX>`；`DIR` 必须存在，否则退出 4。
+子命令：`name <PATH> <GLOB>` / `content <PATH> <REGEX>`；`PATH` 可以是目录或单个文件，必须存在，否则退出 4。
 
 ```json
 {"action":"name","matches":["src/a.py"],"total":1,"returned":1,"truncated":false}
@@ -59,14 +59,21 @@
 
 - `name` 按文件名做 fnmatch：`*` / `?` / `[abc]` / `[!abc]`；默认 Windows 不区分大小写、
   其他平台区分，`--case-sensitive` 可强制区分；`--include-dirs` 同时返回目录；
-- `content` 逐行匹配内容正则（与 `regex` 工具相同的 `regex-lite` 子集）；`--extension .py` 与 `--extension py` 等价；
-  二进制文件（前 8192 字节含 NUL）跳过，每个文件最多读 100000 行；
+- `content` 逐行匹配内容正则（与 `regex` 工具相同的 `regex-lite` 子集），`--ignore-case` 同时让正则与
+  glob 过滤忽略大小写；`--extension .py` 与 `--extension py` 等价；
+- `content` 过滤：`--glob <GLOB>` 只搜索文件名匹配的文件（含 `/` 时按相对路径匹配）；`--exclude <GLOB>`
+  可重复，匹配文件名、任一路径分量或相对路径的条目跳过；`--files-only` 每个命中文件只输出一条路径；
+  `-C N` / `--context N` 给每处命中带前后各 N 行，JSON 的命中对象多出 `before` / `after` 数组，
+  文本模式上下文行写作 `<path>-<line>-<text>`；`--files-only` 与 `-C` 互斥（用法错误退出 2）；
+- `content --json` 的 `data.scanned` 是成功读取并搜索的文件数，`data.skipped` 是因二进制或读取失败跳过的
+  文件数；`--files-only` 时 `matches` 是路径字符串数组并带 `"files_only":true`；
+- 二进制文件（前 8192 字节含 NUL）跳过，每个文件最多读 100000 行；
 - 默认跳过 `.git`、`__pycache__`、`.venv`、`.idea`、`.vscode`、`node_modules`、`dist`、
   `build`、`.pytest_cache`、`.tox`、`.mypy_cache`、`.ruff_cache`、`.pyrefly_cache` 与 `*.egg-info`；
-- 不递归进入符号链接目录；
+- 不递归进入符号链接目录；JSON 里的路径统一用正斜杠；
 - `--limit N` 限制返回条数（0 不限），`--count` 只输出总数且不受 limit 影响；
 - 文本模式逐行输出路径，或在 content 下输出 `<path>:<line>:<text>`；截断时追加总数提示；
-- 目录不存在退出 4，内容正则错误退出 4。
+- 路径不存在退出 4，内容正则错误退出 4。
 
 ### `rename`
 
