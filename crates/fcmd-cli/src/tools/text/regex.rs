@@ -4,8 +4,6 @@
 //! 不支持反向引用和 lookaround（Python `re` 的这两项也不在轻量引擎范围内）。
 //! 文本可以放在参数里，也可以从标准输入读。
 
-use std::io::{self, IsTerminal};
-
 use clap::{Args, Subcommand};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use regex_lite::Regex;
@@ -61,12 +59,12 @@ pub fn run(ctx: &Ctx, args: &RegexArgs) -> ToolResult {
     match &args.command {
         RegexCommand::Match { pattern, text } => {
             let regex = compile(pattern)?;
-            let text = read_text(text.as_deref())?;
+            let text = common::read_text_arg(text.as_deref())?;
             emit_match(&printer, &regex, &text)
         }
         RegexCommand::Find { pattern, text } => {
             let regex = compile(pattern)?;
-            let text = read_text(text.as_deref())?;
+            let text = common::read_text_arg(text.as_deref())?;
             let matches: Vec<String> = regex
                 .find_iter(&text)
                 .map(|item| item.as_str().to_string())
@@ -88,7 +86,7 @@ pub fn run(ctx: &Ctx, args: &RegexArgs) -> ToolResult {
             text,
         } => {
             let regex = compile(pattern)?;
-            let text = read_text(text.as_deref())?;
+            let text = common::read_text_arg(text.as_deref())?;
             let replacement = crate::tools::replacement::normalize(replacement);
             let result = regex.replace_all(&text, replacement.as_str()).to_string();
             if printer.is_json() {
@@ -100,7 +98,7 @@ pub fn run(ctx: &Ctx, args: &RegexArgs) -> ToolResult {
         }
         RegexCommand::Split { pattern, text } => {
             let regex = compile(pattern)?;
-            let text = read_text(text.as_deref())?;
+            let text = common::read_text_arg(text.as_deref())?;
             let parts: Vec<String> = regex.split(&text).map(str::to_string).collect();
             if printer.is_json() {
                 printer.data(&json!({ "action": "split", "result": parts }));
@@ -117,21 +115,6 @@ pub fn run(ctx: &Ctx, args: &RegexArgs) -> ToolResult {
 fn compile(pattern: &str) -> Result<Regex, FcmdError> {
     Regex::new(pattern)
         .map_err(|err| FcmdError::data(format!("无效的正则表达式 {pattern:?}: {err}")))
-}
-
-fn read_text(text: Option<&str>) -> Result<String, FcmdError> {
-    match text {
-        Some("-") => common::read_stdin(),
-        Some(value) => Ok(value.to_string()),
-        None => {
-            if io::stdin().is_terminal() {
-                return Err(FcmdError::data(
-                    "没有输入：传入 TEXT，或用 `-` / 管道喂数据",
-                ));
-            }
-            common::read_stdin()
-        }
-    }
 }
 
 fn emit_match(printer: &Printer, regex: &Regex, text: &str) -> ToolResult {

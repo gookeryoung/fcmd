@@ -8,7 +8,7 @@ use clap::{Args, Subcommand};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
 
-use crate::tools::common::format_float;
+use crate::tools::common::{ensure_finite, format_float};
 
 pub const NAME: &str = "math";
 
@@ -163,14 +163,6 @@ fn factorial_value(n: u32) -> Result<u64, FcmdError> {
             .ok_or_else(|| FcmdError::data(format!("factorial 结果溢出 u64：{n}!")))?;
     }
     Ok(result)
-}
-
-fn ensure_finite(value: f64, label: &str) -> Result<f64, FcmdError> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(FcmdError::data(format!("{label}不是有限数值")))
-    }
 }
 
 fn json_number(value: f64) -> serde_json::Value {

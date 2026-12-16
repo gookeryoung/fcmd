@@ -9,7 +9,7 @@ use std::ffi::OsString;
 
 use clap::builder::styling::{AnsiColor, Styles};
 use clap::{ColorChoice, CommandFactory, FromArgMatches, Parser, ValueEnum};
-use fcmd_core::{ColorMode, Ctx, ExitCode, Printer, runtime};
+use fcmd_core::{ColorMode, Ctx, ExitCode, Printer};
 
 pub mod tools;
 
@@ -411,11 +411,6 @@ fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
     } else {
         "未知 panic".to_string()
     }
-}
-
-/// 供工具实现读取的全局开关；后续工具需要时再扩展，先留一个薄封装避免各自读环境。
-pub fn is_python_runtime() -> bool {
-    runtime::runtime() == fcmd_core::Runtime::Python
 }
 
 #[cfg(test)]

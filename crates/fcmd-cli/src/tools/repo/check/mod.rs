@@ -3,7 +3,7 @@
 //! 文档与台账两项原来是 `scripts/check_docs.py` 与 `scripts/check_constraints.py`，
 //! 版本单源原来是 `scripts/verify_version.py`，现在规则都只有这一份实现（ADR 0020）：
 //! `make doc-lint` / `make constraint-check` / `make version` 与 CI 的治理阶段都转发到这里；
-//! ADR 校验的规则仍在 `tools/adr.rs`，这里只做聚合，出口形状与另外几项统一。
+//! ADR 校验的规则仍在 `tools/repo/adr/`，这里只做聚合，出口形状与另外几项统一。
 //!
 //! **只报不改**：不提供 `--fix`。自动改写会让文档漂移变成「门禁帮我改的」，
 //! 改动来源消失后没人再对内容负责；问题交给人与 agent 显式处理。
@@ -19,7 +19,7 @@
 //! 台账规则：分组表列头、编号唯一、「校验」列可执行、「来源」列的文件存在、
 //! 正文引用的 `H<n>` 都有定义。
 //!
-//! ADR 规则见 `tools/adr.rs`：`rule` 与 `fcmd adr check` 同一套；`phase` 字段
+//! ADR 规则见 `tools/repo/adr/`：`rule` 与 `fcmd adr check` 同一套；`phase` 字段
 //! 只在 ADR 明细上出现。
 
 use std::collections::hash_map::Entry;
@@ -407,6 +407,14 @@ fn line_of(text: &str, offset: usize) -> usize {
 /// Python `\w` 的近似：字母（含汉字）、数字、下划线。
 fn is_word(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
+}
+
+/// 约束台账里的编号形状：`H` 后跟一串 ASCII 数字（`H1`、`H12`）。
+pub(super) fn is_h_id(text: &str) -> bool {
+    let Some(digits) = text.strip_prefix('H') else {
+        return false;
+    };
+    !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit())
 }
 
 /// 扫描 `\bH\d+\b`，返回（`H12`，字节偏移）。

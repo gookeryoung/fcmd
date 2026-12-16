@@ -3,8 +3,6 @@
 //! 默认编码，`--decode` 解码；文本可以放在参数里，也可以从标准输入读。
 //! 解码结果按 UTF-8 解释，二进制内容请先落到文件再处理。
 
-use std::io::{self, IsTerminal};
-
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use clap::{Args, Subcommand};
@@ -58,7 +56,7 @@ pub fn run(ctx: &Ctx, args: &CodeArgs) -> ToolResult {
 
     match &args.command {
         CodeCommand::Base64(input) => {
-            let text = read_input(input.text.as_deref())?;
+            let text = common::read_text_arg(input.text.as_deref())?;
             let result = if input.decode {
                 decode_base64(&text)?
             } else {
@@ -67,7 +65,7 @@ pub fn run(ctx: &Ctx, args: &CodeArgs) -> ToolResult {
             emit(&printer, "base64", input.decode, result)
         }
         CodeCommand::Hex(input) => {
-            let text = read_input(input.text.as_deref())?;
+            let text = common::read_text_arg(input.text.as_deref())?;
             let result = if input.decode {
                 decode_hex(&text)?
             } else {
@@ -76,7 +74,7 @@ pub fn run(ctx: &Ctx, args: &CodeArgs) -> ToolResult {
             emit(&printer, "hex", input.decode, result)
         }
         CodeCommand::Html(input) => {
-            let text = read_input(input.text.as_deref())?;
+            let text = common::read_text_arg(input.text.as_deref())?;
             let result = if input.decode {
                 unescape_html(trim_trailing_newline(&text))
             } else {
@@ -85,7 +83,7 @@ pub fn run(ctx: &Ctx, args: &CodeArgs) -> ToolResult {
             emit(&printer, "html", input.decode, result)
         }
         CodeCommand::Url(input) => {
-            let text = read_input(input.text.as_deref())?;
+            let text = common::read_text_arg(input.text.as_deref())?;
             let result = if input.decode {
                 decode_url(trim_trailing_newline(&text))?
             } else {
@@ -94,7 +92,7 @@ pub fn run(ctx: &Ctx, args: &CodeArgs) -> ToolResult {
             emit(&printer, "url", input.decode, result)
         }
         CodeCommand::Rot13(input) => {
-            let text = read_input(input.text.as_deref())?;
+            let text = common::read_text_arg(input.text.as_deref())?;
             emit(&printer, "rot13", false, rot13(&text))
         }
     }
@@ -108,21 +106,6 @@ fn emit(printer: &Printer, action: &str, decode: bool, result: String) -> ToolRe
     });
     printer.emit(&data, |printer| printer.line(result));
     Ok(())
-}
-
-fn read_input(text: Option<&str>) -> Result<String, FcmdError> {
-    match text {
-        Some("-") => common::read_stdin(),
-        Some(value) => Ok(value.to_string()),
-        None => {
-            if io::stdin().is_terminal() {
-                return Err(FcmdError::data(
-                    "没有输入：传入 TEXT，或用 `-` / 管道喂数据",
-                ));
-            }
-            common::read_stdin()
-        }
-    }
 }
 
 fn trim_trailing_newline(text: &str) -> &str {

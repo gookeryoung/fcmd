@@ -7,6 +7,8 @@ use clap::{Args, Subcommand, ValueEnum};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
+use crate::tools::common;
+
 pub const NAME: &str = "rand";
 
 const MAX_LENGTH: i64 = 1_000_000;
@@ -255,7 +257,7 @@ fn generate_bytes(length: i64, encoding: ByteEncoding) -> Result<String, FcmdErr
         return Err(invalid_length("字节", length, 1));
     }
     let mut raw = vec![0_u8; length as usize];
-    fill_random(&mut raw)?;
+    common::fill_random(&mut raw)?;
     match encoding {
         ByteEncoding::Hex => {
             let mut out = String::with_capacity(raw.len() * 2);
@@ -286,7 +288,7 @@ fn random_below(span: u128) -> Result<u128, FcmdError> {
     };
     loop {
         let mut bytes = [0_u8; 16];
-        fill_random(&mut bytes)?;
+        common::fill_random(&mut bytes).map_err(|err| err.with_code("rand.entropy-failed"))?;
         let sample = u128::from_le_bytes(bytes);
         if let Some(limit) = limit
             && sample >= limit
@@ -295,12 +297,6 @@ fn random_below(span: u128) -> Result<u128, FcmdError> {
         }
         return Ok(sample % span);
     }
-}
-
-fn fill_random(bytes: &mut [u8]) -> Result<(), FcmdError> {
-    getrandom::fill(bytes).map_err(|err| {
-        FcmdError::failure(format!("读取系统熵源失败：{err}")).with_code("rand.entropy-failed")
-    })
 }
 
 #[cfg(test)]

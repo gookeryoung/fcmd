@@ -63,7 +63,7 @@ pub fn run(ctx: &Ctx, args: &YamlArgs) -> ToolResult {
                     "value": json_value,
                 }));
             } else if matches!(json_value, JsonValue::Array(_) | JsonValue::Object(_)) {
-                printer.line(pretty_json(&json_value)?);
+                printer.line(common::pretty_json(&json_value)?);
             } else {
                 printer.line(scalar_text(&json_value));
             }
@@ -97,7 +97,7 @@ pub fn run(ctx: &Ctx, args: &YamlArgs) -> ToolResult {
                     "value": json_value,
                 }));
             } else {
-                printer.line(pretty_json(&json_value)?);
+                printer.line(common::pretty_json(&json_value)?);
             }
             Ok(())
         }
@@ -278,11 +278,6 @@ fn number_to_json(number: &serde_yaml_ng::Number) -> Result<JsonNumber, FcmdErro
         .with_hint("改用标准整数或浮点数后重试"))
 }
 
-fn pretty_json(value: &JsonValue) -> Result<String, FcmdError> {
-    serde_json::to_string_pretty(value)
-        .map_err(|err| FcmdError::internal(format!("序列化 JSON 失败：{err}")))
-}
-
 fn scalar_text(value: &JsonValue) -> String {
     match value {
         JsonValue::Null => "null".to_string(),
@@ -290,7 +285,7 @@ fn scalar_text(value: &JsonValue) -> String {
         JsonValue::Bool(flag) => flag.to_string(),
         JsonValue::Number(number) => number.to_string(),
         JsonValue::Array(_) | JsonValue::Object(_) => {
-            pretty_json(value).unwrap_or_else(|_| "无法格式化该值".to_string())
+            common::pretty_json(value).unwrap_or_else(|_| "无法格式化该值".to_string())
         }
     }
 }

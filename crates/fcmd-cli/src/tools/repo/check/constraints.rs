@@ -222,13 +222,6 @@ fn is_noise(text: &str) -> bool {
     NOISE.contains(&text)
 }
 
-fn is_h_id(text: &str) -> bool {
-    let Some(digits) = text.strip_prefix('H') else {
-        return false;
-    };
-    !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit())
-}
-
 /// `scripts/make.sh` 的 case 分支目标（允许 `b|build)` 这种别名）。
 pub(super) fn make_targets(script: &str) -> HashSet<String> {
     let mut targets = HashSet::new();

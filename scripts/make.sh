@@ -108,7 +108,7 @@ fcmd 任务入口（make <目标>）
 
 说明
   治理门禁只有一份实现：文档 / 台账 / ADR 都由 `fcmd check` 跑（ADR 0020）；
-  ADR 规则仍住在 tools/repo/adr/mod.rs，`fcmd adr check` 是同一份实现的单入口。
+  ADR 规则仍住在 crates/fcmd-cli/src/tools/repo/adr/，`fcmd adr check` 是同一份实现的单入口。
   make 目标与 CI 的治理阶段都只做转发，首次调用会编译 fcmd。
   发布流程见 docs/releasing.md；发版由人工执行，agent 不代跑。
 EOF

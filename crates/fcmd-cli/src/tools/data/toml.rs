@@ -62,7 +62,7 @@ pub fn run(ctx: &Ctx, args: &TomlArgs) -> ToolResult {
                     "value": json_value,
                 }));
             } else if matches!(value, toml::Value::Table(_) | toml::Value::Array(_)) {
-                printer.line(pretty_json(&json_value)?);
+                printer.line(common::pretty_json(&json_value)?);
             } else {
                 printer.line(scalar_text(value));
             }
@@ -99,7 +99,7 @@ pub fn run(ctx: &Ctx, args: &TomlArgs) -> ToolResult {
                     "value": json_value,
                 }));
             } else {
-                printer.line(pretty_json(&json_value)?);
+                printer.line(common::pretty_json(&json_value)?);
             }
             Ok(())
         }
@@ -178,11 +178,6 @@ fn to_json(value: &toml::Value) -> Result<serde_json::Value, FcmdError> {
     }
 }
 
-fn pretty_json(value: &serde_json::Value) -> Result<String, FcmdError> {
-    serde_json::to_string_pretty(value)
-        .map_err(|err| FcmdError::internal(format!("序列化 JSON 失败：{err}")))
-}
-
 fn scalar_text(value: &toml::Value) -> String {
     match value {
         toml::Value::String(text) => text.clone(),
@@ -191,7 +186,7 @@ fn scalar_text(value: &toml::Value) -> String {
         toml::Value::Boolean(flag) => flag.to_string(),
         toml::Value::Datetime(datetime) => datetime.to_string(),
         toml::Value::Array(_) | toml::Value::Table(_) => to_json(value)
-            .and_then(|json| pretty_json(&json))
+            .and_then(|json| common::pretty_json(&json))
             .unwrap_or_else(|_| "无法格式化该值".to_string()),
     }
 }

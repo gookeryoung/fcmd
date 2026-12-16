@@ -7,7 +7,7 @@ use clap::{Args, ValueEnum};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde_json::json;
 
-use crate::tools::common::format_float;
+use crate::tools::common::{ensure_finite, format_float};
 
 pub const NAME: &str = "conv";
 
@@ -277,14 +277,6 @@ fn datasize_index(unit: &str) -> Result<i32, FcmdError> {
                 DATASIZE_UNITS.join(", ")
             ))
         })
-}
-
-fn ensure_finite(value: f64, label: &str) -> Result<(), FcmdError> {
-    if value.is_finite() {
-        Ok(())
-    } else {
-        Err(FcmdError::data(format!("{label}不是有限数值")))
-    }
 }
 
 #[cfg(test)]

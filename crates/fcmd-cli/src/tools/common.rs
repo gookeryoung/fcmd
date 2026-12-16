@@ -1,4 +1,4 @@
-//! 工具之间共用的小型纯函数：数值格式化、十六进制、BOM、日期换算、标准输入与可执行查找。
+//! 工具之间共用的小型纯函数：数值格式化与有限性检查、十六进制、BOM、日期换算、标准输入与可执行查找。
 //!
 //! 只在多个工具确实用同一份实现时才放这里；工具自己的解析与错误码仍留在各自模块。
 //! 模块本身始终编译（`adr` / `release` 等常驻工具也要用）；裁剪构建里暂时用不到的
@@ -24,6 +24,28 @@ pub(crate) fn format_float(value: f64) -> String {
     }
 }
 
+/// 缩进输出 JSON；序列化失败按内部错误处理。
+pub(crate) fn pretty_json(value: &serde_json::Value) -> Result<String, fcmd_core::FcmdError> {
+    serde_json::to_string_pretty(value)
+        .map_err(|err| fcmd_core::FcmdError::internal(format!("序列化 JSON 失败：{err}")))
+}
+
+/// 从系统熵源填充随机字节；错误码由调用方决定是否补充。
+#[cfg(any(feature = "tool-id", feature = "tool-rand"))]
+pub(crate) fn fill_random(bytes: &mut [u8]) -> Result<(), fcmd_core::FcmdError> {
+    getrandom::fill(bytes)
+        .map_err(|err| fcmd_core::FcmdError::failure(format!("读取系统熵源失败：{err}")))
+}
+
+/// 浮点结果必须有限；NaN / 无穷按数据错误拒绝。
+pub(crate) fn ensure_finite(value: f64, label: &str) -> Result<f64, fcmd_core::FcmdError> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(fcmd_core::FcmdError::data(format!("{label}不是有限数值")))
+    }
+}
+
 /// 单个十六进制字符（ASCII 字节）转数值 0..=15。
 pub(crate) fn hex_value(byte: u8) -> Option<u8> {
     match byte {
@@ -43,6 +65,24 @@ pub(crate) fn read_stdin() -> Result<String, fcmd_core::FcmdError> {
         .read_to_string(&mut text)
         .map_err(|err| fcmd_core::FcmdError::failure(format!("读取标准输入失败：{err}")))?;
     Ok(text)
+}
+
+/// 读取工具的可选文本参数：`Some("-")` 或管道输入读标准输入；
+/// 终端下什么都没给时按数据错误拒绝。
+pub(crate) fn read_text_arg(text: Option<&str>) -> Result<String, fcmd_core::FcmdError> {
+    match text {
+        Some("-") => read_stdin(),
+        Some(value) => Ok(value.to_string()),
+        None => {
+            use std::io::IsTerminal;
+            if std::io::stdin().is_terminal() {
+                return Err(fcmd_core::FcmdError::data(
+                    "没有输入：传入 TEXT，或用 `-` / 管道喂数据",
+                ));
+            }
+            read_stdin()
+        }
+    }
 }
 
 /// 读取文件或标准输入（`-`），返回（来源, 已剥 BOM 的文本）。

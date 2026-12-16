@@ -333,13 +333,6 @@ fn constraint_ids(path: &Path) -> Result<HashSet<String>, FcmdError> {
     Ok(ids)
 }
 
-fn is_h_id(text: &str) -> bool {
-    let Some(digits) = text.strip_prefix('H') else {
-        return false;
-    };
-    !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit())
-}
-
 /// 目录里符合命名规则的四位编号集合（ADR / 规格书共用）。
 fn dir_ids(
     dir: &Path,

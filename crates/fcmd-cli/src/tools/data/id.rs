@@ -10,7 +10,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
-use crate::tools::common::format_iso;
+use crate::tools::common::{fill_random, format_iso};
 
 pub const NAME: &str = "id";
 
@@ -217,10 +217,6 @@ fn random_string(length: i64) -> Result<String, FcmdError> {
         }
     }
     Ok(out)
-}
-
-fn fill_random(bytes: &mut [u8]) -> Result<(), FcmdError> {
-    getrandom::fill(bytes).map_err(|err| FcmdError::failure(format!("读取系统熵源失败：{err}")))
 }
 
 fn now_unix() -> Result<u64, FcmdError> {
