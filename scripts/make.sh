@@ -11,12 +11,18 @@ shift || true
 VERSION=""
 DRY_RUN=0
 FORCE=0
+BASELINE=""
+RUNS=""
+SCENARIOS=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --version|-v) VERSION=${2:-}; shift 2 ;;
     --dry-run|-n) DRY_RUN=1; shift ;;
     --force|-f) FORCE=1; shift ;;
+    --baseline) BASELINE=${2:-}; shift 2 ;;
+    --runs) RUNS=${2:-}; shift 2 ;;
+    --scenarios) SCENARIOS=${2:-}; shift 2 ;;
     *) echo "未知参数: $1" >&2; exit 2 ;;
   esac
 done
@@ -61,6 +67,9 @@ fcmd 任务入口（make <目标>）
   make hooks              安装 git 钩子（core.hooksPath=scripts/hooks）
   make gate-report        快速门禁耗时趋势（p50 / p90，最近 5 次）
   make feature-matrix     工具级 feature 矩阵（full / 最小 / 零工具 / 单工具）
+  make bench              性能基线：release 二进制跑固定场景（结果写临时文件）
+  make bench-compare BASELINE=<file>
+                          对比基线（环境元数据必须一致，ADR 0029）
 
 分发（本项目特有的 L3 门禁）
   make wheel              构建 abi3 wheel 到 dist/
@@ -310,6 +319,40 @@ cmd_build() {
   info "二进制在 cargo 的 target 目录（默认 target/release/fcmd，Windows 为 fcmd.exe）"
 }
 
+_bench_run() {
+  local -a py
+  if have python3 && python3 -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
+    py=(python3)
+  elif have python && python -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
+    py=(python)
+  elif have uv; then
+    py=(uv run --no-project python)
+  else
+    die "缺少可用的 Python 3.10+（或用 uv 提供一个）"
+  fi
+  "${py[@]}" scripts/ci/bench.py "$@"
+}
+
+cmd_bench() {
+  require cargo
+  local -a args=()
+  [ -n "$RUNS" ] && args+=(--runs "$RUNS")
+  [ -n "$SCENARIOS" ] && args+=(--scenarios "$SCENARIOS")
+  local tmp
+  tmp=$(mktemp "${TMPDIR:-/tmp}/fcmd-bench-XXXXXX.json")
+  _bench_run "${args[@]}" --out "$tmp"
+  info "性能基线结果：$tmp"
+}
+
+cmd_bench_compare() {
+  require cargo
+  [ -n "$BASELINE" ] || die "用法：make bench-compare BASELINE=docs/benchmarks/<日期>-<os>-<arch>.json"
+  local -a args=(--compare "$BASELINE")
+  [ -n "$RUNS" ] && args+=(--runs "$RUNS")
+  [ -n "$SCENARIOS" ] && args+=(--scenarios "$SCENARIOS")
+  _bench_run "${args[@]}"
+}
+
 cmd_preflight() {
   local failed=0
 
@@ -366,6 +409,8 @@ case "$CMD" in
   hooks) cmd_hooks ;;
   gate-report) cmd_gate_report ;;
   feature-matrix) cmd_feature_matrix ;;
+  bench) cmd_bench ;;
+  bench-compare) cmd_bench_compare ;;
   binary) cmd_binary ;;
   installer-smoke) cmd_installer_smoke ;;
   wheel) cmd_wheel ;;

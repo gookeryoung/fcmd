@@ -19,6 +19,9 @@ BASH_BIN ?= $(if $(GIT_BASH),$(GIT_BASH),bash)
 V    ?=
 DRY  ?=
 FORCE ?=
+BASELINE ?=
+RUNS ?=
+SCENARIOS ?=
 
 ARGS = $(if $(V),--version "$(V)") $(if $(DRY),--dry-run) $(if $(FORCE),--force)
 # 路径统一加引号：脚本路径不加引号会被 Windows 版 make 把 / 转成 \，
@@ -26,7 +29,7 @@ ARGS = $(if $(V),--version "$(V)") $(if $(DRY),--dry-run) $(if $(FORCE),--force)
 MKTASK = "$(BASH_BIN)" "scripts/make.sh"
 
 .DEFAULT_GOAL := help
-.PHONY: help version bump doctor audit preflight check check-fast fmt clippy test doc-lint constraint-check adr adr-check hooks gate-report feature-matrix binary installer-smoke wheel sdist wheel-smoke build clean
+.PHONY: help version bump doctor audit preflight check check-fast fmt clippy test doc-lint constraint-check adr adr-check hooks gate-report feature-matrix bench bench-compare binary installer-smoke wheel sdist wheel-smoke build clean
 
 help:
 	@$(MKTASK) help
@@ -81,6 +84,12 @@ gate-report:
 
 feature-matrix:
 	@$(MKTASK) feature-matrix
+
+bench:
+	@$(MKTASK) bench $(if $(RUNS),--runs "$(RUNS)") $(if $(SCENARIOS),--scenarios "$(SCENARIOS)")
+
+bench-compare:
+	@$(MKTASK) bench-compare $(if $(BASELINE),--baseline "$(BASELINE)") $(if $(RUNS),--runs "$(RUNS)") $(if $(SCENARIOS),--scenarios "$(SCENARIOS)")
 
 binary:
 	@$(MKTASK) binary

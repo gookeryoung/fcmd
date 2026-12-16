@@ -1,0 +1,102 @@
+{
+  "schema_version": "fcmd-bench/1",
+  "generated_at": "2026-12-16T04:18:35Z",
+  "os": "windows",
+  "arch": "x86_64",
+  "rustc": "rustc 1.100.0",
+  "fcmd_version": "0.5.5",
+  "binary_bytes": 4493312,
+  "scenarios": [
+    {
+      "id": "version",
+      "command": [
+        "fcmd",
+        "--version"
+      ],
+      "runs": 21,
+      "warmup": 1,
+      "median_ms": 17.633,
+      "p95_ms": 18.991
+    },
+    {
+      "id": "info_json",
+      "command": [
+        "fcmd",
+        "info",
+        "--json"
+      ],
+      "runs": 21,
+      "warmup": 1,
+      "median_ms": 20.071,
+      "p95_ms": 20.785
+    },
+    {
+      "id": "schema_json",
+      "command": [
+        "fcmd",
+        "schema",
+        "--json"
+      ],
+      "runs": 21,
+      "warmup": 1,
+      "median_ms": 19.688,
+      "p95_ms": 21.116
+    },
+    {
+      "id": "hash_4m",
+      "command": [
+        "fcmd",
+        "hash",
+        "<fixture>/hash_4m.bin",
+        "--json"
+      ],
+      "runs": 21,
+      "warmup": 1,
+      "median_ms": 19.378,
+      "p95_ms": 20.648
+    },
+    {
+      "id": "json_check_1m",
+      "command": [
+        "fcmd",
+        "json",
+        "--check",
+        "<fixture>/json_check_1m.json",
+        "--json"
+      ],
+      "runs": 21,
+      "warmup": 1,
+      "median_ms": 19.015,
+      "p95_ms": 20.426
+    },
+    {
+      "id": "search_content",
+      "command": [
+        "fcmd",
+        "search",
+        "content",
+        "<fixture>/search",
+        "needle",
+        "--json"
+      ],
+      "runs": 21,
+      "warmup": 1,
+      "median_ms": 63.111,
+      "p95_ms": 65.406
+    },
+    {
+      "id": "yaml_to_json",
+      "command": [
+        "fcmd",
+        "yaml",
+        "to-json",
+        "<fixture>/yaml_200.yaml",
+        "--json"
+      ],
+      "runs": 21,
+      "warmup": 1,
+      "median_ms": 17.758,
+      "p95_ms": 18.624
+    }
+  ]
+}

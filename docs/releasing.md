@@ -100,6 +100,11 @@ make doc-lint        # 文档链接、表格、引用
 
 全绿再往下。失败项如实写在发布说明里，不要藏。
 
+性能基线（ADR 0029）：发版前在目标平台跑 `make bench` 记录结果；环境元数据一致时用
+`make bench-compare BASELINE=docs/benchmarks/<日期>-<os>-<arch>.json` 对照最近基线。
+有回归先修复，或在发布说明的「更新」里写明原因；换工具链或换机器时只记录新基线，不做跨环境比较。
+基线口径与场景见 [perf.md](perf.md)。
+
 ## 3. 提交与打 tag（人工）
 
 ```bash

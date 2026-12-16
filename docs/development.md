@@ -88,6 +88,8 @@ FCMD_AUDIT_DB_URL=https://ghfast.top/https://github.com/RustSec/advisory-db.git 
 make wheel          # dist/fcmd-<ver>-cp310-abi3-<platform>.whl
 make wheel-smoke    # 四条安装路径 + SDK 测试 + binary/wheel 同源对照
 make build          # target/release/fcmd（不经过 Python）
+make bench          # 性能基线：release 二进制跑固定场景，结果写临时文件（ADR 0029）
+make bench-compare BASELINE=docs/benchmarks/<日期>-<os>-<arch>.json
 make binary         # dist/fcmd-<ver>-<triple>.zip / .tar.gz（ADR 0014）
 make installer-smoke # 用临时密钥跑安装器；Linux 专用
 ```
