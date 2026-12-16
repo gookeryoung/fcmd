@@ -81,6 +81,14 @@ pub enum Commands {
     #[cfg(feature = "tool-id")]
     #[command(visible_aliases = ["idtool"])]
     Id(tools::id::IdArgs),
+    /// 读写 INI 文件：取值、段列表、键列表与设置
+    #[cfg(feature = "tool-ini")]
+    #[command(visible_aliases = ["inifile"])]
+    Ini(tools::ini::IniArgs),
+    /// 强密码、随机整数、随机字符串与随机字节
+    #[cfg(feature = "tool-rand")]
+    #[command(visible_aliases = ["randtool"])]
+    Rand(tools::rand::RandArgs),
     /// ISO 日期加减、工作日、差值与比较
     #[cfg(feature = "tool-date")]
     #[command(visible_aliases = ["calcdate"])]
@@ -89,6 +97,10 @@ pub enum Commands {
     #[cfg(feature = "tool-conv")]
     #[command(visible_aliases = ["convtool"])]
     Conv(tools::conv::ConvArgs),
+    /// HEX / RGB / HSL 颜色换算
+    #[cfg(feature = "tool-color")]
+    #[command(visible_aliases = ["colortool"])]
+    Color(tools::color::ColorArgs),
     /// 命名风格转换：snake / camel / pascal / kebab
     #[cfg(feature = "tool-case")]
     #[command(visible_aliases = ["casetool"])]
@@ -196,10 +208,16 @@ impl Commands {
             Self::Diff(_) => tools::diff::NAME,
             #[cfg(feature = "tool-id")]
             Self::Id(_) => tools::id::NAME,
+            #[cfg(feature = "tool-ini")]
+            Self::Ini(_) => tools::ini::NAME,
+            #[cfg(feature = "tool-rand")]
+            Self::Rand(_) => tools::rand::NAME,
             #[cfg(feature = "tool-date")]
             Self::Date(_) => tools::date::NAME,
             #[cfg(feature = "tool-conv")]
             Self::Conv(_) => tools::conv::NAME,
+            #[cfg(feature = "tool-color")]
+            Self::Color(_) => tools::color::NAME,
             #[cfg(feature = "tool-case")]
             Self::Case(_) => tools::case::NAME,
             #[cfg(feature = "tool-text")]
@@ -393,10 +411,16 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Diff(args) => tools::diff::run(&ctx, args),
         #[cfg(feature = "tool-id")]
         Commands::Id(args) => tools::id::run(&ctx, args),
+        #[cfg(feature = "tool-ini")]
+        Commands::Ini(args) => tools::ini::run(&ctx, args),
+        #[cfg(feature = "tool-rand")]
+        Commands::Rand(args) => tools::rand::run(&ctx, args),
         #[cfg(feature = "tool-date")]
         Commands::Date(args) => tools::date::run(&ctx, args),
         #[cfg(feature = "tool-conv")]
         Commands::Conv(args) => tools::conv::run(&ctx, args),
+        #[cfg(feature = "tool-color")]
+        Commands::Color(args) => tools::color::run(&ctx, args),
         #[cfg(feature = "tool-case")]
         Commands::Case(args) => tools::case::run(&ctx, args),
         #[cfg(feature = "tool-text")]

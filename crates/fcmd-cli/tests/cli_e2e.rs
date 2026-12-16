@@ -129,8 +129,11 @@ fn help_lists_every_tool() {
         "csv",
         "diff",
         "id",
+        "ini",
+        "rand",
         "date",
         "conv",
+        "color",
         "case",
         "text",
         "math",
@@ -4278,4 +4281,284 @@ fn env_symlink_chain_over_eight_layers_exits_3_with_write_code() {
         "A=1\n",
         "超过上限时不得写入目标"
     );
+}
+
+#[test]
+fn color_contract_covers_conversions_and_alias() {
+    let (code, stdout, stderr) = run(&["color", "hex2rgb", "#FF8800", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(
+        value["data"],
+        serde_json::json!({
+            "action": "hex2rgb",
+            "hex": "#ff8800",
+            "r": 255,
+            "g": 136,
+            "b": 0
+        })
+    );
+
+    let (code, stdout, _) = run(&["colortool", "rgb2hex", "255", "136", "0"]);
+    assert_eq!(code, 0);
+    assert_eq!(stdout, "#ff8800\n");
+
+    let (code, stdout, stderr) = run(&["color", "rgb2hsl", "255", "136", "0", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "rgb2hsl");
+    assert_eq!(value["data"]["h"], 32.0);
+    assert_eq!(value["data"]["s"], 100.0);
+    assert_eq!(value["data"]["l"], 50.0);
+
+    let (code, stdout, stderr) = run(&["color", "hsl2rgb", "32", "100", "50", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(
+        (
+            value["data"]["r"].as_u64(),
+            value["data"]["g"].as_u64(),
+            value["data"]["b"].as_u64()
+        ),
+        (Some(255), Some(136), Some(0))
+    );
+
+    let (code, stdout, _) = run(&["color", "hex2rgb", "#12", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "color.invalid-hex");
+
+    let (code, stdout, _) = run(&["color", "rgb2hex", "256", "0", "0", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(
+        parse_json(&stdout)["error"]["code"],
+        "color.invalid-component"
+    );
+
+    let (code, stdout, _) = run(&["color", "hsl2rgb", "361", "100", "50", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(
+        parse_json(&stdout)["error"]["code"],
+        "color.invalid-component"
+    );
+}
+
+#[test]
+fn rand_contract_covers_password_number_string_bytes_and_alias() {
+    let (code, stdout, stderr) = run(&["rand", "password", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "password");
+    assert_eq!(value["data"]["length"], 16);
+    assert_eq!(value["data"]["symbols"], true);
+    let password = value["data"]["value"].as_str().expect("value 不是字符串");
+    assert_eq!(password.chars().count(), 16);
+    assert!(password.chars().any(|ch| ch.is_ascii_lowercase()));
+    assert!(password.chars().any(|ch| ch.is_ascii_uppercase()));
+    assert!(password.chars().any(|ch| ch.is_ascii_digit()));
+
+    let (code, stdout, stderr) = run(&[
+        "randtool",
+        "password",
+        "--length",
+        "12",
+        "--no-symbols",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["symbols"], false);
+    let plain = value["data"]["value"].as_str().unwrap();
+    assert_eq!(plain.chars().count(), 12);
+    assert!(plain.chars().all(|ch| ch.is_ascii_alphanumeric()));
+
+    let (code, stdout, stderr) = run(&["rand", "number", "-5", "5", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    let number = value["data"]["value"].as_i64().expect("number 不是整数");
+    assert!((-5..=5).contains(&number));
+
+    let (code, stdout, _) = run(&["rand", "number", "7", "7"]);
+    assert_eq!(code, 0);
+    assert_eq!(stdout, "7\n");
+
+    let (code, stdout, stderr) = run(&[
+        "rand", "string", "--length", "20", "--chars", "ab", "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "string");
+    assert_eq!(value["data"]["chars"], "ab");
+    let text = value["data"]["value"].as_str().unwrap();
+    assert_eq!(text.chars().count(), 20);
+    assert!(text.chars().all(|ch| ch == 'a' || ch == 'b'));
+
+    let (code, stdout, stderr) = run(&["rand", "bytes", "8", "--encoding", "hex", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "bytes");
+    assert_eq!(value["data"]["length"], 8);
+    assert_eq!(value["data"]["encoding"], "hex");
+    assert_eq!(value["data"]["value"].as_str().unwrap().len(), 16);
+
+    let (code, stdout, _) = run(&["rand", "password", "--length", "3", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "rand.invalid-length");
+
+    let (code, stdout, _) = run(&["rand", "number", "5", "4", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "rand.invalid-range");
+}
+
+#[test]
+fn ini_contract_covers_read_write_dry_run_and_alias() {
+    let work = temp_work("ini-contract");
+    let file = work.join("app.ini");
+    std::fs::write(
+        &file,
+        "; 顶部注释\r\n[server]\r\nhost = old.example\r\nport = 8080\r\n\r\n[logs]\r\nlevel = info\r\n",
+    )
+    .expect("写 app.ini");
+    let path = file.to_str().unwrap();
+
+    let (code, stdout, stderr) = run(&["ini", "list", path, "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert_eq!(
+        parse_json(&stdout)["data"]["sections"],
+        serde_json::json!(["server", "logs"])
+    );
+
+    let (code, stdout, stderr) = run(&["inifile", "keys", path, "server", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert_eq!(
+        parse_json(&stdout)["data"]["keys"],
+        serde_json::json!(["host", "port"])
+    );
+
+    let (code, stdout, stderr) = run(&["ini", "get", path, "server", "host"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert_eq!(stdout, "old.example\n");
+
+    let (code, stdout, stderr) = run(&["ini", "get", path, "server", "host", "--json"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["tool"], "ini");
+    assert_eq!(value["data"]["action"], "get");
+    assert_eq!(value["data"]["section"], "server");
+    assert_eq!(value["data"]["key"], "host");
+    assert_eq!(value["data"]["value"], "old.example");
+
+    let (code, stdout, stderr) = run(&[
+        "ini",
+        "set",
+        path,
+        "server",
+        "host",
+        "new-secret-value",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    assert!(
+        !stdout.contains("new-secret-value"),
+        "set 输出不得回显值：{stdout}"
+    );
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["action"], "set");
+    assert_eq!(value["data"]["changed"], true);
+    assert!(value["data"].get("dry_run").is_none());
+    assert!(
+        value["data"].get("value").is_none(),
+        "JSON 报告不得包含 value：{stdout}"
+    );
+    let updated = std::fs::read_to_string(&file).expect("读回 app.ini");
+    assert!(
+        updated.starts_with("; 顶部注释\r\n"),
+        "应保留注释与 CRLF：{updated:?}"
+    );
+    assert!(
+        updated.contains("host = new-secret-value\r\n"),
+        "实际内容：{updated:?}"
+    );
+
+    let (code, stdout, _) = run(&[
+        "ini",
+        "set",
+        path,
+        "server",
+        "host",
+        "new-secret-value",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(parse_json(&stdout)["data"]["changed"], false);
+
+    let (code, stdout, stderr) = run(&[
+        "ini",
+        "set",
+        path,
+        "server",
+        "port",
+        "9090",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["changed"], true);
+    assert_eq!(value["data"]["dry_run"], true);
+    assert!(
+        std::fs::read_to_string(&file)
+            .expect("读回")
+            .contains("port = 8080"),
+        "dry-run 不得写盘"
+    );
+
+    let (code, _, stderr) = run(&["ini", "set", path, "cache", "ttl", "60"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let updated = std::fs::read_to_string(&file).expect("读回 app.ini");
+    assert!(
+        updated.ends_with("\r\n\r\n[cache]\r\nttl = 60\r\n"),
+        "新段应追加到文件末尾并保留 CRLF：{updated:?}"
+    );
+
+    let (code, stdout, stderr) = run_with_stdin(
+        &["ini", "get", "-", "server", "host", "--json"],
+        b"[server]\nhost = piped\n",
+    );
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let value = parse_json(&stdout);
+    assert_eq!(value["data"]["file"], "-");
+    assert_eq!(value["data"]["value"], "piped");
+
+    let (code, stdout, _) = run(&["ini", "list", "missing.ini", "--json"]);
+    assert_eq!(code, 3);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "ini.missing-file");
+
+    let (code, stdout, _) = run(&["ini", "get", path, "absent", "k", "--json"]);
+    assert_eq!(code, 3);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "ini.missing-section");
+
+    let (code, stdout, _) = run(&["ini", "get", path, "server", "absent", "--json"]);
+    assert_eq!(code, 3);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "ini.missing-key");
+
+    let bad = work.join("bad.ini");
+    std::fs::write(&bad, "[server]\nBROKEN LINE\n").expect("写坏 INI");
+    let (code, stdout, _) = run(&["ini", "list", bad.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 4);
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["code"], "ini.invalid-line");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("第 2 行"),
+        "坏行应带行号：{stdout}"
+    );
+
+    let (code, stdout, _) = run(&["ini", "set", path, "server", "k", "a\nb", "--json"]);
+    assert_eq!(code, 4);
+    assert_eq!(parse_json(&stdout)["error"]["code"], "ini.invalid-value");
+
+    let (code, _, stderr) = run(&["ini", "set", "-", "server", "k", "v"]);
+    assert_eq!(code, 2, "set 不接受 - 应是用法错误：{stderr}");
 }

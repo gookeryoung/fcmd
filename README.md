@@ -47,6 +47,7 @@ sh install.sh
 | `fcmd regex` | 正则匹配、查找、替换与分割（文本或标准输入） |
 | `fcmd toml` | TOML 取值、顶层键、JSON 格式化与语法校验 |
 | `fcmd yaml` | YAML 取值、顶层键、JSON 转换与语法校验 |
+| `fcmd ini` | INI 取值、段 / 键列表与设置：保留注释与格式，`set` 不回显值并支持 `--dry-run`（对标旧版 `inifile`） |
 | `fcmd env` | 项目 `.env` 环境变量：列出 / 读取 / 设置 / 删除 / 导出当前会话 / 模板校验；默认不回显值，支持 `--stdin` 与 `--dry-run` |
 | `fcmd path` | 路径拼接、规范化、相对化、拆分与差异比较 |
 | `fcmd search` | 按文件名 glob 或内容正则递归搜索，默认跳过常见缓存目录 |
@@ -54,8 +55,10 @@ sh install.sh
 | `fcmd csv` | CSV 预览、JSON 双向转换、列筛选与多文件合并（对标旧版 `csvtool`） |
 | `fcmd diff` | 文本文件 unified diff 与目录差异比较（对标旧版 `textdiff`） |
 | `fcmd id` | UUID v1/v4、UTC 时间戳与随机字母数字串（对标旧版 `idtool`） |
+| `fcmd rand` | 强密码、闭区间随机整数、自定义字符集随机字符串与随机字节（对标旧版 `randtool`） |
 | `fcmd date` | ISO 日期加减、工作日、差值与比较（对标旧版 `calcdate`） |
 | `fcmd conv` | 长度、重量、温度与数据大小换算（对标旧版 `convtool`） |
+| `fcmd color` | HEX / RGB / HSL 颜色换算（对标旧版 `colortool`） |
 | `fcmd case` | snake / camel / pascal / kebab 命名风格转换（对标旧版 `casetool`） |
 | `fcmd text` | 文本文件行排序、去重与大小写转换（对标旧版 `txttool`） |
 | `fcmd math` | 安全表达式求值、平方根、幂与阶乘（对标旧版 `mathtool`） |

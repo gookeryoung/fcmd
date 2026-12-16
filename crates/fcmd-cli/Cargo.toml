@@ -22,6 +22,7 @@ full = [
   "tool-case",
   "tool-check",
   "tool-code",
+  "tool-color",
   "tool-completions",
   "tool-config",
   "tool-conv",
@@ -33,9 +34,11 @@ full = [
   "tool-git",
   "tool-hash",
   "tool-id",
+  "tool-ini",
   "tool-json",
   "tool-math",
   "tool-path",
+  "tool-rand",
   "tool-regex",
   "tool-rename",
   "tool-search",
@@ -53,6 +56,7 @@ full = [
 tool-case = []
 tool-check = []
 tool-code = ["dep:base64"]
+tool-color = []
 tool-completions = ["dep:clap_complete"]
 tool-config = []
 tool-conv = []
@@ -64,9 +68,11 @@ tool-env = []
 tool-git = []
 tool-hash = []
 tool-id = ["dep:getrandom"]
+tool-ini = []
 tool-json = []
 tool-math = []
 tool-path = []
+tool-rand = ["dep:getrandom", "dep:base64"]
 tool-regex = ["dep:regex-lite"]
 tool-rename = ["dep:regex-lite"]
 tool-search = ["dep:regex-lite"]

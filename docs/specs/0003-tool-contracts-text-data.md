@@ -114,6 +114,35 @@ dotenv 安全子集：空行、`#` 注释、可选 `export ` 前缀、`KEY=VALUE
   `env.write-failed` 在符号链接成环或无法解析时退出 3、其他写盘失败退出 1；
   `env.read-failed` 在读取遇到符号链接环时退出 3、其他读取失败退出 1；`env.missing-keys`（退出 5）。
 
+### `ini`
+
+子命令：`get <FILE> <SECTION> <KEY>` / `list <FILE>` / `keys <FILE> <SECTION>` /
+`set <FILE> <SECTION> <KEY> <VALUE> [--dry-run]`。旧版别名 `inifile` 仍可用。
+读子命令的 `FILE` 可为 `-` 读标准输入；`set` 的 `FILE` 必须落盘，且文件须已存在（不会自动创建）。
+
+INI 严格子集：UTF-8（剥 BOM）；`[section]`、`key=value`（读取兼容 `key: value`）、空行与整行 `;` / `#` 注释；
+不做 `%()` 插值、多行值、行尾注释或 `DEFAULT` 继承。段名与键名按原样精确匹配（区分大小写），
+解析时裁剪首尾空白；重复键后者生效；重复段头、任何段之前的键值对、缺分隔符、空段名/键名与 NUL
+均按非法行退出 4（`ini.invalid-line`，带行号）。值中的 `=` / `:` / `#` / `;` 按字面保留。
+
+```json
+{"action":"get","file":"app.ini","section":"server","key":"host","value":"example.com"}
+{"action":"set","file":"app.ini","section":"server","key":"port","changed":true}
+```
+
+- `get`：文本输出裸值；JSON 为 `action` / `file` / `section` / `key` / `value`；
+- `list`：文本每行一个段名；JSON 为 `action` / `file` / `sections`（按文件顺序）；
+- `keys`：文本每行一个键名（按首次出现顺序，去重）；JSON 为 `action` / `file` / `section` / `keys`；
+- `set`：文本不回显值；JSON 为 `action` / `file` / `section` / `key` / `changed`
+  （`--dry-run` 多 `dry_run:true`）；值未变化且无重复键时 `changed:false` 且不改写原行；
+  重复键折叠为一行；段内新键插在最后一个非注释键值行之后，段不存在时追加到文件末尾（必要时隔一个空行）；
+  保留 BOM、CRLF / LF、注释、空行与既有键顺序；写盘走 `write_atomic` 并跟随符号链接；
+- 段名/键名不能带首尾空白，段名不能含 `[` `]`，键名不能含 `=` `:` `[` `]` 或以 `;` / `#` 开头；
+  值不能含换行、回车、NUL 或首尾空白（`ini.invalid-name` / `ini.invalid-value`）；非法 UTF-8 退出 4（`ini.invalid-utf8`）；
+- 文件不存在（含 `get` / `list` / `keys` / `set`）退出 3（`ini.missing-file`）；段/键不存在退出 3
+  （`ini.missing-section` / `ini.missing-key`）；
+- `ini.read-failed` / `ini.write-failed` 在符号链接成环或无法解析时退出 3，其他读写失败退出 1。
+
 ### `path`
 
 子命令：`show` / `rel` / `join` / `kind` / `norm` / `diff`。
@@ -255,6 +284,27 @@ dotenv 安全子集：空行、`#` 注释、可选 `export ` 前缀、`KEY=VALUE
 - 文本模式只输出值本身；`--json` 的 `data` 字段为 `action` / `version`（仅 uuid）/ `format`（仅 timestamp）/
   `length`（仅 random）/ `value`。
 
+### `rand`
+
+子命令：`password [--length N] [--no-symbols]` / `number <MIN> <MAX>` /
+`string [--length N] [--chars CHARS]` / `bytes <LENGTH> [--encoding hex|base64]`。
+旧版别名 `randtool` 仍可用；随机源为操作系统熵源（`getrandom`），各长度上限 1,000,000。
+
+```json
+{"action":"password","length":16,"symbols":true,"value":"..."}
+{"action":"number","min":1,"max":100,"value":42}
+```
+
+- `password` 默认长度 16（4..=1,000,000），至少包含小写、大写、数字各一个；默认还包含符号
+  `!@#$%^&*()-_=+[]{}<>?`，`--no-symbols` 不含符号；字符位置打乱；
+- `number` 返回闭区间 `[MIN, MAX]` 内的均匀整数，支持完整 i64 范围；`MIN > MAX` 退出 4（`rand.invalid-range`）；
+- `string` 默认长度 16（1..=1,000,000），`--chars` 为空时使用 ASCII 字母 + 数字，否则按给定字符集
+  （支持 Unicode 字符）逐字符采样；`--chars` 非空时 JSON 带 `chars`；
+- `bytes` 长度 1..=1,000,000，`--encoding` 默认 `hex`，可选 `base64`；
+- 长度非法退出 4（`rand.invalid-length`），熵源失败退出 1（`rand.entropy-failed`）；
+- 文本模式只输出值；`--json` 的 `data` 为 `action` 加对应输入字段与 `value`（`password` 带 `length` / `symbols`，
+  `number` 带 `min` / `max`，`string` 带 `length` 与可选 `chars`，`bytes` 带 `length` / `encoding`）。
+
 ### `date`
 
 子命令：`add DATE DAYS` / `workdays START END` / `diff DATE1 DATE2` / `compare DATE1 DATE2`。
@@ -287,6 +337,23 @@ dotenv 安全子集：空行、`#` 注释、可选 `export ` 前缀、`KEY=VALUE
 - 数值或换算结果不是有限数、单位未知时退出 4、`error.kind="data"`；
 - 文本模式只输出结果，整数结果保留 `.0`（如 `1000.0`）；`--json` 的 `data` 含 `action` / `value` / `from` /
   `to` / `result`，`datasize` 另带 `base`。
+
+### `color`
+
+子命令：`hex2rgb <HEX>` / `rgb2hex <R> <G> <B>` / `rgb2hsl <R> <G> <B>` / `hsl2rgb <H> <S> <L>`。
+旧版别名 `colortool` 仍可用。
+
+```json
+{"action":"hex2rgb","hex":"#ff8800","r":255,"g":136,"b":0}
+{"action":"rgb2hsl","r":255,"g":136,"b":0,"h":32.0,"s":100.0,"l":50.0}
+```
+
+- HEX 接受 `#RRGGBB` 或 `RRGGBB`，不区分大小写，允许首尾空白；输出规范化小写 `#rrggbb`；
+- RGB 分量为整数 0-255；HSL 的 h 为 0-360、s/l 为 0-100，必须为有限数；越界或格式非法退出 4
+  （`color.invalid-hex` / `color.invalid-component`）；
+- `rgb2hsl` 的 h/s/l 四舍五入到两位小数，灰阶色相为 0；`hsl2rgb` 各分量四舍五入到整数；
+- 文本模式：`hex2rgb` / `hsl2rgb` / `rgb2hsl` 以空格分隔输出三个分量，`rgb2hex` 输出 `#rrggbb`；
+- `--json` 的 `data` 为 `action` 加对应输入与输出具名字段（`r/g/b`、`h/s/l`、`hex`）。
 
 ### `case`
 

@@ -18,6 +18,8 @@ pub mod case;
 pub mod check;
 #[cfg(feature = "tool-code")]
 pub mod code;
+#[cfg(feature = "tool-color")]
+pub mod color;
 #[cfg(feature = "tool-completions")]
 pub mod completions;
 #[cfg(feature = "tool-config")]
@@ -43,12 +45,16 @@ pub mod hash;
 #[cfg(feature = "tool-id")]
 pub mod id;
 pub mod info;
+#[cfg(feature = "tool-ini")]
+pub mod ini;
 #[cfg(feature = "tool-json")]
 pub mod json;
 #[cfg(feature = "tool-math")]
 pub mod math;
 #[cfg(feature = "tool-path")]
 pub mod path;
+#[cfg(feature = "tool-rand")]
+pub mod rand;
 #[cfg(feature = "tool-regex")]
 pub mod regex;
 pub mod release;

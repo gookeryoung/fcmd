@@ -182,12 +182,29 @@ const CATEGORIES: &[ToolMeta] = &[
         read_only: true,
         examples: &["fcmd id uuid"],
     },
+    #[cfg(feature = "tool-ini")]
+    ToolMeta {
+        name: "ini",
+        category: Category::Data,
+        read_only: false,
+        examples: &[
+            "fcmd ini list app.ini",
+            "fcmd ini set app.ini server port 8080",
+        ],
+    },
     #[cfg(feature = "tool-json")]
     ToolMeta {
         name: "json",
         category: Category::Data,
         read_only: true,
         examples: &["fcmd json data.json"],
+    },
+    #[cfg(feature = "tool-rand")]
+    ToolMeta {
+        name: "rand",
+        category: Category::Data,
+        read_only: true,
+        examples: &["fcmd rand password --length 20", "fcmd rand number 1 100"],
     },
     #[cfg(feature = "tool-toml")]
     ToolMeta {
@@ -209,6 +226,16 @@ const CATEGORIES: &[ToolMeta] = &[
         category: Category::Data,
         read_only: false,
         examples: &["fcmd env list", "fcmd env set API_KEY --stdin"],
+    },
+    #[cfg(feature = "tool-color")]
+    ToolMeta {
+        name: "color",
+        category: Category::Calc,
+        read_only: true,
+        examples: &[
+            "fcmd color rgb2hex 255 136 0",
+            "fcmd color hsl2rgb 30 100 50",
+        ],
     },
     #[cfg(feature = "tool-conv")]
     ToolMeta {
