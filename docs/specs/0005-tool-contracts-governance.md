@@ -217,3 +217,17 @@ scope = "build"
 - `category` 是稳定 id（`repo` / `file` / `data` / `calc` / `text` / `image` / `builtin`），中文标题只用于文本模式；
   分类口径与归属见 [ADR 0017](../adr/0017-command-categories.md)；
 - 新增字段按兼容扩展处理，不改变信封与退出码。
+
+### `schema`
+
+```json
+{"schema_version":"fcmd-schema/1","tools":[{"name":"search","about":"按文件名或内容递归搜索目录","usage":"Usage: fcmd search [OPTIONS] <COMMAND>","aliases":["filesearch"],"args":[],"subcommands":[{"name":"name","about":"按文件名 glob 搜索","usage":"Usage: fcmd search name [OPTIONS] <DIRECTORY> <PATTERN>","aliases":[],"args":[{"name":"pattern","long":null,"short":null,"value_name":"PATTERN","required":true,"default":null,"possible_values":[],"help":"文件名 glob 模式（如 *.py）","position":true}],"subcommands":[]}]}]}
+```
+
+- 位置参数 `TOOL` 可选：省略时返回当前构建的全部工具（按名称排序）；给定时只返回该工具，未知工具退出 4、
+  `error.kind="data"`；
+- 每个节点固定含 `name` / `about` / `usage` / `aliases` / `args` / `subcommands`；参数固定含
+  `name` / `long` / `short` / `value_name` / `required` / `default` / `possible_values` / `help` / `position`，
+  没有的字段序列化为 `null` 或空数组，不省略键；
+- schema 直接遍历 clap 命令树生成：已隐藏的参数、clap 自动生成的帮助/版本参数与根级全局开关不进工具节点；
+- `schema_version` 字段只增不改，破坏性变更才升版本号；新增字段按兼容扩展处理，不改变信封与退出码。

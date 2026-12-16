@@ -61,29 +61,29 @@ cargo run --quiet -p fcmd-cli -- tools --json >"$tmp/full.json"
 # shellcheck disable=SC2086
 assert_tools "$tmp/full.json" $all_tools
 
-echo "== 2/4 最小：hash + tools + adr + bump + release + info"
+echo "== 2/4 最小：hash + tools + adr + bump + release + info + schema"
 cargo check -p fcmd-cli --no-default-features --features tool-hash,tool-tools
 cargo run --quiet -p fcmd-cli --no-default-features --features tool-hash,tool-tools -- \
   tools --json >"$tmp/min.json"
-assert_tools "$tmp/min.json" hash info tools adr bump release
+assert_tools "$tmp/min.json" hash info tools adr bump release schema
 # shellcheck disable=SC2046
-assert_absent "$tmp/min.json" $(absent_except hash info tools adr bump release)
+assert_absent "$tmp/min.json" $(absent_except hash info tools adr bump release schema)
 if cargo run --quiet -p fcmd-cli --no-default-features --features tool-hash,tool-tools -- \
   wc >/dev/null 2>&1; then
   fail "被裁掉的 wc 仍可调用"
 fi
 
-echo "== 3/4 零工具：只剩 tools + adr + bump + release + info 索引"
+echo "== 3/4 零工具：只剩 tools + adr + bump + release + info + schema 索引"
 cargo run --quiet -p fcmd-cli --no-default-features -- tools --json >"$tmp/zero.json"
-assert_tools "$tmp/zero.json" info tools adr bump release
+assert_tools "$tmp/zero.json" info tools adr bump release schema
 # shellcheck disable=SC2046
-assert_absent "$tmp/zero.json" $(absent_except info tools adr bump release)
+assert_absent "$tmp/zero.json" $(absent_except info tools adr bump release schema)
 
 echo "== 4/4 单工具：json 独立成立"
 cargo run --quiet -p fcmd-cli --no-default-features --features tool-json,tool-tools -- \
   tools --json >"$tmp/one.json"
-assert_tools "$tmp/one.json" json info tools adr bump release
+assert_tools "$tmp/one.json" json info tools adr bump release schema
 # shellcheck disable=SC2046
-assert_absent "$tmp/one.json" $(absent_except json info tools adr bump release)
+assert_absent "$tmp/one.json" $(absent_except json info tools adr bump release schema)
 
 echo "feature 矩阵通过。"

@@ -316,6 +316,66 @@ fn info_json_matches_the_tools_payload() {
 }
 
 #[test]
+fn schema_json_exports_tool_arguments_and_subcommands() {
+    let (code, stdout, _) = run(&["schema", "search", "--json"]);
+    assert_eq!(code, 0);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["tool"], "schema");
+    assert_eq!(value["data"]["schema_version"], "fcmd-schema/1");
+    let tools = value["data"]["tools"].as_array().expect("tools 不是数组");
+    assert_eq!(tools.len(), 1);
+    let tool = &tools[0];
+    assert_eq!(tool["name"], "search");
+    assert!(
+        tool["usage"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("Usage: fcmd search"),
+        "usage 应带 fcmd 前缀：{tool}"
+    );
+    let subs = tool["subcommands"]
+        .as_array()
+        .expect("subcommands 不是数组");
+    let content = subs
+        .iter()
+        .find(|sub| sub["name"] == "content")
+        .expect("缺少 content 子命令");
+    let args = content["args"].as_array().expect("args 不是数组");
+    let extension = args
+        .iter()
+        .find(|arg| arg["name"] == "extension")
+        .expect("缺少 extension 参数");
+    assert_eq!(extension["long"], "extension");
+    assert_eq!(extension["help"], "限定扩展名（如 .py；也接受 py）");
+    assert!(
+        args.iter().all(|arg| arg["name"] != "json"),
+        "全局参数不应出现在工具 schema 里：{content}"
+    );
+}
+
+#[test]
+fn schema_unknown_tool_is_data_error() {
+    let (code, stdout, _) = run(&["schema", "no-such-tool", "--json"]);
+    assert_eq!(code, 4, "未知工具按数据错误处理");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["tool"], "schema");
+    assert_eq!(value["error"]["kind"], "data");
+}
+
+#[test]
+fn schema_text_lists_tools_and_single_tool_usage() {
+    let (code, map, _) = run(&["schema", "--color", "never"]);
+    assert_eq!(code, 0);
+    assert!(map.contains("search  "), "全量文本应列出工具：\n{map}");
+
+    let (code, single, _) = run(&["schema", "search", "--color", "never"]);
+    assert_eq!(code, 0);
+    assert!(single.contains("用法：fcmd search"), "缺少用法：\n{single}");
+    assert!(single.contains("content"), "缺子命令：\n{single}");
+}
+
+#[test]
 fn tools_json_maps_tools_to_categories() {
     let (code, stdout, _) = run(&["tools", "--json"]);
     assert_eq!(code, 0);

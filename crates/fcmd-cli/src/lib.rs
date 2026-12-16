@@ -158,6 +158,8 @@ pub enum Commands {
     Info(tools::info::InfoArgs),
     /// 列出全部工具名称（说明见 `info`，可按分类筛选）
     Tools(tools::list::ToolsArgs),
+    /// 机器可读的工具 schema（参数、默认值、可选值与子命令）
+    Schema(tools::schema::SchemaArgs),
 }
 
 impl From<ColorWhen> for ColorMode {
@@ -228,6 +230,7 @@ impl Commands {
             Self::Completions(_) => tools::completions::NAME,
             Self::Info(_) => tools::info::NAME,
             Self::Tools(_) => tools::list::NAME,
+            Self::Schema(_) => tools::schema::NAME,
         }
     }
 }
@@ -420,6 +423,7 @@ fn run_inner(argv: Vec<OsString>) -> i32 {
         Commands::Completions(args) => tools::completions::run(&ctx, args),
         Commands::Info(args) => tools::info::run(&ctx, args),
         Commands::Tools(args) => tools::list::run(&ctx, args),
+        Commands::Schema(args) => tools::schema::run(&ctx, args),
     };
 
     match result {

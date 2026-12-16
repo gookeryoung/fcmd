@@ -22,5 +22,5 @@ manifest=crates/fcmd-cli/Cargo.toml
   sed -n '/^full = \[/,/^\]/p' "$manifest" |
     sed -n 's/^[[:space:]]*"tool-\([a-z0-9-]*\)",\{0,1\}[[:space:]]*$/\1/p'
   # 没有 feature 开关、始终编译的命令。
-  printf '%s\n' adr bump info release
+  printf '%s\n' adr bump info release schema
 } | sort -u

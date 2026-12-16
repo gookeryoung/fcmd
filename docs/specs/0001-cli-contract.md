@@ -47,16 +47,18 @@ fcmd [全局开关] <工具> [工具参数]
 | `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
 | `info` | 内置 | 全部工具及一句话说明，可按分类筛选（由 clap 树生成） | P0 |
 | `tools` | 内置 | 工具名称索引：一个分类一行，可按分类筛选（说明见 `info`） | P0 |
+| `schema` | 内置 | 机器可读的工具 schema：参数、默认值、可选值与子命令 | P1 |
 
 `fcmd` 不带子命令时把**名称索引**打印到 **stderr** 并退出 2；`fcmd tools [--category <id>]` 把同一份索引打印到 stdout；
 `fcmd info [分类]` 打印带一句话说明的清单（`--json` 时为扁平数组）。名称索引每行一个分类，
 名字之间两空格，超过终端宽度（`COLUMNS`，缺省 80）时缩进到名字列续行；分类标签带英文 id
 （`仓库[repo]`），`fcmd info <分类>` 与 `fcmd tools --category <id>` 收的都是方括号里的 id，
 非法 id 由 clap 报用法错误（退出 2）。点名空分类时文本模式留一行「（该分类暂无工具）」，
-`--json` 给空数组。
+`--json` 给空数组。`fcmd schema [工具]` 从同一棵 clap 命令树导出机器可读 schema
+（见 S0005），未知工具退出 4、`error.kind="data"`；`schema` 与 `info`、`tools` 一样始终编译。
 
 > 上表是**默认构建**（wheel 与 `cargo build`）的命令集。独立二进制可以用 Cargo feature 裁剪工具（[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)）：
-> 被裁掉的命令不会出现在 `--help`、`fcmd tools` 与 `fcmd info` 里，`tools` 与 `info` 本身始终存在；
+> 被裁掉的命令不会出现在 `--help`、`fcmd tools`、`fcmd info` 与 `fcmd schema` 里，`tools`、`info`、`schema` 本身始终存在；
 > wheel 始终全量，`uvx fcmd` 的行为不随构建变化。
 
 ## 命令分类与颜色
@@ -162,7 +164,7 @@ fcmd [全局开关] <工具> [工具参数]
 | --- | --- | --- |
 | [S0003](0003-tool-contracts-text-data.md) | 文本与数据工具 | `code`、`regex`、`toml`、`path`、`stat`、`wc`、`csv`、`diff`、`id`、`date`、`conv`、`case`、`text`、`math` |
 | [S0004](0004-tool-contracts-dev-files.md) | 开发与文件工具 | `hash`、`json`、`which`、`search`、`rename`、`git` |
-| [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`check`、`bump`、`release`、`toolchain`、`config`、`completions`、`info`、`tools` |
+| [S0005](0005-tool-contracts-governance.md) | 治理与发布工具 | `doctor`、`adr`、`check`、`bump`、`release`、`toolchain`、`config`、`completions`、`info`、`tools`、`schema` |
 
 新增工具时：在「命令树」表加一行，并把该工具的 `data` / 错误 / 退出码写进对应规格；
 信封字段与退出码本身仍以本文件为准。

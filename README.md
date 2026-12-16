@@ -70,6 +70,7 @@ sh install.sh
 | `fcmd completions` | 生成 bash / zsh / fish / PowerShell / elvish 补全脚本 |
 | `fcmd info` | 全部工具及一句话说明，可按分类筛选（`repo` / `file` / `data` / `calc` / `text` / `builtin`） |
 | `fcmd tools` | 工具名称索引：一个分类一行，`--category <id>` 只看一类；`--json` 给脚本 |
+| `fcmd schema` | 机器可读的工具 schema：参数、默认值、可选值与子命令；`fcmd schema <工具>` 看单个工具 |
 
 不带参数运行 `fcmd` 会打印同一份名称索引（一屏内看完）；说明用 `fcmd info [分类]`，
 分组标签里的方括号就是分类 id（`仓库[repo]` → `fcmd info repo`），

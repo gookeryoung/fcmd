@@ -54,6 +54,7 @@ pub mod release;
 pub mod rename;
 #[cfg(any(feature = "tool-regex", feature = "tool-rename"))]
 pub(crate) mod replacement;
+pub mod schema;
 #[cfg(feature = "tool-search")]
 pub mod search;
 #[cfg(feature = "tool-stat")]

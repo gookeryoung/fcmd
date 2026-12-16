@@ -39,6 +39,7 @@ const CATEGORIES: &[(&str, Category)] = &[
     ("completions", Category::Builtin),
     ("info", Category::Builtin),
     ("tools", Category::Builtin),
+    ("schema", Category::Builtin),
     ("adr", Category::Repo),
     #[cfg(feature = "tool-check")]
     ("check", Category::Repo),

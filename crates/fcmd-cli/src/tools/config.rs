@@ -22,11 +22,22 @@ pub enum ConfigCommand {
     /// 列出文件里已设置的键
     List,
     /// 读取一个键（未设置时退出 3）
-    Get { key: KeyArg },
+    Get {
+        /// 键名：output / color / quiet
+        key: KeyArg,
+    },
     /// 设置一个键
-    Set { key: KeyArg, value: String },
+    Set {
+        /// 键名：output / color / quiet
+        key: KeyArg,
+        /// 要写入的值（必须符合键的取值）
+        value: String,
+    },
     /// 删除一个键（不存在也算成功）
-    Unset { key: KeyArg },
+    Unset {
+        /// 键名：output / color / quiet
+        key: KeyArg,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
