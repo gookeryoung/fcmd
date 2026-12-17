@@ -3,13 +3,56 @@
 
 use super::*;
 
-pub(super) fn publish_steps_planned(profile: &ActiveProfile<'_>) -> Vec<Step> {
+/// 上传摘要：区分补传 / 替换 / 同哈希跳过，单件场景直接点名产物。
+pub(super) fn format_asset_upload_detail(
+    uploaded: &[String],
+    replaced: &[String],
+    skipped: &[String],
+) -> String {
+    if uploaded.is_empty() {
+        return format!(
+            "全部跳过：{} 个附件哈希一致（{}）",
+            skipped.len(),
+            skipped.join("、")
+        );
+    }
+    let added = uploaded
+        .iter()
+        .filter(|name| !replaced.contains(name))
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut parts = Vec::new();
+    if !added.is_empty() {
+        parts.push(format!("补传 {} 个（{}）", added.len(), added.join("、")));
+    }
+    if !replaced.is_empty() {
+        parts.push(format!(
+            "替换 {} 个（{}）",
+            replaced.len(),
+            replaced.join("、")
+        ));
+    }
+    if !skipped.is_empty() {
+        parts.push(format!(
+            "跳过 {} 个同哈希（{}）",
+            skipped.len(),
+            skipped.join("、")
+        ));
+    }
+    parts.join("；")
+}
+
+pub(super) fn publish_steps_planned(
+    profile: &ActiveProfile<'_>,
+    version: &Version,
+) -> Vec<Step> {
     if let Some(installer) = &profile.installer {
-        let count = installer.files.len() + 1 + usize::from(installer.sign_manifest);
+        let count = expected_installer_assets(version, installer).len();
+        let manifest = installer_manifest_name(version, installer);
         let manifest_tail = if installer.sign_manifest {
-            format!("{} 与 {}.minisig 最后上传", installer.manifest, installer.manifest)
+            format!("{manifest} 与 {manifest}.minisig 最后上传")
         } else {
-            format!("{} 最后上传", installer.manifest)
+            format!("{manifest} 最后上传")
         };
         return vec![
             Step::planned(
@@ -51,7 +94,7 @@ pub(super) fn publish(
     args: &ReleaseArgs,
     report: &mut Report,
 ) -> ToolResult {
-    let planned = publish_steps_planned(profile);
+    let planned = publish_steps_planned(profile, version);
     if report.stage == Stage::Publish {
         report.steps = planned;
     } else {
@@ -187,12 +230,13 @@ fn publish_installer(
     // 上传前先校验本地 release/：缺失 / 清单不符 / 超限都挡住，不上传未验证字节。
     let verified = validate_installer_artifacts(root, version, installer)?;
     let dir = root.join(&installer.dir);
-    let manifest_path = dir.join(&installer.manifest);
+    let manifest_name = installer_manifest_name(version, installer);
+    let manifest_path = dir.join(&manifest_name);
     let manifest_hash = sha256_file(&manifest_path)?;
     let mut local_hashes: HashMap<String, String> = verified.iter().cloned().collect();
-    local_hashes.insert(installer.manifest.to_string(), manifest_hash.clone());
+    local_hashes.insert(manifest_name.clone(), manifest_hash.clone());
     let mut ordered: Vec<String> = verified.iter().map(|(name, _)| name.clone()).collect();
-    ordered.push(installer.manifest.to_string());
+    ordered.push(manifest_name.clone());
 
     let notes_path = root.join(format!("docs/releases/{tag}.md"));
     let notes = fs::read_to_string(&notes_path)
@@ -211,10 +255,8 @@ fn publish_installer(
         .map(release_asset_hashes)
         .unwrap_or_default();
     if installer.sign_manifest {
-        let sig_name = format!("{}.minisig", installer.manifest);
-        let remote_manifest = existing_hashes
-            .get(&installer.manifest)
-            .map(String::as_str);
+        let sig_name = format!("{manifest_name}.minisig");
+        let remote_manifest = existing_hashes.get(&manifest_name).map(String::as_str);
         let remote_sig = existing_hashes
             .get(&sig_name)
             .map(String::as_str)
@@ -250,14 +292,20 @@ fn publish_installer(
     let remote_hashes = release_asset_hashes(&release);
 
     let mut upload_names: Vec<String> = Vec::new();
-    let mut skipped = 0usize;
+    let mut replaced: Vec<String> = Vec::new();
+    let mut skipped_names: Vec<String> = Vec::new();
     let mut conflicts: Vec<String> = Vec::new();
     for name in &ordered {
         let local_hash = local_hashes.get(name).map(String::as_str).unwrap_or_default();
         let remote_hash = remote_hashes.get(name).map(String::as_str);
         match decide_asset_action(local_hash, remote_hash, args.replace_assets) {
-            AssetAction::Upload => upload_names.push(name.clone()),
-            AssetAction::Skip => skipped += 1,
+            AssetAction::Upload => {
+                if remote_hashes.contains_key(name) {
+                    replaced.push(name.clone());
+                }
+                upload_names.push(name.clone());
+            }
+            AssetAction::Skip => skipped_names.push(name.clone()),
             AssetAction::Conflict => conflicts.push(name.clone()),
         }
     }
@@ -270,21 +318,13 @@ fn publish_installer(
         .with_hint("默认不覆盖已发布字节；确需换包时显式传 --replace-assets，并确认清单同步更新"));
     }
 
-    let uploaded = upload_names.len();
     for name in &upload_names {
         upload_release_asset(root, &cnb, &release, &dir.join(name))?;
     }
     if created {
         publish_release(root, &cnb, &release, &release_name, &notes)?;
     }
-    let upload_detail = if uploaded == 0 {
-        format!("全部跳过：{skipped} 个附件哈希一致")
-    } else {
-        format!(
-            "上传 {uploaded} 个（{}）、跳过 {skipped} 个",
-            upload_names.join("、")
-        )
-    };
+    let upload_detail = format_asset_upload_detail(&upload_names, &replaced, &skipped_names);
     set_step(&mut report.steps, "upload", StepStatus::Done, upload_detail);
 
     // 上传后回查：重列附件 + 下载回算 SHA256。
@@ -353,11 +393,11 @@ fn verify_remote_release_assets(
     outcome
 }
 
-/// fcmd 显式补发的汇总：上传了哪些、跳过了多少、总附件数。
+/// fcmd 显式补发的汇总：上传了哪些、总附件数与可读摘要。
 pub(super) struct FcmdAssetSync {
     pub(super) uploaded: Vec<String>,
-    pub(super) skipped: usize,
     pub(super) total: usize,
+    pub(super) detail: String,
 }
 
 /// 校验并整理好的 fcmd 本地 Release 附件（15 项及其本地路径 / SHA256）。
@@ -425,14 +465,20 @@ pub(super) fn sync_fcmd_assets(
     let remote_hashes = release_asset_hashes(&release);
 
     let mut upload_names: Vec<String> = Vec::new();
-    let mut skipped = 0usize;
+    let mut replaced: Vec<String> = Vec::new();
+    let mut skipped_names: Vec<String> = Vec::new();
     let mut conflicts: Vec<String> = Vec::new();
     for name in expected {
         let local_hash = local_hashes.get(name).map(String::as_str).unwrap_or_default();
         let remote_hash = remote_hashes.get(name).map(String::as_str);
         match decide_asset_action(local_hash, remote_hash, replace_assets) {
-            AssetAction::Upload => upload_names.push(name.clone()),
-            AssetAction::Skip => skipped += 1,
+            AssetAction::Upload => {
+                if remote_hashes.contains_key(name) {
+                    replaced.push(name.clone());
+                }
+                upload_names.push(name.clone());
+            }
+            AssetAction::Skip => skipped_names.push(name.clone()),
             AssetAction::Conflict => conflicts.push(name.clone()),
         }
     }
@@ -452,22 +498,13 @@ pub(super) fn sync_fcmd_assets(
             .ok_or_else(|| FcmdError::internal(format!("缺少本地附件路径：{name}")))?;
         upload_release_asset(root, cnb, &release, path)?;
     }
-    if upload_names.is_empty() {
-        printer.ok(format!(
-            "Release {tag} 附件已齐，无需补传（{skipped} 个哈希一致）"
-        ));
-    } else {
-        printer.ok(format!(
-            "补传 {} 个附件：{}",
-            upload_names.len(),
-            upload_names.join("、")
-        ));
-    }
+    let detail = format_asset_upload_detail(&upload_names, &replaced, &skipped_names);
+    printer.ok(format!("Release {tag}：{detail}"));
     verify_remote_release_assets(root, cnb, tag, expected, local_hashes)?;
     Ok(FcmdAssetSync {
         uploaded: upload_names,
-        skipped,
         total: expected.len(),
+        detail,
     })
 }
 

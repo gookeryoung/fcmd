@@ -194,10 +194,8 @@ pub(super) fn run_ci(ctx: &Ctx, args: &ReleaseArgs, stage: &str) -> ToolResult {
             let outcome =
                 upload_fcmd_assets(root, &cnb, &tag, &version, args.replace_assets, &printer)?;
             printer.ok(format!(
-                "{} 个附件已核验（补传 {}，跳过 {}）",
-                outcome.total,
-                outcome.uploaded.len(),
-                outcome.skipped
+                "{} 个附件已核验：{}",
+                outcome.total, outcome.detail
             ));
         }
         other => {

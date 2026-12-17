@@ -803,6 +803,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         };
         push_check(&mut checks, &mut errors, package_check);
         if installer.sign_manifest {
+            let manifest = installer_manifest_name(&target, installer);
             let sign_check = if matches!(stage, Stage::Apply | Stage::Publish) && !args.dry_run {
                 if !command_available("minisign") {
                     Check::error(
@@ -813,7 +814,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
                     match minisign_key() {
                         Ok(_) => Check::ok(
                             "sign",
-                            format!("安装包清单签名就绪：上传前生成 {}.minisig", installer.manifest),
+                            format!("安装包清单签名就绪：上传前生成 {manifest}.minisig"),
                         ),
                         Err(err) => Check::error("sign", err.to_string()),
                     }
@@ -821,10 +822,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             } else {
                 Check::ok(
                     "sign",
-                    format!(
-                        "安装包清单签名已启用：--apply/--publish 时生成 {}.minisig",
-                        installer.manifest
-                    ),
+                    format!("安装包清单签名已启用：--apply/--publish 时生成 {manifest}.minisig"),
                 )
             };
             push_check(&mut checks, &mut errors, sign_check);
@@ -853,6 +851,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         checks,
         steps: planned_steps(
             &profile,
+            &target,
             stage,
             &tag,
             &notes_detail,
@@ -963,16 +962,7 @@ fn run_republish_assets(
         args.replace_assets,
         printer,
     )?;
-    let upload_detail = if outcome.uploaded.is_empty() {
-        format!("全部跳过：{} 个附件哈希一致", outcome.skipped)
-    } else {
-        format!(
-            "补传 {} 个（{}）、跳过 {} 个",
-            outcome.uploaded.len(),
-            outcome.uploaded.join("、"),
-            outcome.skipped
-        )
-    };
+    let upload_detail = outcome.detail.clone();
     let mut steps = vec![
         Step::planned("upload", "比对 Release 附件：缺失上传 / 同哈希跳过 / 异哈希冲突"),
         Step::planned("verify-assets", "重列 Release 附件并下载回算 SHA256"),
@@ -1378,8 +1368,10 @@ fn push_unique(items: &mut Vec<String>, value: String) {
 // 输出
 // ---------------------------------------------------------------------------
 
+#[allow(clippy::too_many_arguments)]
 fn planned_steps(
     profile: &ActiveProfile<'_>,
+    version: &Version,
     stage: Stage,
     tag: &str,
     notes_detail: &str,
@@ -1391,7 +1383,7 @@ fn planned_steps(
         return Vec::new();
     }
     if stage == Stage::Publish {
-        return publish_steps_planned(profile);
+        return publish_steps_planned(profile, version);
     }
     let paths = profile
         .targets
@@ -1419,7 +1411,7 @@ fn planned_steps(
                 "{}；校验 {}/{} 与产物哈希",
                 installer.artifacts.join(" "),
                 installer.dir,
-                installer.manifest
+                installer_manifest_name(version, installer)
             ),
         ));
     }
@@ -1433,7 +1425,7 @@ fn planned_steps(
             format!("等 CNB push 门禁：{}", profile.push_gates.join(" / ")),
         ));
         steps.push(Step::planned("tag", format!("{tag}（门禁通过后打 tag 并推送）")));
-        steps.extend(publish_steps_planned(profile));
+        steps.extend(publish_steps_planned(profile, version));
     } else if profile.tag_supported {
         steps.push(Step::planned("tag", tag.to_string()));
         steps.push(Step::planned(

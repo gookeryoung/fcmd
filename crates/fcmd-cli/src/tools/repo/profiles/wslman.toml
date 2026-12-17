@@ -1,3 +1,4 @@
+schema_version = 2
 title = "Tauri 桌面 + Windows 安装包（NSIS / 便携 zip）"
 
 [release]
@@ -44,7 +45,7 @@ names = ["wslman-core", "wslman-desktop"]
 
 [release.installer]
 dir = "release"
-manifest = "SHA256SUMS.txt"
+manifest = "SHA256SUMS{arch_suffix}.txt"
 max_size = 10485760
 max_size_contains = "-setup"
 files = [

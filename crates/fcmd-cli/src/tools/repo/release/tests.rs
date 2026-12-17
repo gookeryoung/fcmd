@@ -354,7 +354,8 @@ fn assets_to_fetch_refreshes_checksum_files_from_release() {
 #[test]
 fn publish_plan_waits_for_tag_pipelines_and_release_before_pypi() {
     let catalog = builtin_catalog();
-    let steps = publish_steps_planned(&active_for(&catalog, "fcmd"));
+    let version = Version::parse("1.2.3").expect("版本");
+    let steps = publish_steps_planned(&active_for(&catalog, "fcmd"), &version);
     let ids = steps.iter().map(|step| step.id).collect::<Vec<_>>();
     // 顺序即契约：先等 4 条 tag 流水线全绿，再等/校验 Release 附件，最后一次性写 PyPI。
     assert_eq!(ids, vec!["release-ci", "collect", "pypi", "verify"]);
@@ -843,7 +844,8 @@ fn write_installer_fixture(root: &Path, version: &Version, installer: &Installer
         lines.push(format!("{hash}  {name}"));
     }
     lines.sort();
-    fs::write(dir.join(&installer.manifest), lines.join("\n") + "\n").expect("写清单");
+    let manifest_name = installer_manifest_name(version, installer);
+    fs::write(dir.join(&manifest_name), lines.join("\n") + "\n").expect("写清单");
 }
 
 #[test]
@@ -905,7 +907,7 @@ fn installer_artifacts_hash_and_manifest_mismatch_are_check_failed() {
     // 清单多写一个不存在的文件：名称集合不一致。
     let root = temp("installer-manifest");
     write_installer_fixture(&root, &version, installer);
-    let manifest_path = root.join(&installer.dir).join(&installer.manifest);
+    let manifest_path = root.join(&installer.dir).join(installer_manifest_name(&version, installer));
     let mut text = fs::read_to_string(&manifest_path).expect("读清单");
     text.push_str(
         "0000000000000000000000000000000000000000000000000000000000000000  WSLMan_1.2.3_x64-extra.exe\n",
@@ -946,7 +948,8 @@ fn installer_setup_over_size_limit_is_check_failed() {
 #[test]
 fn wslman_publish_plan_waits_for_tag_gate_then_uploads_and_verifies() {
     let catalog = builtin_catalog();
-    let steps = publish_steps_planned(&active_for(&catalog, "wslman"));
+    let version = Version::parse("1.2.3").expect("版本");
+    let steps = publish_steps_planned(&active_for(&catalog, "wslman"), &version);
     let ids = steps.iter().map(|step| step.id).collect::<Vec<_>>();
     assert_eq!(ids, vec!["release-ci", "upload", "verify-assets"]);
     let ci = &steps[0];
@@ -1021,11 +1024,70 @@ fn signed_installer_plan_counts_manifest_and_signature() {
         title: &wslman.title,
         release: &release,
     };
-    let steps = publish_steps_planned(&profile);
+    let version = Version::parse("1.2.3").expect("版本");
+    let steps = publish_steps_planned(&profile, &version);
     let upload = steps
         .iter()
         .find(|step| step.id == "upload")
         .expect("upload");
     assert!(upload.detail.contains("4 个"), "{}", upload.detail);
     assert!(upload.detail.contains("SHA256SUMS.txt.minisig"), "{}", upload.detail);
+}
+
+#[test]
+fn installer_template_suffix_keeps_x64_manifest_and_splits_other_arches() {
+    let version = Version::parse("1.2.3").expect("版本");
+    assert_eq!(
+        expand_installer_template("SHA256SUMS{arch_suffix}.txt", &version, "x64"),
+        "SHA256SUMS.txt"
+    );
+    assert_eq!(
+        expand_installer_template("SHA256SUMS{arch_suffix}.txt", &version, "arm64"),
+        "SHA256SUMS-arm64.txt"
+    );
+    assert_eq!(
+        expand_installer_template("App_{version}_{arch}{arch_suffix}.exe", &version, "x64"),
+        "App_1.2.3_x64.exe"
+    );
+    assert_eq!(
+        expand_installer_template("App_{version}_{arch}{arch_suffix}.exe", &version, "arm64"),
+        "App_1.2.3_arm64-arm64.exe"
+    );
+
+    let wslman = builtin_release("wslman");
+    let installer = wslman.installer.as_ref().expect("wslman installer");
+    let arch = host_arch_label();
+    let expected_manifest = if arch == "x64" {
+        "SHA256SUMS.txt".to_string()
+    } else {
+        format!("SHA256SUMS-{arch}.txt")
+    };
+    assert_eq!(installer_manifest_name(&version, installer), expected_manifest);
+    let assets = expected_installer_assets(&version, installer);
+    assert_eq!(assets.last(), Some(&expected_manifest));
+    assert!(assets.contains(&format!("WSLMan_{version}_{arch}-setup.exe")));
+}
+
+#[test]
+fn upload_detail_names_added_replaced_and_skipped_assets() {
+    let setup = "WSLMan_1.2.3_x64-setup.exe".to_string();
+    let portable = "WSLMan_1.2.3_x64-portable.zip".to_string();
+    let manifest = "SHA256SUMS.txt".to_string();
+    let text = format_asset_upload_detail(
+        std::slice::from_ref(&setup),
+        std::slice::from_ref(&setup),
+        &[portable.clone(), manifest.clone()],
+    );
+    assert_eq!(
+        text,
+        format!("替换 1 个（{setup}）；跳过 2 个同哈希（{portable}、{manifest}）")
+    );
+    assert_eq!(
+        format_asset_upload_detail(&[], &[], &[setup.clone(), portable.clone()]),
+        format!("全部跳过：2 个附件哈希一致（{setup}、{portable}）")
+    );
+    assert_eq!(
+        format_asset_upload_detail(std::slice::from_ref(&setup), &[], &[]),
+        format!("补传 1 个（{setup}）")
+    );
 }

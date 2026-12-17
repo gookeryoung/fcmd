@@ -12,19 +12,34 @@ pub(super) fn host_arch_label() -> &'static str {
     }
 }
 
-/// 展开安装器产物名模板（`{version}` / `{arch}`）。
-pub(super) fn expected_installer_files(version: &Version, installer: &InstallerDef) -> Vec<String> {
+/// 展开安装器产物名模板：`{version}` / `{arch}` / `{arch_suffix}`。
+/// `{arch_suffix}` 在 x64 下为空，其余架构为 `-<arch>`（wslman arm64 用独立清单）。
+pub(super) fn expand_installer_template(pattern: &str, version: &Version, arch: &str) -> String {
     let version = version.to_string();
+    let arch_suffix = if arch == "x64" {
+        String::new()
+    } else {
+        format!("-{arch}")
+    };
+    pattern
+        .replace("{version}", &version)
+        .replace("{arch_suffix}", &arch_suffix)
+        .replace("{arch}", arch)
+}
+
+/// 展开安装器产物名模板（`{version}` / `{arch}` / `{arch_suffix}`）。
+pub(super) fn expected_installer_files(version: &Version, installer: &InstallerDef) -> Vec<String> {
     let arch = host_arch_label();
     installer
         .files
         .iter()
-        .map(|pattern| {
-            pattern
-                .replace("{version}", &version)
-                .replace("{arch}", arch)
-        })
+        .map(|pattern| expand_installer_template(pattern, version, arch))
         .collect()
+}
+
+/// 当前架构下的校验清单文件名（支持 `{version}` / `{arch}` / `{arch_suffix}`）。
+pub(super) fn installer_manifest_name(version: &Version, installer: &InstallerDef) -> String {
+    expand_installer_template(&installer.manifest, version, host_arch_label())
 }
 
 /// Release 上应有的全部安装包附件：各安装器产物 + 清单文件。
@@ -33,9 +48,10 @@ pub(super) fn expected_installer_assets(
     installer: &InstallerDef,
 ) -> Vec<String> {
     let mut names = expected_installer_files(version, installer);
-    names.push(installer.manifest.to_string());
+    let manifest = installer_manifest_name(version, installer);
+    names.push(manifest.clone());
     if installer.sign_manifest {
-        names.push(format!("{}.minisig", installer.manifest));
+        names.push(format!("{manifest}.minisig"));
     }
     names
 }
@@ -61,12 +77,12 @@ pub(super) fn validate_installer_artifacts(
             .with_hint("在 Windows 上先执行 package 步骤（profile 的 package 钩子）后重试"));
         }
     }
-    let manifest_path = dir.join(&installer.manifest);
+    let manifest_name = installer_manifest_name(version, installer);
+    let manifest_path = dir.join(&manifest_name);
     if !manifest_path.is_file() {
         return Err(FcmdError::precondition(format!(
-            "缺少校验清单：{}/{}(先跑 {})",
+            "缺少校验清单：{}/{manifest_name}(先跑 {})",
             installer.dir,
-            installer.manifest,
             installer.package.join(" ")
         ))
         .with_code("release.artifact-missing"));
@@ -113,9 +129,8 @@ pub(super) fn validate_installer_artifacts(
             ));
         }
         return Err(FcmdError::check_failed(format!(
-            "{}/{} 与本次产物不一致：{}",
+            "{}/{manifest_name} 与本次产物不一致：{}",
             installer.dir,
-            installer.manifest,
             parts.join("；")
         ))
         .with_code("release.artifact-mismatch"));
@@ -132,8 +147,7 @@ pub(super) fn validate_installer_artifacts(
         let actual = sha256_file(&path)?;
         if !actual.eq_ignore_ascii_case(declared_hash) {
             return Err(FcmdError::check_failed(format!(
-                "{name} 校验和不符：{} 记的是 {declared_hash}，实际 {actual}",
-                installer.manifest
+                "{name} 校验和不符：{manifest_name} 记的是 {declared_hash}，实际 {actual}"
             ))
             .with_code("release.artifact-mismatch"));
         }

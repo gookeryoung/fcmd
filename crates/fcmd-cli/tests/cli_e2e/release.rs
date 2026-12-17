@@ -1100,8 +1100,19 @@ fn release_wslman_sign_manifest_profile_plans_signature() {
         .find(|step| step["id"] == "upload")
         .expect("upload");
     let detail = upload["detail"].as_str().unwrap_or("");
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "x86" => "x86",
+        other => other,
+    };
+    let manifest = if arch == "x64" {
+        "SHA256SUMS.txt".to_string()
+    } else {
+        format!("SHA256SUMS-{arch}.txt")
+    };
     assert!(
-        detail.contains("4 个") && detail.contains("SHA256SUMS.txt.minisig"),
+        detail.contains("4 个") && detail.contains(&format!("{manifest}.minisig")),
         "upload 计划应计入清单签名：{upload:?}"
     );
     let _ = std::fs::remove_dir_all(&home);

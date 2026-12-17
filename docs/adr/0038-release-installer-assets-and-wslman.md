@@ -58,7 +58,8 @@ fcmd 画像的 `--apply` 顺序不变（D8）；`--republish-assets` 是显式�
 ### 产物模型与画像
 
 - 画像新增「安装包产物」描述：本地目录、清单文件名、期望文件（版本 / 架构占位）、体积上限、校验钩子命令（package / artifacts）。fcmd 现有 15 项仍由同一期望集合表达，不再有硬编码分支。
-- wslman 的产物期望为 `WSLMan_<ver>_<arch>-setup.exe`、`WSLMan_<ver>_<arch>-portable.zip`、`SHA256SUMS.txt`；`--status` 对 wslman 只列本地 `release/` 与 Release 两列。
+- wslman 的产物期望为 `WSLMan_<ver>_<arch>-setup.exe`、`WSLMan_<ver>_<arch>-portable.zip`、`SHA256SUMS{arch_suffix}.txt`（x64 展开为 `SHA256SUMS.txt`，arm64 展开为 `SHA256SUMS-arm64.txt`）；`files` / `manifest` 模板支持 `{version}` / `{arch}` / `{arch_suffix}`（x64 后缀为空、其余架构为 `-<arch>`）；`--status` 对 wslman 只列本地 `release/` 与 Release 两列。
+- 上传 / 补发摘要明确区分「补传 / 替换 / 同哈希跳过」并点名附件（如仅补 setup 时显示「替换 1 个（…setup.exe）；跳过 1 个同哈希（…portable.zip）」），全部一致时也点名跳过附件。
 - 安装包清单可选 minisign 签名：画像 `[release.installer]` 写 `sign_manifest = true`（默认关闭）时，上传前生成 `<manifest>.minisig` 并在清单后上传 / 回查；清单字节未变且远端已有签名时沿用远端签名，避免 minisign 时间戳造成重跑冲突。
 - `--publish` 对 wslman 复用 fcmd 的「tag 指向 HEAD、工作区干净、版本同步」前置检查，后半场为 `release-ci → upload → verify-assets`；无 PyPI 阶段。
 - `package` 前记录当前 HEAD 与已跟踪文件快照（或 `git status --porcelain` 干净断言），`package` 后再断言一次；变化则以 `release.precondition-failed` 停在打 tag 前。
@@ -107,13 +108,14 @@ fcmd 画像的 `--apply` 顺序不变（D8）；`--republish-assets` 是显式�
 |---|---|---|---|---|
 | P0 | 已落地 | `crates/fcmd-cli/src/tools/repo/release/`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs`、`crates/fcmd-cli/tests/cli_e2e/common/mod.rs` | `4900d56` |
 | P1 | 已落地 | `crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/release/ci.rs`、`crates/fcmd-cli/src/tools/repo/release/cnb.rs`、`crates/fcmd-cli/src/tools/repo/release/publish.rs`、`crates/fcmd-cli/src/tools/repo/release/installer.rs`、`crates/fcmd-cli/src/tools/repo/release/build.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs` | 01fc0ee |
-| P2 | 未开始 | `crates/fcmd-cli/src/tools/repo/release/` | `crates/fcmd-cli/src/tools/repo/release/tests.rs` | — |
+| P2 | 进行中 | `crates/fcmd-cli/src/tools/repo/release/installer.rs`、`crates/fcmd-cli/src/tools/repo/release/publish.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/release/ci.rs`、`crates/fcmd-cli/src/tools/repo/profiles/wslman.toml` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs` | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 / P1 已落地（`Status: Accepted`，P2 未开始）
+- 当前阶段：P0 / P1 已落地，P2 进行中（`Status: Accepted`）
 - 已完成：P0 画像识别区分 wslman / speeda（`wslman-*` 包名与 `crates/server` 有无）；`toolchain` 新增 `wslman` 画像；`release` 新增 `WSLMAN` 画像（4 个版本落点 + 两份 lock、fmt / clippy / test 门禁、tag / push 门禁按画像配置、跳过 PyPI）；安装包产物模型 `installer.rs`（期望文件、清单与哈希 / 体积校验、幂等上传判定）；`cnb.rs` 新增 Release 查 / 建 / 三阶段上传 / 发布封装；`--apply` 在 `commit` 后执行 `package` / `artifacts` 并做同源断言，`--publish` 走 `release-ci → upload → verify-assets`；`--status` 对 wslman 列 `release/` 与 Release 两列（PyPI 显示 `—`）；`--replace-assets` 显式替换开关；单测 46 项与 E2E 19 项、治理 / 文档门禁；文档同步 S0001 / S0002 / S0005 / `docs/releasing.md` / release skill
 - 已完成 P1：fcmd `--republish-assets` 显式恢复分支（仅 fcmd、校验 `dist/` 四份 `SHA256SUMS*`、缺失上传 / 同哈希跳过 / 异哈希冲突、上传后下载回查；本地附件优先 `dist/` 并兜底仓库根 / 发布说明）；隐藏 `--ci upload-assets` 复用同一逻辑（`CNB_BRANCH`）；`[release.installer] sign_manifest = true` 可选清单签名（minisign 生成 `<manifest>.minisig`、清单未变且远端有签名则沿用、预检 `sign` 项）；单测与 E2E 覆盖
-- 下一步：P2 做 wslman `_arm64` 独立命名与清单、按需仅补单件（如只补 setup）的友好输出；真实 Windows 上对 wslman 跑一次 `fcmd release --root F:\Dev\wslman --check` 与（授权后）`--status`，实测 CNB 写接口与 `release-check · 只读` context
+- 已完成 P2：安装包模板新增 `{arch_suffix}`（x64 展开为空、其余架构为 `-<arch>`），`files` / `manifest` / 期望附件 / 校验 / 预检 / 上传与签名回查全部按展开后的清单名走；内置 wslman 清单改为 `SHA256SUMS{arch_suffix}.txt`（x64 仍为 `SHA256SUMS.txt`，arm64 为 `SHA256SUMS-arm64.txt`）；上传 / 补发摘要区分补传 / 替换 / 同哈希跳过并点名附件；单测与 E2E 覆盖模板展开、skipped 摘要与清单计算
+- 下一步：真实 Windows 上对 wslman 跑一次 `fcmd release --root F:\Dev\wslman --check` 与（授权后）`--status`，实测 CNB 写接口与 `release-check · 只读` context；wslman 侧 `scripts/package.ps1` 在 arm64 上需产出 `release/SHA256SUMS-arm64.txt`（x64 保持 `SHA256SUMS.txt`）
 - 已知坑：CNB 写接口（建 Release / 申请上传地址 / PUT / 确认 / PATCH）按已确认的三阶段文档实现，但离线测试未真正调用；wslman CNB push / tag 门禁 context 名称（含中文与 `·`）待真实流水线实测；非 Windows 上 wslman `--apply` 在预检退 3；`release/` 必须在仓库 `.gitignore` 里，否则同源断言会把产物当脏工作树拒绝打 tag
-- 未决：wslman 仓库自身的 `docs/releasing.md` §5/§7 与 release skill 未改，跨仓库文档同步留待 wslman 仓库单独提交
+- 未决：wslman 仓库自身的 `docs/releasing.md` §5/§7、release skill 与 `scripts/package.ps1` 的 arm64 独立清单（`SHA256SUMS-arm64.txt`）未改，跨仓库同步留待 wslman 仓库单独提交
