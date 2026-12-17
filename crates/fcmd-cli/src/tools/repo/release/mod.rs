@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 
 use crate::tools::common;
 use crate::tools::gitops;
-use crate::tools::repo_profile::RepoProfile;
+use crate::tools::repo_profile::ProfileCatalog;
 mod build;
 mod ci;
 mod cnb;
@@ -77,6 +77,10 @@ pub struct ReleaseArgs {
     /// 仓库根目录
     #[arg(long, value_name = "DIR", default_value = ".")]
     pub root: PathBuf,
+
+    /// 仓库画像 id（默认按目录自动识别；可覆盖 `$FCMD_HOME/profiles/<id>.toml`）
+    #[arg(long, value_name = "ID")]
+    pub profile: Option<String>,
 
     /// 目标版本（默认在当前版本上 +1 patch；`--apply` 之后沿用同一版本）
     #[arg(long, value_name = "X.Y.Z")]
@@ -275,7 +279,7 @@ struct VersionPair {
 
 #[derive(Debug, Serialize)]
 struct Report {
-    project: &'static str,
+    project: String,
     root: String,
     stage: Stage,
     version: VersionPair,
@@ -333,7 +337,8 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         return run_status(ctx, args);
     }
 
-    let profile = detect_profile(root)?;
+    let catalog = ProfileCatalog::load(&ctx.home)?;
+    let profile = resolve_profile(&catalog, root, args.profile.as_deref())?;
     ensure_git_repo(root)?;
     let remote = match args.remote.clone().or_else(|| detect_remote(root)) {
         Some(name) => name,
@@ -416,7 +421,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         );
     }
 
-    let version_problems = check_versions(root, profile, &current);
+    let version_problems = check_versions(root, &profile, &current);
     if version_problems.is_empty() {
         push_check(
             &mut checks,
@@ -557,7 +562,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         ),
     }
 
-    if let Some(readme_rel) = profile.readme {
+    if let Some(readme_rel) = profile.readme.as_deref() {
         let readme = std::fs::read_to_string(root.join(readme_rel));
         let wanted = format!("/-/releases/tag/{tag}");
         match readme {
@@ -799,7 +804,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     };
 
     let mut report = Report {
-        project: profile.id,
+        project: profile.id.to_string(),
         root: machine_path(root),
         stage,
         version: VersionPair {
@@ -809,7 +814,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         },
         checks,
         steps: planned_steps(
-            profile,
+            &profile,
             stage,
             &tag,
             &notes_detail,
@@ -818,7 +823,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             end_to_end,
         ),
         files: Vec::new(),
-        next: next_steps(profile, stage, &notes_rel),
+        next: next_steps(&profile, stage, &notes_rel),
     };
 
     if !errors.is_empty() {
@@ -840,7 +845,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             ctx,
             &printer,
             root,
-            profile,
+            &profile,
             &current,
             &target,
             &remote,
@@ -854,7 +859,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             ctx,
             &printer,
             root,
-            profile,
+            &profile,
             &tag,
             &target,
             &remote,
@@ -880,7 +885,7 @@ fn execute(
     ctx: &Ctx,
     printer: &Printer,
     root: &Path,
-    profile: &ProfileDef,
+    profile: &ActiveProfile<'_>,
     current: &Version,
     target: &Version,
     remote: &str,
@@ -892,12 +897,12 @@ fn execute(
 
     // 1. 版本同步
     let mut changed: Vec<String> = Vec::new();
-    for item in profile.targets {
+    for item in &profile.targets {
         if sync_target(root, item, current, target)? {
             push_unique(&mut changed, item.path().to_string());
         }
     }
-    verify_versions(root, profile, target)?;
+    verify_versions(root, profile.release, target)?;
     if changed.is_empty() {
         set_step(
             &mut report.steps,
@@ -982,7 +987,7 @@ fn execute(
         );
     } else {
         let started = Instant::now();
-        for command in profile.gates {
+        for command in &profile.gates {
             let step_started = Instant::now();
             let output = run_command(root, command)?;
             if !output.success() {
@@ -1026,7 +1031,7 @@ fn execute(
         .map(str::to_string)
         .collect();
     paths.push(notes_rel.clone());
-    if let Some(readme) = profile.readme {
+    if let Some(readme) = profile.readme.as_deref() {
         paths.push(readme.to_string());
     }
     if git_commit(root, &paths, &message)? {
@@ -1050,7 +1055,7 @@ fn execute(
         }
         let head_before = git_head_sha(root)?;
         let started = Instant::now();
-        let mut command = Command::new(installer.package[0]);
+        let mut command = Command::new(&installer.package[0]);
         command.args(&installer.package[1..]);
         run_checked_with_timeout(
             root,
@@ -1071,7 +1076,7 @@ fn execute(
 
         let started = Instant::now();
         if !installer.artifacts.is_empty() {
-            let mut command = Command::new(installer.artifacts[0]);
+            let mut command = Command::new(&installer.artifacts[0]);
             command.args(&installer.artifacts[1..]);
             run_checked_with_timeout(
                 root,
@@ -1142,7 +1147,7 @@ fn execute(
                 &cnb,
                 &sha,
                 PipelineKind::Push,
-                push_gates,
+                &push_gates,
                 1800,
                 printer,
             )?;
@@ -1241,7 +1246,7 @@ fn push_unique(items: &mut Vec<String>, value: String) {
 // ---------------------------------------------------------------------------
 
 fn planned_steps(
-    profile: &ProfileDef,
+    profile: &ActiveProfile<'_>,
     stage: Stage,
     tag: &str,
     notes_detail: &str,
@@ -1264,7 +1269,7 @@ fn planned_steps(
     let gate_names = profile
         .gates
         .iter()
-        .map(|command| command.get(1).copied().unwrap_or(command[0]))
+        .map(|command| command.get(1).map(String::as_str).unwrap_or(command[0].as_str()))
         .collect::<Vec<_>>()
         .join(" / ");
     let mut steps = vec![
@@ -1309,33 +1314,27 @@ fn planned_steps(
     steps
 }
 
-fn next_steps(profile: &ProfileDef, stage: Stage, notes_rel: &str) -> Vec<String> {
-    match (profile.id, stage) {
-        (_, Stage::Check) => Vec::new(),
-        ("speeda", Stage::Plan) => vec!["fcmd release --apply".to_string()],
-        ("speeda", Stage::Publish) => {
-            vec!["按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string()]
-        }
-        ("speeda", Stage::Apply) => vec![
-            "make push（推 main）".to_string(),
-            "make release（构建 Windows 包 → OCI → 校验 → tag）".to_string(),
-        ],
-        ("wslman", Stage::Plan) => vec!["fcmd release --root <wslman> --apply".to_string()],
-        ("wslman", Stage::Publish) => vec![
-            format!("若 {notes_rel} 有改动，按发布说明补一次提交"),
-            "fcmd release --root <wslman> --status 复核 Release 安装包附件".to_string(),
-        ],
-        ("wslman", Stage::Apply) => vec![
-            format!("若 {notes_rel} 还是草稿或骨架，按需补写后再提交"),
-            "安装 / 卸载冒烟仍是人工卡点（docs/releasing.md §5）".to_string(),
-            "fcmd release --root <wslman> --status 复核 Release 安装包附件".to_string(),
-        ],
-        (_, Stage::Plan) => vec!["fcmd release --apply".to_string()],
-        (_, Stage::Publish) => vec![
+fn next_steps(profile: &ActiveProfile<'_>, stage: Stage, notes_rel: &str) -> Vec<String> {
+    let configured = match stage {
+        Stage::Check => return Vec::new(),
+        Stage::Plan => profile.next_steps.plan.as_ref(),
+        Stage::Publish => profile.next_steps.publish.as_ref(),
+        Stage::Apply => profile.next_steps.apply.as_ref(),
+    };
+    if let Some(items) = configured {
+        return items
+            .iter()
+            .map(|item| item.replace("{notes_rel}", notes_rel))
+            .collect();
+    }
+    match stage {
+        Stage::Check => Vec::new(),
+        Stage::Plan => vec!["fcmd release --apply".to_string()],
+        Stage::Publish => vec![
             format!("若 {notes_rel} 有改动，按发布说明补一次提交"),
             "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string(),
         ],
-        (_, Stage::Apply) => vec![
+        Stage::Apply => vec![
             format!("若 {notes_rel} 还是草稿或骨架，按需补写后再提交"),
             "fcmd release --status 复核 CNB Release 与 PyPI 产物".to_string(),
         ],

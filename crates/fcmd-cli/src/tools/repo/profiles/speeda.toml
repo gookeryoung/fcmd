@@ -1,0 +1,228 @@
+title = "Tauri 桌面 + OCI Windows 制品"
+
+[release]
+readme = "README.md"
+tag_supported = false
+publishes_pypi = false
+gates = [
+  ["cargo", "fmt", "--all", "--", "--check"],
+  ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+  ["cargo", "test", "--workspace"],
+]
+push_gates = []
+tag_gates = []
+
+[[release.target]]
+kind = "workspace"
+path = "Cargo.toml"
+
+[[release.target]]
+kind = "package"
+path = "apps/desktop/src-tauri/Cargo.toml"
+
+[[release.target]]
+kind = "json"
+path = "apps/desktop/package.json"
+
+[[release.target]]
+kind = "json"
+path = "apps/desktop/src-tauri/tauri.conf.json"
+
+[[release.target]]
+kind = "lock-packages"
+path = "Cargo.lock"
+names = ["speeda-core", "speeda-server", "speeda-cli"]
+
+[[release.target]]
+kind = "lock-packages"
+path = "apps/desktop/src-tauri/Cargo.lock"
+names = ["speeda-core", "speeda-server", "speeda-cli", "speeda-desktop"]
+optional = true
+
+[[release.target]]
+kind = "version-tag"
+path = "apps/desktop/src/App.svelte"
+
+[release.next_steps]
+plan = ["fcmd release --apply"]
+publish = ["按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件"]
+apply = [
+  "make push（推 main）",
+  "make release（构建 Windows 包 → OCI → 校验 → tag）",
+]
+
+[[tool]]
+id = "bash"
+kind = "bash"
+scope = "core"
+optional = false
+why = "Makefile 的入口（Git Bash）"
+fix = "winget install --id Git.Git -e（提供 Git Bash） / apt-get install -y bash"
+
+[[tool]]
+id = "make"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "3.81"
+why = "所有目标的分发入口"
+fix = "scoop install make / choco install make / apt-get install -y make"
+
+[[tool]]
+id = "git"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "2.20"
+why = "提交、打 tag、git archive、pre-commit 钩子"
+fix = "winget install --id Git.Git -e / apt-get install -y git"
+
+[[tool]]
+id = "node"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "22.19"
+why = "门禁脚本、make dev / ui"
+fix = "winget install --id OpenJS.NodeJS.LTS -e / nvm install 22"
+
+[[tool]]
+id = "npm"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "9"
+why = "前端依赖安装、tauri CLI"
+fix = "随 Node 安装"
+
+[[tool]]
+id = "cargo"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "1.90"
+pin = "1.100.0"
+why = "workspace 构建 / fmt / clippy / test"
+fix = "bash scripts/install-rust.sh（或 rustup）"
+
+[[tool]]
+id = "rustc"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "1.90"
+pin = "1.100.0"
+why = "编译器，与 rust-toolchain.toml 同步"
+fix = "rustup（或 bash scripts/install-rust.sh）"
+
+[[tool]]
+id = "rustfmt"
+kind = "cmd"
+scope = "core"
+optional = false
+why = "make check 的 fmt 步"
+fix = "rustup component add rustfmt"
+
+[[tool]]
+id = "clippy"
+kind = "cargo-clippy"
+scope = "core"
+optional = false
+why = "make check 的 clippy 步"
+fix = "rustup component add clippy"
+
+[[tool]]
+id = "webview2"
+kind = "webview2"
+scope = "core"
+optional = true
+os = "windows"
+why = "make dev 的窗口要它"
+fix = "winget install --id Microsoft.EdgeWebView2Runtime -e"
+
+[[tool]]
+id = "git-remote"
+kind = "git-remote"
+scope = "core"
+optional = true
+why = "push / tag / ship"
+fix = "git remote add origin <url>"
+
+[[tool]]
+id = "powershell"
+kind = "powershell"
+scope = "build"
+optional = false
+os = "windows"
+why = "打包与发版脚本是 .ps1"
+fix = "装 Windows PowerShell 5.1 或 pwsh 7（winget install --id Microsoft.PowerShell -e）"
+
+[[tool]]
+id = "msvc"
+kind = "msvc"
+scope = "build"
+optional = false
+os = "windows"
+why = "Rust msvc target 的链接器"
+fix = 'winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--add Microsoft.VisualStudio.Workload.VCTools"'
+
+[[tool]]
+id = "7z"
+kind = "sevenzip"
+scope = "build"
+optional = false
+os = "windows"
+why = "便携包是自解压 exe，需要 7z.sfx"
+fix = "winget install --id 7zip.7zip -e（完整安装包含 SFX 模块）"
+
+[[tool]]
+id = "nsis"
+kind = "nsis-cache"
+scope = "build"
+optional = true
+os = "windows"
+why = "首次 tauri build 会自动下载"
+fix = '联网跑一次 tauri build（缓存到 %LOCALAPPDATA%\tauri\NSIS）'
+
+[[tool]]
+id = "ui-deps"
+kind = "dir"
+scope = "build"
+optional = true
+dir = "apps/desktop/node_modules"
+why = "make dev / ui / b 的 svelte-check"
+fix = "npm --prefix apps/desktop ci"
+
+[[tool]]
+id = "oras"
+kind = "oras"
+scope = "release"
+optional = false
+why = "OCI 制品推拉与发版"
+fix = "首次 make publish 自动下载，或 scoop install oras"
+
+[[tool]]
+id = "CNB_TOKEN"
+kind = "env"
+scope = "release"
+optional = true
+why = "推 OCI、发版"
+fix = "CNB 个人设置里建 registry-package 读写令牌，再设为环境变量"
+
+[[tool]]
+id = "tar"
+kind = "cmd"
+scope = "build"
+optional = false
+os = "unix"
+why = "Linux 打包要打 tar.gz"
+fix = "apt-get install -y tar"
+
+[[tool]]
+id = "cc"
+kind = "cmd"
+scope = "build"
+optional = false
+os = "unix"
+why = "Rust 链接要系统 C 工具链"
+fix = "apt-get install -y build-essential"

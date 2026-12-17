@@ -234,12 +234,16 @@ pub(super) fn git_push(
     git_push_tag(root, remote, tag)
 }
 
-pub(super) fn run_command(root: &Path, command: &[&str]) -> Result<ProcessOutput, FcmdError> {
+pub(super) fn run_command<S: AsRef<str>>(
+    root: &Path,
+    command: &[S],
+) -> Result<ProcessOutput, FcmdError> {
     let Some((program, args)) = command.split_first() else {
         return Err(FcmdError::internal("空的门禁命令"));
     };
+    let program = program.as_ref();
     Command::new(program)
-        .args(args)
+        .args(args.iter().map(|arg| -> &str { arg.as_ref() }))
         .current_dir(root)
         .fcmd_output()
         .map_err(|err| FcmdError::precondition(format!("无法执行 {program}：{err}")))

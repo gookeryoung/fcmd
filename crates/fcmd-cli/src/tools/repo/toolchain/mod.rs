@@ -20,14 +20,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::tools::common;
 use crate::tools::gitops;
-use crate::tools::repo_profile::RepoProfile;
+use crate::tools::repo_profile::{
+    ProfileCatalog, RepoProfile, ToolKind, ToolOs, ToolScope, ToolSpecDef,
+};
 mod checks;
 mod manifest;
-mod profiles;
 
 use checks::*;
 use manifest::*;
-use profiles::*;
 
 #[cfg(test)]
 mod tests;
@@ -43,9 +43,9 @@ pub struct ToolchainArgs {
     #[arg(long, value_name = "DIR", default_value = ".")]
     pub root: PathBuf,
 
-    /// 仓库画像（默认按目录自动识别）
-    #[arg(long, value_enum, default_value_t = Profile::Auto)]
-    pub profile: Profile,
+    /// 仓库画像 id（默认 auto 按目录识别；可指定内置名或 `$FCMD_HOME/profiles/<id>.toml`）
+    #[arg(long, value_name = "ID", default_value = "auto")]
+    pub profile: String,
 
     /// 项目自带的清单（TOML）；给了就忽略画像识别
     #[arg(long, value_name = "FILE")]
@@ -58,35 +58,6 @@ pub struct ToolchainArgs {
     /// 只报告，不因缺工具改变退出码（CI 体检用）
     #[arg(long)]
     pub advisory: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum Profile {
-    /// 按目录识别
-    Auto,
-    /// 本仓库：Cargo workspace + maturin wheel
-    Fcmd,
-    /// Tauri 桌面 + OCI Windows 制品
-    Speeda,
-    /// Tauri 桌面 + Windows 安装包（NSIS / 便携 zip）
-    Wslman,
-}
-
-impl Profile {
-    fn id(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Fcmd => RepoProfile::Fcmd.id(),
-            Self::Speeda => RepoProfile::Speeda.id(),
-            Self::Wslman => RepoProfile::Wslman.id(),
-        }
-    }
-}
-
-impl std::fmt::Display for Profile {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.id())
-    }
 }
 
 /// 校验范围：core ⊂ build ⊂ release。
@@ -146,54 +117,46 @@ impl Os {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-enum Check {
-    /// PATH 上的命令，用 `--version` 读版本
-    Cmd {
-        min: Option<&'static str>,
-        pin: Option<&'static str>,
-    },
-    /// bash 必须真的能执行脚本
-    Bash,
-    /// `cargo clippy --version`：clippy 不是独立命令
-    CargoClippy,
-    /// powershell.exe 或 pwsh
-    PowerShell,
-    /// Python 必须真的能起解释器（Windows 的 App Execution Alias 是假 python）
-    Python,
-    /// 环境变量存在（只报长度，不回显值）
-    Env,
-    /// git remote 至少配置一个
-    GitRemote,
-    /// MSVC 的 C++ 工具集（vswhere）
-    Msvc,
-    /// WebView2 Runtime（注册表）
-    WebView2,
-    /// 7-Zip 且带 7z.sfx（便携包是自解压 exe）
-    SevenZip,
-    /// tauri 的 NSIS 缓存
-    NsisCache,
-    /// 目录存在（前端依赖）
-    Dir { rel: &'static str },
-    /// oras：先用仓库内副本，再退回 PATH
-    Oras,
+fn spec_from_def(def: &ToolSpecDef) -> Spec {
+    let check = match def.kind {
+        ToolKind::Cmd => CheckRt::Cmd {
+            min: def.min.clone(),
+            pin: def.pin.clone(),
+        },
+        ToolKind::Bash => CheckRt::Bash,
+        ToolKind::CargoClippy => CheckRt::CargoClippy,
+        ToolKind::PowerShell => CheckRt::PowerShell,
+        ToolKind::Python => CheckRt::Python,
+        ToolKind::Env => CheckRt::Env,
+        ToolKind::GitRemote => CheckRt::GitRemote,
+        ToolKind::Msvc => CheckRt::Msvc,
+        ToolKind::WebView2 => CheckRt::WebView2,
+        ToolKind::SevenZip => CheckRt::SevenZip,
+        ToolKind::NsisCache => CheckRt::NsisCache,
+        ToolKind::Dir => CheckRt::Dir {
+            rel: def.dir.clone().unwrap_or_default(),
+        },
+        ToolKind::Oras => CheckRt::Oras,
+    };
+    let scope = match def.scope {
+        ToolScope::Core => Scope::Core,
+        ToolScope::Build => Scope::Build,
+        ToolScope::Release => Scope::Release,
+    };
+    let os = def.os.map(|os| match os {
+        ToolOs::Windows => Os::Windows,
+        ToolOs::Unix => Os::Unix,
+    });
+    Spec {
+        id: def.id.clone(),
+        scope,
+        optional: def.optional,
+        os,
+        why: def.why.clone(),
+        check,
+        fix: def.fix.clone(),
+    }
 }
-
-struct SpecDef {
-    id: &'static str,
-    scope: Scope,
-    /// 缺失只 warn，不挡退出码
-    optional: bool,
-    /// 只在某个平台检查
-    os: Option<Os>,
-    /// 缺了会怎样
-    why: &'static str,
-    check: Check,
-    /// 装法（两个平台各写一句，用 ` / ` 分隔）
-    fix: &'static str,
-}
-
-/// 运行期的工具要求：静态画像与 `toolchain.toml` 都归一到这里。
 #[derive(Debug, Clone)]
 struct Spec {
     id: String,
@@ -205,7 +168,7 @@ struct Spec {
     fix: String,
 }
 
-/// 运行期检查种类：与 [`Check`] 一一对应，只把借用字符串换成 owned。
+/// 运行期检查种类：画像与 `toolchain.toml` 归一后的结构。
 #[derive(Debug, Clone)]
 enum CheckRt {
     Cmd {
@@ -226,39 +189,6 @@ enum CheckRt {
         rel: String,
     },
     Oras,
-}
-
-impl From<&SpecDef> for Spec {
-    fn from(def: &SpecDef) -> Self {
-        Self {
-            id: def.id.to_string(),
-            scope: def.scope,
-            optional: def.optional,
-            os: def.os,
-            why: def.why.to_string(),
-            check: match def.check {
-                Check::Cmd { min, pin } => CheckRt::Cmd {
-                    min: min.map(str::to_string),
-                    pin: pin.map(str::to_string),
-                },
-                Check::Bash => CheckRt::Bash,
-                Check::CargoClippy => CheckRt::CargoClippy,
-                Check::PowerShell => CheckRt::PowerShell,
-                Check::Python => CheckRt::Python,
-                Check::Env => CheckRt::Env,
-                Check::GitRemote => CheckRt::GitRemote,
-                Check::Msvc => CheckRt::Msvc,
-                Check::WebView2 => CheckRt::WebView2,
-                Check::SevenZip => CheckRt::SevenZip,
-                Check::NsisCache => CheckRt::NsisCache,
-                Check::Dir { rel } => CheckRt::Dir {
-                    rel: rel.to_string(),
-                },
-                Check::Oras => CheckRt::Oras,
-            },
-            fix: def.fix.to_string(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -307,8 +237,8 @@ struct Summary {
 
 #[derive(Debug, Serialize)]
 struct Report {
-    profile: &'static str,
-    title: &'static str,
+    profile: String,
+    title: String,
     root: String,
     scope: &'static str,
     os: &'static str,
@@ -367,21 +297,16 @@ impl Outcome {
 pub fn run(ctx: &Ctx, args: &ToolchainArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let root = resolve_root(&args.root)?;
-    let resolved = resolve(&root, args)?;
+    let resolved = resolve(&root, args, &ctx.home)?;
     let os = Os::current();
 
-    let (profile_id, title, specs, manifest) = match &resolved {
-        Resolved::Builtin(profile) => (
-            profile.id,
-            profile.title,
-            profile.specs.iter().map(Spec::from).collect::<Vec<_>>(),
-            None,
-        ),
+    let (profile_id, title, specs, manifest) = match resolved {
+        Resolved::Profile { id, title, specs } => (id, title, specs, None),
         Resolved::Manifest { path, specs } => (
-            "manifest",
-            "自定义清单（toolchain.toml）",
-            specs.clone(),
-            Some(machine_path(path)),
+            "manifest".to_string(),
+            "自定义清单（toolchain.toml）".to_string(),
+            specs,
+            Some(machine_path(&path)),
         ),
     };
 
@@ -519,12 +444,19 @@ fn resolve_root(given: &Path) -> Result<PathBuf, FcmdError> {
 }
 
 enum Resolved {
-    Builtin(&'static ProfileDef),
-    Manifest { path: PathBuf, specs: Vec<Spec> },
+    Profile {
+        id: String,
+        title: String,
+        specs: Vec<Spec>,
+    },
+    Manifest {
+        path: PathBuf,
+        specs: Vec<Spec>,
+    },
 }
 
 /// 解析口径：`--manifest` > `--profile` > 已知仓库布局 > `<root>/toolchain.toml`。
-fn resolve(root: &Path, args: &ToolchainArgs) -> Result<Resolved, FcmdError> {
+fn resolve(root: &Path, args: &ToolchainArgs, home: &Path) -> Result<Resolved, FcmdError> {
     if let Some(path) = &args.manifest {
         let path = if path.is_absolute() {
             path.clone()
@@ -539,33 +471,40 @@ fn resolve(root: &Path, args: &ToolchainArgs) -> Result<Resolved, FcmdError> {
         });
     }
 
-    match args.profile {
-        Profile::Fcmd => return Ok(Resolved::Builtin(&FCMD_PROFILE)),
-        Profile::Speeda => return Ok(Resolved::Builtin(&SPEEDA_PROFILE)),
-        Profile::Wslman => return Ok(Resolved::Builtin(&WSLMAN_PROFILE)),
-        Profile::Auto => {}
-    }
+    let catalog = ProfileCatalog::load(home)?;
+    let explicit = args.profile.trim();
+    let profile = if explicit.is_empty() || explicit == "auto" {
+        match RepoProfile::detect(root) {
+            Some(detected) => catalog.get(detected.id())?,
+            None => {
+                let manifest = root.join("toolchain.toml");
+                if manifest.is_file() {
+                    let specs = load_manifest(&manifest)?;
+                    return Ok(Resolved::Manifest {
+                        path: manifest,
+                        specs,
+                    });
+                }
+                return Err(FcmdError::precondition(format!(
+                    "{} 既不是 fcmd、speeda 也不是 wslman 仓库，也没有 toolchain.toml；\
+                     用 `--profile <id>` 指定画像（可在 $FCMD_HOME/profiles/<id>.toml 配置），\
+                     或用 `--manifest` 指定清单",
+                    root.display()
+                )));
+            }
+        }
+    } else {
+        catalog.get(explicit)?
+    };
 
-    if let Some(profile) = RepoProfile::detect(root) {
-        return Ok(Resolved::Builtin(match profile {
-            RepoProfile::Speeda => &SPEEDA_PROFILE,
-            RepoProfile::Wslman => &WSLMAN_PROFILE,
-            RepoProfile::Fcmd => &FCMD_PROFILE,
-        }));
-    }
-
-    let manifest = root.join("toolchain.toml");
-    if manifest.is_file() {
-        let specs = load_manifest(&manifest)?;
-        return Ok(Resolved::Manifest {
-            path: manifest,
-            specs,
-        });
-    }
-
-    Err(FcmdError::precondition(format!(
-        "{} 既不是 fcmd、speeda 也不是 wslman 仓库，也没有 toolchain.toml；\
-         用 `--profile` 指定内置画像，或用 `--manifest` 指定清单",
-        root.display()
-    )))
+    let specs = profile
+        .tools()?
+        .iter()
+        .map(spec_from_def)
+        .collect::<Vec<_>>();
+    Ok(Resolved::Profile {
+        id: profile.id.clone(),
+        title: profile.title.clone(),
+        specs,
+    })
 }

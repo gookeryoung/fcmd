@@ -3,7 +3,7 @@
 规格编号：S0001
 来源代码：`crates/fcmd-cli/src/lib.rs`、`crates/fcmd-cli/src/tools/repo/adr/mod.rs`、`crates/fcmd-cli/src/tools/repo/check/mod.rs`、`crates/fcmd-cli/src/tools/repo/bump.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/git.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs`、`crates/fcmd-core/src/output.rs`、`crates/fcmd-core/src/error.rs`
 最后核对：2026-12-17
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0031](../adr/0031-user-command-library.md)、[ADR 0032](../adr/0032-multi-step-commands.md)、[ADR 0033](../adr/0033-orchestration-data-conditions-retries-exec.md)、[ADR 0035](../adr/0035-taskk-process-tool-and-system-category.md)、[ADR 0036](../adr/0036-external-command-output-decoding.md)、[ADR 0037](../adr/0037-release-end-to-end-gates.md)、[ADR 0038](../adr/0038-release-installer-assets-and-wslman.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D1 / D5、[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0005](../adr/0005-shell-completions-runtime-generation.md)、[ADR 0012](../adr/0012-cli-output-contract.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0017](../adr/0017-command-categories.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0031](../adr/0031-user-command-library.md)、[ADR 0032](../adr/0032-multi-step-commands.md)、[ADR 0033](../adr/0033-orchestration-data-conditions-retries-exec.md)、[ADR 0035](../adr/0035-taskk-process-tool-and-system-category.md)、[ADR 0036](../adr/0036-external-command-output-decoding.md)、[ADR 0037](../adr/0037-release-end-to-end-gates.md)、[ADR 0038](../adr/0038-release-installer-assets-and-wslman.md)、[ADR 0039](../adr/0039-configurable-repo-profiles.md)
 相关约束：H1、H5、H6、H7
 
 > 这份规格描述**用户能观察到的形状**：有哪些命令、退出码是什么、`--json` 长什么样。
@@ -21,8 +21,8 @@ fcmd [全局开关] <工具> [工具参数]
 | `check` | 仓库 | 仓库治理门禁：文档 / 硬约束台账 / 版本单源 / ADR 落地表 / 文档命令引用 | P1 |
 | `bump` | 仓库 | 只同步版本落点：workspace 版本与 `Cargo.lock`（默认 patch+1） | P1 |
 | `git` | 仓库 | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉 | P1 |
-| `release` | 仓库 | 预演 / 端到端发版：版本、说明、门禁、提交、推分支等 CNB 门禁、tag、流水线、PyPI / 安装包附件幂等上传 | P1 |
-| `toolchain` | 仓库 | 外部工具链体检：内置画像或 `toolchain.toml` 清单，逐项校验命令与版本 | P1 |
+| `release` | 仓库 | 预演 / 端到端发版：版本、说明、门禁、提交、推分支等 CNB 门禁、tag、流水线、PyPI / 安装包附件幂等上传；画像可由 `$FCMD_HOME/profiles/<id>.toml` 配置 | P1 |
+| `toolchain` | 仓库 | 外部工具链体检：内置或 `$FCMD_HOME/profiles/<id>.toml` 画像（`--profile ID`）、`toolchain.toml` 清单，逐项校验命令与版本 | P1 |
 | `diff` | 文件 | 文本文件 unified diff 与目录差异比较 | P1 |
 | `filetime` | 文件 | 读取与设置文件时间戳（modified / accessed / created，`--dry-run` 预演） | P1 |
 | `hash` | 文件 | 文件 / 标准输入的 SHA-256 / SHA-512 | P0 |
@@ -244,6 +244,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `TERM` | 为 `dumb` 时视为不支持颜色 | 参与 `auto` 判定 |
 
 配置优先级：CLI 参数 > 环境变量 > `$FCMD_HOME/config.toml` > 内置默认。
+`release` / `toolchain` 的仓库画像另读 `$FCMD_HOME/profiles/<id>.toml`（同名整份覆盖内置画像，ADR 0039），不接受仓库内画像文件。
 `--color` 未显式给出时才读取配置文件里的 `color`；`--quiet` 与配置里的 `quiet` 取或。
 
 ## 标准输入

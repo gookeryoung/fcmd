@@ -1,232 +1,50 @@
-//! 仓库画像、版本落点识别与版本同步（`release` / `bump` 共用）。
+//! 仓库画像解析与版本落点同步（`release` / `bump` 共用）。
+
+use std::ops::Deref;
+
+use crate::tools::repo_profile::ProfileCatalog;
+pub(super) use crate::tools::repo_profile::{InstallerDef, ReleaseProfile, TargetDef};
 
 use super::*;
 
-pub(super) struct ProfileDef {
-    pub(super) id: &'static str,
-    pub(super) title: &'static str,
-    pub(super) targets: &'static [TargetDef],
-    pub(super) gates: &'static [&'static [&'static str]],
-    pub(super) readme: Option<&'static str>,
-    pub(super) tag_supported: bool,
-    /// 是否有 PyPI 分发阶段；wslman 只发 Release 附件。
-    pub(super) publishes_pypi: bool,
-    /// 安装包类产物（`release/` 目录 + 清单 + 构建 / 自检钩子）；没有则为 `None`。
-    pub(super) installer: Option<InstallerDef>,
-    /// CNB push 门禁的 context 括号名（按画像配置，wslman 的 job 名带中文与 `·`）。
-    pub(super) push_gates: &'static [&'static str],
-    /// CNB tag 流水线的 context 括号名。
-    pub(super) tag_gates: &'static [&'static str],
+/// 一次 release / bump 实际使用的画像：id / title + 已校验的 `[release]` 段。
+pub(super) struct ActiveProfile<'a> {
+    pub(super) id: &'a str,
+    pub(super) title: &'a str,
+    pub(super) release: &'a ReleaseProfile,
 }
 
-pub(super) struct InstallerDef {
-    /// 本地产物目录（相对仓库根）。
-    pub(super) dir: &'static str,
-    /// 校验清单文件名（`<sha256>  <文件名>`）。
-    pub(super) manifest: &'static str,
-    /// 单个安装器产物的体积上限（只作用于文件名含 `max_size_contains` 的产物）。
-    pub(super) max_size: u64,
-    pub(super) max_size_contains: &'static str,
-    /// 期望的安装器产物名模板，支持 `{version}` 与 `{arch}` 占位。
-    pub(super) files: &'static [&'static str],
-    /// 打包钩子命令（相对仓库根执行）。
-    pub(super) package: &'static [&'static str],
-    /// 制品自检钩子命令（相对仓库根执行）。
-    pub(super) artifacts: &'static [&'static str],
-}
+impl Deref for ActiveProfile<'_> {
+    type Target = ReleaseProfile;
 
-impl ProfileDef {
-    pub(super) fn gate_names(&self, kind: PipelineKind) -> &'static [&'static str] {
-        match kind {
-            PipelineKind::Push => self.push_gates,
-            PipelineKind::Tag => self.tag_gates,
-        }
+    fn deref(&self) -> &ReleaseProfile {
+        self.release
     }
 }
 
-pub(super) enum TargetDef {
-    WorkspaceVersion(&'static str),
-    PackageVersion(&'static str),
-    JsonVersion(&'static str),
-    LockPackages {
-        path: &'static str,
-        names: &'static [&'static str],
-        optional: bool,
-    },
-    VersionTag(&'static str),
+pub(super) fn resolve_profile<'a>(
+    catalog: &'a ProfileCatalog,
+    root: &Path,
+    explicit: Option<&str>,
+) -> Result<ActiveProfile<'a>, FcmdError> {
+    let profile = catalog.select(root, explicit)?;
+    let release = profile.release()?;
+    Ok(ActiveProfile {
+        id: &profile.id,
+        title: &profile.title,
+        release,
+    })
 }
 
-impl TargetDef {
-    pub(super) fn path(&self) -> &'static str {
-        match self {
-            Self::WorkspaceVersion(path)
-            | Self::PackageVersion(path)
-            | Self::JsonVersion(path)
-            | Self::VersionTag(path) => path,
-            Self::LockPackages { path, .. } => path,
-        }
+impl ReleaseProfile {
+    pub(super) fn gate_names(&self, kind: PipelineKind) -> Vec<&str> {
+        let gates = match kind {
+            PipelineKind::Push => &self.push_gates,
+            PipelineKind::Tag => &self.tag_gates,
+        };
+        gates.iter().map(String::as_str).collect()
     }
 }
-
-pub(super) const FCMD: ProfileDef = ProfileDef {
-    id: RepoProfile::Fcmd.id(),
-    title: RepoProfile::Fcmd.title(),
-    targets: &[
-        TargetDef::WorkspaceVersion("Cargo.toml"),
-        TargetDef::LockPackages {
-            path: "Cargo.lock",
-            names: &["fcmd-core", "fcmd-cli", "fcmd-py"],
-            optional: false,
-        },
-    ],
-    gates: &[
-        &["cargo", "fmt", "--all", "--", "--check"],
-        &[
-            "cargo",
-            "clippy",
-            "-p",
-            "fcmd-core",
-            "-p",
-            "fcmd-cli",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ],
-        &["cargo", "test", "-p", "fcmd-core", "-p", "fcmd-cli"],
-        // 治理门禁（文档 / 台账 / ADR / 命令表）与 CI 的 ci-governance 同口径：
-        // 在本地失败，避免推送后再让云端跑一轮才发现。
-        &["cargo", "run", "--quiet", "-p", "fcmd-cli", "--", "check"],
-    ],
-    readme: None,
-    tag_supported: true,
-    publishes_pypi: true,
-    installer: None,
-    push_gates: &["ci-governance", "ci-static", "ci-test", "ci-python"],
-    tag_gates: &[
-        "release-linux",
-        "release-aarch64",
-        "release-musllinux",
-        "release-windows",
-    ],
-};
-
-pub(super) const SPEEDA: ProfileDef = ProfileDef {
-    id: RepoProfile::Speeda.id(),
-    title: RepoProfile::Speeda.title(),
-    targets: &[
-        TargetDef::WorkspaceVersion("Cargo.toml"),
-        TargetDef::PackageVersion("apps/desktop/src-tauri/Cargo.toml"),
-        TargetDef::JsonVersion("apps/desktop/package.json"),
-        TargetDef::JsonVersion("apps/desktop/src-tauri/tauri.conf.json"),
-        TargetDef::LockPackages {
-            path: "Cargo.lock",
-            names: &["speeda-core", "speeda-server", "speeda-cli"],
-            optional: false,
-        },
-        TargetDef::LockPackages {
-            path: "apps/desktop/src-tauri/Cargo.lock",
-            names: &[
-                "speeda-core",
-                "speeda-server",
-                "speeda-cli",
-                "speeda-desktop",
-            ],
-            optional: true,
-        },
-        TargetDef::VersionTag("apps/desktop/src/App.svelte"),
-    ],
-    gates: &[
-        &["cargo", "fmt", "--all", "--", "--check"],
-        &[
-            "cargo",
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ],
-        &["cargo", "test", "--workspace"],
-    ],
-    readme: Some("README.md"),
-    tag_supported: false,
-    publishes_pypi: false,
-    installer: None,
-    push_gates: &[],
-    tag_gates: &[],
-};
-
-pub(super) const WSLMAN: ProfileDef = ProfileDef {
-    id: RepoProfile::Wslman.id(),
-    title: RepoProfile::Wslman.title(),
-    targets: &[
-        TargetDef::WorkspaceVersion("Cargo.toml"),
-        TargetDef::PackageVersion("apps/desktop/src-tauri/Cargo.toml"),
-        TargetDef::JsonVersion("apps/desktop/package.json"),
-        TargetDef::JsonVersion("apps/desktop/src-tauri/tauri.conf.json"),
-        TargetDef::LockPackages {
-            path: "Cargo.lock",
-            names: &["wslman-cli", "wslman-core"],
-            optional: false,
-        },
-        TargetDef::LockPackages {
-            path: "apps/desktop/src-tauri/Cargo.lock",
-            names: &["wslman-core", "wslman-desktop"],
-            optional: false,
-        },
-    ],
-    gates: &[
-        &["cargo", "fmt", "--all", "--", "--check"],
-        &[
-            "cargo",
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ],
-        &["cargo", "test", "--workspace"],
-    ],
-    // README 的下载链接不是 Release URL 形式，不做自动链接检查。
-    readme: None,
-    tag_supported: true,
-    publishes_pypi: false,
-    installer: Some(InstallerDef {
-        dir: "release",
-        manifest: "SHA256SUMS.txt",
-        max_size: 10 * 1024 * 1024,
-        max_size_contains: "-setup",
-        files: &[
-            "WSLMan_{version}_{arch}-setup.exe",
-            "WSLMan_{version}_{arch}-portable.zip",
-        ],
-        package: &["pwsh", "-NoProfile", "-File", "scripts/package.ps1"],
-        artifacts: &["pwsh", "-NoProfile", "-File", "scripts/verify-artifacts.ps1"],
-    }),
-    // wslman 的 CNB job 名带中文与 `·`，与 fcmd 的四条固定流水线名不同。
-    push_gates: &[
-        "governance · 文档 / ADR / 约束",
-        "rust · fmt / clippy / test",
-        "ui · svelte-check / build / 体积",
-        "audit · 依赖漏洞（OSV）",
-    ],
-    tag_gates: &["release-check · 只读"],
-};
-
-pub(super) fn detect_profile(root: &Path) -> Result<&'static ProfileDef, FcmdError> {
-    match RepoProfile::detect(root) {
-        Some(RepoProfile::Speeda) => Ok(&SPEEDA),
-        Some(RepoProfile::Fcmd) => Ok(&FCMD),
-        Some(RepoProfile::Wslman) => Ok(&WSLMAN),
-        None => Err(FcmdError::precondition(format!(
-            "{} 既不是 fcmd、speeda 也不是 wslman 仓库：找不到 crates/fcmd-core 或 apps/desktop/src-tauri/tauri.conf.json",
-            root.display()
-        ))),
-    }
-}
-
 pub(super) fn read_current_version(root: &Path) -> Result<Version, FcmdError> {
     let text = std::fs::read_to_string(root.join("Cargo.toml"))
         .map_err(|err| FcmdError::precondition(format!("读不了 Cargo.toml：{err}")))?;
@@ -235,9 +53,9 @@ pub(super) fn read_current_version(root: &Path) -> Result<Version, FcmdError> {
     Version::parse(&raw).ok_or_else(|| FcmdError::data(format!("当前版本不是 x.y.z：{raw}")))
 }
 
-pub(super) fn check_versions(root: &Path, profile: &ProfileDef, expected: &Version) -> Vec<String> {
+pub(super) fn check_versions(root: &Path, profile: &ReleaseProfile, expected: &Version) -> Vec<String> {
     let mut problems = Vec::new();
-    for item in profile.targets {
+    for item in &profile.targets {
         match target_versions(root, item) {
             Ok(entries) => {
                 for (label, raw) in entries {
@@ -259,23 +77,23 @@ pub(super) fn target_versions(
     item: &TargetDef,
 ) -> Result<Vec<(String, String)>, FcmdError> {
     match item {
-        TargetDef::WorkspaceVersion(rel) => Ok(vec![(
-            rel.to_string(),
-            section_version(root, rel, "[workspace.package]")?,
+        TargetDef::WorkspaceVersion { path } => Ok(vec![(
+            path.to_string(),
+            section_version(root, path, "[workspace.package]")?,
         )]),
-        TargetDef::PackageVersion(rel) => Ok(vec![(
-            rel.to_string(),
-            section_version(root, rel, "[package]")?,
+        TargetDef::PackageVersion { path } => Ok(vec![(
+            path.to_string(),
+            section_version(root, path, "[package]")?,
         )]),
-        TargetDef::JsonVersion(rel) => {
-            let text = read_rel(root, rel)?;
+        TargetDef::JsonVersion { path } => {
+            let text = read_rel(root, path)?;
             let value: serde_json::Value = serde_json::from_str(&text)
-                .map_err(|err| FcmdError::data(format!("{rel} 不是合法 JSON：{err}")))?;
+                .map_err(|err| FcmdError::data(format!("{path} 不是合法 JSON：{err}")))?;
             let version = value
                 .get("version")
                 .and_then(|value| value.as_str())
-                .ok_or_else(|| FcmdError::data(format!("{rel} 缺少 version 字段")))?;
-            Ok(vec![(rel.to_string(), version.to_string())])
+                .ok_or_else(|| FcmdError::data(format!("{path} 缺少 version 字段")))?;
+            Ok(vec![(path.to_string(), version.to_string())])
         }
         TargetDef::LockPackages {
             path,
@@ -296,12 +114,12 @@ pub(super) fn target_versions(
                 .iter()
                 .filter_map(|name| {
                     found
-                        .get(*name)
+                        .get(name)
                         .map(|version| (format!("{path} 的 {name}"), version.clone()))
                 })
                 .collect())
         }
-        TargetDef::VersionTag(_) => Ok(Vec::new()),
+        TargetDef::VersionTag { .. } => Ok(Vec::new()),
     }
 }
 
@@ -318,7 +136,7 @@ pub(super) fn read_rel(root: &Path, rel: &str) -> Result<String, FcmdError> {
 
 pub(super) fn verify_versions(
     root: &Path,
-    profile: &ProfileDef,
+    profile: &ReleaseProfile,
     expected: &Version,
 ) -> Result<(), FcmdError> {
     let problems = check_versions(root, profile, expected);
@@ -336,7 +154,7 @@ pub(super) fn verify_versions(
 /// 说明、门禁、提交与 tag，所以这里单独暴露一个只改版本的入口。
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct BumpOutcome {
-    pub(crate) project: &'static str,
+    pub(crate) project: String,
     pub(crate) root: String,
     pub(crate) from: String,
     pub(crate) to: String,
@@ -349,6 +167,7 @@ pub(crate) struct BumpOutcome {
 /// 默认在当前 workspace 版本上 +1 patch；`--force` 允许同版本重写或降级。
 /// 写入后按仓库画像复核所有落点，避免「改了一半」留下不一致状态。
 pub(crate) fn bump(
+    home: &Path,
     root: &Path,
     requested: Option<&str>,
     dry_run: bool,
@@ -361,7 +180,8 @@ pub(crate) fn bump(
         )));
     }
 
-    let profile = detect_profile(root)?;
+    let catalog = ProfileCatalog::load(home)?;
+    let profile = resolve_profile(&catalog, root, None)?;
     let current = read_current_version(root)?;
     let target = match requested {
         Some(raw) => Version::parse(raw)
@@ -381,20 +201,20 @@ pub(crate) fn bump(
     }
 
     let files = if dry_run {
-        planned_version_changes(root, profile, &target)?
+        planned_version_changes(root, profile.release, &target)?
     } else {
         let mut changed = Vec::new();
-        for item in profile.targets {
+        for item in &profile.targets {
             if sync_target(root, item, &current, &target)? {
                 push_unique(&mut changed, item.path().to_string());
             }
         }
-        verify_versions(root, profile, &target)?;
+        verify_versions(root, profile.release, &target)?;
         changed
     };
 
     Ok(BumpOutcome {
-        project: profile.id,
+        project: profile.id.to_string(),
         root: machine_path(root),
         from: current.to_string(),
         to: target.to_string(),
@@ -405,11 +225,11 @@ pub(crate) fn bump(
 
 pub(super) fn planned_version_changes(
     root: &Path,
-    profile: &ProfileDef,
+    profile: &ReleaseProfile,
     target: &Version,
 ) -> Result<Vec<String>, FcmdError> {
     let mut files = Vec::new();
-    for item in profile.targets {
+    for item in &profile.targets {
         let entries = target_versions(root, item)?;
         if entries
             .iter()
@@ -429,25 +249,25 @@ pub(super) fn sync_target(
 ) -> Result<bool, FcmdError> {
     let next = target.to_string();
     match item {
-        TargetDef::WorkspaceVersion(rel) => rewrite(root, rel, |text| {
+        TargetDef::WorkspaceVersion { path } => rewrite(root, path, |text| {
             Ok(Some(replace_section_version(
                 text,
                 "[workspace.package]",
                 &next,
             )))
         }),
-        TargetDef::PackageVersion(rel) => rewrite(root, rel, |text| {
+        TargetDef::PackageVersion { path } => rewrite(root, path, |text| {
             Ok(Some(replace_section_version(text, "[package]", &next)))
         }),
-        TargetDef::JsonVersion(rel) => rewrite(root, rel, |text| {
+        TargetDef::JsonVersion { path } => rewrite(root, path, |text| {
             let Some(updated) = replace_json_version(text, &next) else {
                 return Ok(None);
             };
             let parsed: serde_json::Value = serde_json::from_str(&updated)
-                .map_err(|err| FcmdError::internal(format!("改写 {rel} 后不是合法 JSON：{err}")))?;
+                .map_err(|err| FcmdError::internal(format!("改写 {path} 后不是合法 JSON：{err}")))?;
             if parsed.get("version").and_then(|value| value.as_str()) != Some(next.as_str()) {
                 return Err(FcmdError::internal(format!(
-                    "改写 {rel} 后 version 字段不是 {next}"
+                    "改写 {path} 后 version 字段不是 {next}"
                 )));
             }
             Ok(Some(updated))
@@ -466,10 +286,10 @@ pub(super) fn sync_target(
                 }
             })
         }
-        TargetDef::VersionTag(rel) => {
+        TargetDef::VersionTag { path } => {
             let from = format!("v{current}");
             let to = format!("v{target}");
-            rewrite(root, rel, |text| {
+            rewrite(root, path, |text| {
                 if !text.contains(&from) {
                     return Ok(None);
                 }
@@ -634,9 +454,9 @@ pub(super) fn lock_packages(text: &str) -> HashMap<String, String> {
     found
 }
 
-pub(super) fn replace_lock_versions(
+pub(super) fn replace_lock_versions<S: AsRef<str>>(
     text: &str,
-    names: &[&str],
+    names: &[S],
     next: &str,
 ) -> (String, Vec<String>) {
     let mut out = String::with_capacity(text.len());
@@ -659,7 +479,7 @@ pub(super) fn replace_lock_versions(
             }
             if key_value(trimmed, "version").is_some()
                 && let Some(name) = &current
-                && names.contains(&name.as_str())
+                && names.iter().any(|item| item.as_ref() == name.as_str())
             {
                 out.push_str(&replace_quoted(line, next));
                 changed.push(name.clone());

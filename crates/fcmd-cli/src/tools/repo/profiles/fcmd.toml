@@ -1,0 +1,125 @@
+title = "Cargo workspace + maturin wheel"
+
+[release]
+tag_supported = true
+publishes_pypi = true
+gates = [
+  ["cargo", "fmt", "--all", "--", "--check"],
+  ["cargo", "clippy", "-p", "fcmd-core", "-p", "fcmd-cli", "--all-targets", "--", "-D", "warnings"],
+  ["cargo", "test", "-p", "fcmd-core", "-p", "fcmd-cli"],
+  ["cargo", "run", "--quiet", "-p", "fcmd-cli", "--", "check"],
+]
+push_gates = ["ci-governance", "ci-static", "ci-test", "ci-python"]
+tag_gates = ["release-linux", "release-aarch64", "release-musllinux", "release-windows"]
+
+[[release.target]]
+kind = "workspace"
+path = "Cargo.toml"
+
+[[release.target]]
+kind = "lock-packages"
+path = "Cargo.lock"
+names = ["fcmd-core", "fcmd-cli", "fcmd-py"]
+
+[release.next_steps]
+plan = ["fcmd release --apply"]
+publish = [
+  "若 {notes_rel} 有改动，按发布说明补一次提交",
+  "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件",
+]
+apply = [
+  "若 {notes_rel} 还是草稿或骨架，按需补写后再提交",
+  "fcmd release --status 复核 CNB Release 与 PyPI 产物",
+]
+
+[[tool]]
+id = "bash"
+kind = "bash"
+scope = "core"
+optional = false
+why = "Makefile 的入口（Git Bash）"
+fix = "winget install --id Git.Git -e（提供 Git Bash） / apt-get install -y bash"
+
+[[tool]]
+id = "make"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "3.81"
+why = "所有目标的分发入口"
+fix = "scoop install make / choco install make / apt-get install -y make"
+
+[[tool]]
+id = "git"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "2.20"
+why = "提交、打 tag、git archive、pre-commit 钩子"
+fix = "winget install --id Git.Git -e / apt-get install -y git"
+
+[[tool]]
+id = "cargo"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "1.90"
+why = "构建 / fmt / clippy / test"
+fix = "rustup（MSRV 1.90）"
+
+[[tool]]
+id = "rustc"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "1.90"
+why = "编译器，与 rust-toolchain.toml 同步"
+fix = "rustup（MSRV 1.90）"
+
+[[tool]]
+id = "rustfmt"
+kind = "cmd"
+scope = "core"
+optional = false
+why = "make check 的 fmt 步"
+fix = "rustup component add rustfmt"
+
+[[tool]]
+id = "clippy"
+kind = "cargo-clippy"
+scope = "core"
+optional = false
+why = "make check 的 clippy 步"
+fix = "rustup component add clippy"
+
+[[tool]]
+id = "git-remote"
+kind = "git-remote"
+scope = "core"
+optional = true
+why = "push / tag / release"
+fix = "git remote add origin <url>"
+
+[[tool]]
+id = "python"
+kind = "python"
+scope = "build"
+optional = true
+why = "治理脚本与 make wheel 的解释器"
+fix = "装 Python 3.9+（或让 uv 提供：make wheel 走 uv）"
+
+[[tool]]
+id = "uv"
+kind = "cmd"
+scope = "build"
+optional = true
+why = "make wheel / wheel-smoke 的构建与安装"
+fix = "winget install --id astral-sh.uv -e / curl -LsSf https://astral.sh/uv/install.sh | sh"
+
+[[tool]]
+id = "cargo-audit"
+kind = "cmd"
+scope = "release"
+optional = true
+why = "make audit 的漏洞审计"
+fix = "cargo install cargo-audit --locked"

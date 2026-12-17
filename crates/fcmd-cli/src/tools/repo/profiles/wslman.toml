@@ -1,0 +1,189 @@
+title = "Tauri 桌面 + Windows 安装包（NSIS / 便携 zip）"
+
+[release]
+tag_supported = true
+publishes_pypi = false
+gates = [
+  ["cargo", "fmt", "--all", "--", "--check"],
+  ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+  ["cargo", "test", "--workspace"],
+]
+push_gates = [
+  "governance · 文档 / ADR / 约束",
+  "rust · fmt / clippy / test",
+  "ui · svelte-check / build / 体积",
+  "audit · 依赖漏洞（OSV）",
+]
+tag_gates = ["release-check · 只读"]
+
+[[release.target]]
+kind = "workspace"
+path = "Cargo.toml"
+
+[[release.target]]
+kind = "package"
+path = "apps/desktop/src-tauri/Cargo.toml"
+
+[[release.target]]
+kind = "json"
+path = "apps/desktop/package.json"
+
+[[release.target]]
+kind = "json"
+path = "apps/desktop/src-tauri/tauri.conf.json"
+
+[[release.target]]
+kind = "lock-packages"
+path = "Cargo.lock"
+names = ["wslman-cli", "wslman-core"]
+
+[[release.target]]
+kind = "lock-packages"
+path = "apps/desktop/src-tauri/Cargo.lock"
+names = ["wslman-core", "wslman-desktop"]
+
+[release.installer]
+dir = "release"
+manifest = "SHA256SUMS.txt"
+max_size = 10485760
+max_size_contains = "-setup"
+files = [
+  "WSLMan_{version}_{arch}-setup.exe",
+  "WSLMan_{version}_{arch}-portable.zip",
+]
+package = ["pwsh", "-NoProfile", "-File", "scripts/package.ps1"]
+artifacts = ["pwsh", "-NoProfile", "-File", "scripts/verify-artifacts.ps1"]
+
+[release.next_steps]
+plan = ["fcmd release --root <wslman> --apply"]
+publish = [
+  "若 {notes_rel} 有改动，按发布说明补一次提交",
+  "fcmd release --root <wslman> --status 复核 Release 安装包附件",
+]
+apply = [
+  "若 {notes_rel} 还是草稿或骨架，按需补写后再提交",
+  "安装 / 卸载冒烟仍是人工卡点（docs/releasing.md §5）",
+  "fcmd release --root <wslman> --status 复核 Release 安装包附件",
+]
+
+[[tool]]
+id = "git"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "2.20"
+why = "提交、打 tag 与 release 流程"
+fix = "winget install --id Git.Git -e / apt-get install -y git"
+
+[[tool]]
+id = "node"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "22.19"
+why = "前端构建与 Tauri CLI"
+fix = "winget install --id OpenJS.NodeJS.LTS -e / nvm install 22"
+
+[[tool]]
+id = "npm"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "9"
+why = "前端依赖安装与 tauri build"
+fix = "随 Node 安装"
+
+[[tool]]
+id = "cargo"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "1.90"
+why = "workspace 构建 / fmt / clippy / test"
+fix = "rustup（MSRV 1.90）"
+
+[[tool]]
+id = "rustc"
+kind = "cmd"
+scope = "core"
+optional = false
+min = "1.90"
+why = "编译器，与 rust-toolchain.toml 同步"
+fix = "rustup（MSRV 1.90）"
+
+[[tool]]
+id = "rustfmt"
+kind = "cmd"
+scope = "core"
+optional = false
+why = "门禁的 fmt 步"
+fix = "rustup component add rustfmt"
+
+[[tool]]
+id = "clippy"
+kind = "cargo-clippy"
+scope = "core"
+optional = false
+why = "门禁的 clippy 步"
+fix = "rustup component add clippy"
+
+[[tool]]
+id = "webview2"
+kind = "webview2"
+scope = "build"
+optional = true
+os = "windows"
+why = "运行与安装冒烟要它"
+fix = "winget install --id Microsoft.EdgeWebView2Runtime -e"
+
+[[tool]]
+id = "git-remote"
+kind = "git-remote"
+scope = "core"
+optional = true
+why = "push / tag / release"
+fix = "git remote add origin <url>"
+
+[[tool]]
+id = "powershell"
+kind = "powershell"
+scope = "build"
+optional = false
+os = "windows"
+why = "打包与制品自检脚本是 .ps1"
+fix = "装 Windows PowerShell 5.1 或 pwsh 7（winget install --id Microsoft.PowerShell -e）"
+
+[[tool]]
+id = "msvc"
+kind = "msvc"
+scope = "build"
+optional = false
+os = "windows"
+why = "Rust msvc target 的链接器"
+fix = 'winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--add Microsoft.VisualStudio.Workload.VCTools"'
+
+[[tool]]
+id = "nsis"
+kind = "nsis-cache"
+scope = "build"
+optional = true
+os = "windows"
+why = "安装包由 tauri build 的 NSIS 产出"
+fix = '联网跑一次 tauri build（缓存到 %LOCALAPPDATA%\tauri\NSIS）'
+
+[[tool]]
+id = "ui-deps"
+kind = "dir"
+scope = "build"
+optional = true
+dir = "apps/desktop/node_modules"
+why = "前端构建与 svelte-check 依赖"
+fix = "npm --prefix apps/desktop ci"
+
+[[tool]]
+id = "CNB_TOKEN"
+kind = "env"
+scope = "release"
+optional = true
+why = "fcmd release 上传 Release 附件与等门禁"
+fix = "CNB 个人设置里建 repo-release 读写令牌，再设为环境变量"

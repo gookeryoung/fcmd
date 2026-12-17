@@ -626,6 +626,211 @@ fn release_wslman_dry_run_plans_installer_upload_flow() {
     assert!(cargo.contains("version = \"0.1.0\""), "dry-run 不能改版本");
 }
 
+#[test]
+fn release_uses_user_profile_override_and_custom_profile() {
+    let root = wslman_fixture("profile-override");
+    commit_all(&root, "chore: init");
+    add_bare_remote(&root, "wslman-profile-override");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let home = temp_home("release-profile");
+    std::fs::create_dir_all(home.join("profiles")).expect("建 profiles");
+    std::fs::write(
+        home.join("profiles/wslman.toml"),
+        r#"title = "自定义安装包画像"
+
+[release]
+tag_supported = true
+publishes_pypi = false
+gates = [["git", "--version"]]
+push_gates = ["custom-push-gate"]
+tag_gates = ["custom-tag-gate"]
+
+[[release.target]]
+kind = "workspace"
+path = "Cargo.toml"
+
+[[release.target]]
+kind = "package"
+path = "apps/desktop/src-tauri/Cargo.toml"
+
+[[release.target]]
+kind = "json"
+path = "apps/desktop/package.json"
+
+[[release.target]]
+kind = "json"
+path = "apps/desktop/src-tauri/tauri.conf.json"
+
+[[release.target]]
+kind = "lock-packages"
+path = "Cargo.lock"
+names = ["wslman-cli", "wslman-core"]
+
+[[release.target]]
+kind = "lock-packages"
+path = "apps/desktop/src-tauri/Cargo.lock"
+names = ["wslman-core", "wslman-desktop"]
+
+[release.installer]
+dir = "release"
+manifest = "SHA256SUMS.txt"
+max_size = 10485760
+max_size_contains = "-setup"
+files = [
+  "WSLMan_{version}_{arch}-setup.exe",
+  "WSLMan_{version}_{arch}-portable.zip",
+]
+package = ["pwsh", "-NoProfile", "-File", "scripts/package.ps1"]
+artifacts = ["pwsh", "-NoProfile", "-File", "scripts/verify-artifacts.ps1"]
+
+[release.next_steps]
+apply = ["人工核对 {notes_rel}"]
+"#,
+    )
+    .expect("写覆盖画像");
+
+    let (code, stdout, stderr) = run_in(
+        &home,
+        &[
+            "release",
+            "--root",
+            root_text,
+            "--apply",
+            "--dry-run",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["project"], "wslman");
+    let checks = value["data"]["checks"].as_array().expect("checks");
+    assert!(
+        checks.iter().any(|check| {
+            check["id"] == "project"
+                && check["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("自定义安装包画像"))
+        }),
+        "project 检查应显示覆盖后的标题：{checks:?}"
+    );
+    let steps = value["data"]["steps"].as_array().expect("steps");
+    let push_ci = steps
+        .iter()
+        .find(|step| step["id"] == "push-ci")
+        .expect("push-ci");
+    assert!(
+        push_ci["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("custom-push-gate")),
+        "push 门禁应使用配置值：{push_ci:?}"
+    );
+    let release_ci = steps
+        .iter()
+        .find(|step| step["id"] == "release-ci")
+        .expect("release-ci");
+    assert!(
+        release_ci["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("custom-tag-gate")),
+        "tag 门禁应使用配置值：{release_ci:?}"
+    );
+    assert_eq!(
+        value["data"]["next"],
+        serde_json::json!(["人工核对 docs/releases/v0.1.1.md"])
+    );
+
+    // 自定义画像通过 --profile 选择，不依赖目录布局。
+    let custom_root = release_fixture("profile-custom");
+    let custom_root_text = custom_root.to_str().expect("路径不是 UTF-8");
+    std::fs::write(
+        home.join("profiles/custom.toml"),
+        "title = \"自定义发布画像\"\n[release]\ntag_supported = false\npublishes_pypi = false\ngates = []\n[[release.target]]\nkind = \"workspace\"\npath = \"Cargo.toml\"\n",
+    )
+    .expect("写自定义画像");
+    let (code, stdout, stderr) = run_in(
+        &home,
+        &[
+            "release",
+            "--root",
+            custom_root_text,
+            "--profile",
+            "custom",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["project"], "custom");
+    let checks = value["data"]["checks"].as_array().expect("checks");
+    assert!(
+        checks.iter().any(|check| check["id"] == "project"
+            && check["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("自定义发布画像"))),
+        "{checks:?}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn release_profile_errors_use_contract_codes() {
+    let root = release_fixture("profile-errors");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let home = temp_home("release-profile-errors");
+    let (code, stdout, _) = run_in(
+        &home,
+        &[
+            "release",
+            "--root",
+            root_text,
+            "--profile",
+            "nope",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 3);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["error"]["code"], "profile.unknown");
+
+    std::fs::create_dir_all(home.join("profiles")).expect("建 profiles");
+    std::fs::write(
+        home.join("profiles/tools-only.toml"),
+        "title = \"只有 tool\"\n[[tool]]\nid = \"git\"\n",
+    )
+    .expect("写只有 tool 的画像");
+    let (code, stdout, _) = run_in(
+        &home,
+        &[
+            "release",
+            "--root",
+            root_text,
+            "--profile",
+            "tools-only",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 3);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["error"]["code"], "profile.unsupported");
+
+    std::fs::write(
+        home.join("profiles/broken.toml"),
+        "title = \"坏画像\"\n[release]\n[[release.target]]\nkind = \"nope\"\npath = \"Cargo.toml\"\n",
+    )
+    .expect("写坏画像");
+    let (code, stdout, _) = run_in(&home, &["release", "--root", root_text, "--json"]);
+    assert_eq!(code, 3);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["error"]["code"], "profile.invalid");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("broken.toml")
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 #[cfg(windows)]
 #[test]
 fn release_wslman_apply_builds_installers_and_tags_without_pypi() {

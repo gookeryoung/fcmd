@@ -44,7 +44,7 @@ pub(super) fn validate_installer_artifacts(
     version: &Version,
     installer: &InstallerDef,
 ) -> Result<Vec<(String, String)>, FcmdError> {
-    let dir = root.join(installer.dir);
+    let dir = root.join(&installer.dir);
     let expected = expected_installer_files(version, installer);
     for name in &expected {
         let path = dir.join(name);
@@ -58,7 +58,7 @@ pub(super) fn validate_installer_artifacts(
             .with_hint("在 Windows 上先执行 package 步骤（profile 的 package 钩子）后重试"));
         }
     }
-    let manifest_path = dir.join(installer.manifest);
+    let manifest_path = dir.join(&installer.manifest);
     if !manifest_path.is_file() {
         return Err(FcmdError::precondition(format!(
             "缺少校验清单：{}/{}(先跑 {})",
@@ -134,7 +134,7 @@ pub(super) fn validate_installer_artifacts(
             ))
             .with_code("release.artifact-mismatch"));
         }
-        if name.contains(installer.max_size_contains) {
+        if name.contains(&installer.max_size_contains) {
             let size = fs::metadata(&path)
                 .map_err(|err| FcmdError::failure(format!("读不了 {}：{err}", path.display())))?
                 .len();

@@ -262,9 +262,40 @@ fcmd release --root F:\Dev\wslman --status    # 本地 release/ 与 CNB Release 
 - **顺序与同源**：4 个版本落点（`Cargo.toml`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/package.json`、`apps/desktop/src-tauri/tauri.conf.json`）与两份 `Cargo.lock` 同步后提交；`package` / `artifacts` 在已提交的干净树上调用 `scripts/package.ps1` 与 `scripts/verify-artifacts.ps1`（构建 / 自检规则的唯一真源），构建窗口内 HEAD 或工作树变化就拒绝打 tag；`release/` 必须在 `.gitignore` 里。
 - **产物校验**：上传前校验 `release/` 里 `WSLMan_<ver>_<arch>-setup.exe`（≤ 10 MiB）、`WSLMan_<ver>_<arch>-portable.zip` 与 `SHA256SUMS.txt` 齐全、清单恰好覆盖期望文件且哈希与字节一致；缺失退 3（`release.artifact-missing`），不符退 5（`release.artifact-mismatch`）。
 - **幂等上传（冗余发布）**：与 Release 已有附件的 SHA256 比对——缺失 → 上传；同名同哈希 → 跳过（重跑 no-op）；同名异哈希 → 默认 `release.asset-conflict` 退 5，只有显式 `--replace-assets` 才替换；`SHA256SUMS.txt` 最后上传；上传后重列附件并下载回算 SHA256 回查。Release 不存在时自动创建（草稿上传完再发布）。需要 `CNB_TOKEN` 具备 Release 写权限与 `curl`。
-- **门禁 context**：push 门禁为 `governance · 文档 / ADR / 约束`、`rust · fmt / clippy / test`、`ui · svelte-check / build / 体积`、`audit · 依赖漏洞（OSV）`，tag 门禁为 `release-check · 只读`。
+- **门禁 context**：默认内置画像的 push 门禁为 `governance · 文档 / ADR / 约束`、`rust · fmt / clippy / test`、`ui · svelte-check / build / 体积`、`audit · 依赖漏洞（OSV）`，tag 门禁为 `release-check · 只读`；可在 `~/.fcmd/profiles/wslman.toml` 整份覆盖（见 §4.3）。
 - **人工卡点**：打 tag、建 Release 仍须当轮授权；安装 / 卸载冒烟仍由人工在真实 Windows 上完成。
 - **已知风险**：CNB 写接口与上述中文 context 首次真跑需实测；接口集中在 `release/cnb.rs`，失败会带 HTTP 状态与 context 名；非 Windows 上 `--apply` 在预检直接退 3。
+
+### 4.3 仓库画像配置（`$FCMD_HOME/profiles/`）
+
+`release` 与 `toolchain` 的仓库画像默认以内嵌 TOML 提供（`fcmd` / `speeda` / `wslman`），
+也可以写到 `$FCMD_HOME/profiles/<id>.toml`（缺省 `~/.fcmd/profiles/<id>.toml`，`FCMD_HOME` 环境变量优先）：
+
+- **文件名即画像 id**；同名文件**整份替换**内置画像（不做字段级合并），不同 id 是新增自定义画像。
+- 覆盖内置画像时不会自动补回 `[release]` / `[[tool]]` 段：例如只写 `release` 段覆盖 `wslman.toml` 后，
+  `release` 用新配置，`toolchain` 会报 `profile.unsupported`（退 3）；需要两边都用就同时写两段。
+- 自定义画像用 `fcmd release --profile <id>` 或 `fcmd toolchain --profile <id>` 选择（`auto` 仍按目录识别内置三仓库）。
+- 解析 / 校验失败退 3（`profile.invalid`，消息带文件路径），未知 id 退 3（`profile.unknown`），
+  缺消费段退 3（`profile.unsupported`）；坏画像文件不会静默回退内置。
+- 字段 schema 与完整 wslman 示例见 [ADR 0039](adr/0039-configurable-repo-profiles.md)；`config.toml`
+  仍只管理 `output` / `color` / `quiet` 三个全局开关（ADR 0004）。
+
+最小自定义画像示例（只给 `toolchain` 体检用）：
+
+```toml
+# ~/.fcmd/profiles/ci.toml
+title = "CI 体检"
+[[tool]]
+id = "git"
+min = "2.20"
+why = "拉取源码"
+fix = "装 Git"
+```
+
+覆盖 wslman 安装包模板 / 门禁的推荐方式：先从 ADR 0039 复制完整 `[release]` 示例到
+`~/.fcmd/profiles/wslman.toml`，改 `title`、`push_gates`、`tag_gates`、`[release.installer]` 中的
+`files` / `package` / `artifacts` 或 `[release.next_steps]`（`{notes_rel}` 会替换成
+`docs/releases/vX.Y.Z.md`），再跑 `fcmd release --root <wslman> --check` 复核。
 
 ## 5. 发布后核对
 

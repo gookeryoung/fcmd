@@ -35,6 +35,12 @@ description: 'Use to prepare an fcmd release, and to run it once the user author
    幂等上传到 CNB Release 并回查（跳过 PyPI）。缺失上传、同哈希跳过、同名异哈希默认退 5
    （`release.asset-conflict`）；只有用户明确同意换包时才加 `--replace-assets`，替换后必须重传清单并回查。
    `--publish` 只等 tag 校验并补发，`--status` 对照本地 `release/` 与 Release。`CNB_TOKEN` 需要 Release 写权限。
+7. **画像配置**（[ADR 0039](../../../docs/adr/0039-configurable-repo-profiles.md)）：画像的版本落点、门禁命令、
+   CNB 门禁 context、安装包模板 / 体积上限 / 钩子、`toolchain` 检查项不再改 Rust，写到
+   `~/.fcmd/profiles/<id>.toml` 即可（同名整份覆盖内置，不做字段合并；自定义 id 用 `--profile <id>` 选择）。
+   改完先跑 `fcmd release --root <repo> --check` / `fcmd toolchain --root <repo> --advisory` 复核；
+   坏画像文件退 3（`profile.invalid`），未知 id 退 3（`profile.unknown`），缺对应段退 3（`profile.unsupported`）。
+   完整字段见 `docs/releasing.md` §4.3；不要把个人画像提交进项目仓库。
 
 ## 人工卡点
 

@@ -72,11 +72,14 @@ fn unknown_layout_is_not_detected() {
 
 #[test]
 fn spec_ids_are_unique_and_have_fixes() {
-    for profile in [&FCMD_PROFILE, &SPEEDA_PROFILE, &WSLMAN_PROFILE] {
+    let catalog = ProfileCatalog::builtins().expect("内置画像可解析");
+    for id in ["fcmd", "speeda", "wslman"] {
+        let profile = catalog.get(id).expect("内置画像存在");
         let mut seen = std::collections::BTreeSet::new();
-        for spec in profile.specs {
+        for tool in profile.tools().expect("内置画像有 [[tool]]") {
+            let spec = spec_from_def(tool);
             assert!(!spec.id.is_empty());
-            assert!(seen.insert(spec.id), "{} 里 {} 重复", profile.id, spec.id);
+            assert!(seen.insert(spec.id.clone()), "{} 里 {} 重复", id, spec.id);
             assert!(!spec.fix.is_empty(), "{} 缺少装法", spec.id);
             assert!(!spec.why.is_empty(), "{} 缺少缺了会怎样的说明", spec.id);
         }
@@ -85,10 +88,13 @@ fn spec_ids_are_unique_and_have_fixes() {
 
 #[test]
 fn windows_only_checks_are_marked_windows() {
-    for spec in SPEEDA_SPECS {
+    let catalog = ProfileCatalog::builtins().expect("内置画像可解析");
+    let profile = catalog.get("speeda").expect("speeda 画像");
+    for tool in profile.tools().expect("speeda 有 [[tool]]") {
+        let spec = spec_from_def(tool);
         let windows_only = matches!(
             spec.check,
-            Check::Msvc | Check::WebView2 | Check::SevenZip | Check::NsisCache
+            CheckRt::Msvc | CheckRt::WebView2 | CheckRt::SevenZip | CheckRt::NsisCache
         );
         if windows_only {
             assert_eq!(
@@ -154,6 +160,38 @@ fn dir_check_uses_project_root() {
         fix: "noop".to_string(),
     };
     assert_eq!(evaluate(&spec, &root).status, Status::Ok);
+}
+
+#[test]
+fn manifest_supports_explicit_check_kinds() {
+    let root = temp("manifest-kinds");
+    let path = root.join("toolchain.toml");
+    std::fs::write(
+        &path,
+        "[[tool]]\nid = \"clippy\"\nkind = \"cargo-clippy\"\nwhy = \"lint\"\nfix = \"rustup component add clippy\"\n\n\
+         [[tool]]\nid = \"ui\"\nkind = \"dir\"\ndir = \"apps/desktop/node_modules\"\noptional = true\n",
+    )
+    .unwrap();
+    let specs = load_manifest(&path).expect("新 kind 应能解析");
+    assert!(matches!(&specs[0].check, CheckRt::CargoClippy));
+    assert!(matches!(
+        &specs[1].check,
+        CheckRt::Dir { rel } if rel == "apps/desktop/node_modules"
+    ));
+}
+
+#[test]
+fn manifest_rejects_unknown_kind_and_empty_command() {
+    let root = temp("manifest-kind-bad");
+    let path = root.join("toolchain.toml");
+    for bad in [
+        "[[tool]]\nid = \"x\"\nkind = \"nope\"\n",
+        "[[tool]]\nid = \"x\"\nkind = \"dir\"\n",
+        "[[tool]]\nid = \"x\"\nkind = \"bash\"\nmin = \"1\"\n",
+    ] {
+        std::fs::write(&path, bad).unwrap();
+        assert_eq!(load_manifest(&path).unwrap_err().kind(), "data");
+    }
 }
 
 #[test]

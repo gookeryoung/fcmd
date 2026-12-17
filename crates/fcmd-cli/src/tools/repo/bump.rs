@@ -35,6 +35,7 @@ pub struct BumpArgs {
 pub fn run(ctx: &Ctx, args: &BumpArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let outcome = release::bump(
+        &ctx.home,
         &args.root,
         args.version.as_deref(),
         args.dry_run,

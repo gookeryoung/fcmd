@@ -9,6 +9,55 @@ fn temp(name: &str) -> PathBuf {
     dir
 }
 
+fn builtin_catalog() -> crate::tools::repo_profile::ProfileCatalog {
+    crate::tools::repo_profile::ProfileCatalog::builtins().expect("内置画像可解析")
+}
+
+fn builtin_release(id: &str) -> ReleaseProfile {
+    let catalog = builtin_catalog();
+    catalog
+        .get(id)
+        .expect("内置画像存在")
+        .release()
+        .expect("内置画像有 release")
+        .clone()
+}
+
+fn active_for<'a>(
+    catalog: &'a crate::tools::repo_profile::ProfileCatalog,
+    id: &str,
+) -> ActiveProfile<'a> {
+    let profile = catalog.get(id).expect("内置画像存在");
+    ActiveProfile {
+        id: &profile.id,
+        title: &profile.title,
+        release: profile.release.as_ref().expect("内置画像有 release"),
+    }
+}
+
+#[test]
+fn user_profile_next_steps_replace_notes_placeholder_and_fall_back() {
+    let home = temp("profile-next-steps");
+    fs::create_dir_all(home.join("profiles")).expect("建 profiles");
+    fs::write(
+        home.join("profiles/custom.toml"),
+        "title = \"自定义\"\n[release]\ntag_supported = false\npublishes_pypi = false\n[[release.target]]\nkind = \"workspace\"\npath = \"Cargo.toml\"\n[release.next_steps]\npublish = [\"核对 {notes_rel} 的资产\"]\n",
+    )
+    .expect("写画像");
+    let catalog = crate::tools::repo_profile::ProfileCatalog::load(&home).expect("加载画像");
+    let profile = resolve_profile(&catalog, Path::new("."), Some("custom")).expect("选画像");
+    assert_eq!(
+        next_steps(&profile, Stage::Publish, "docs/releases/v1.2.3.md"),
+        vec!["核对 docs/releases/v1.2.3.md 的资产"]
+    );
+    // 未配置的阶段退回通用兜底，而不是空白。
+    assert_eq!(
+        next_steps(&profile, Stage::Plan, "docs/releases/v1.2.3.md"),
+        vec!["fcmd release --apply"]
+    );
+    let _ = fs::remove_dir_all(&home);
+}
+
 #[test]
 fn checked_command_reports_timeout() {
     let root = temp("timeout");
@@ -304,7 +353,8 @@ fn assets_to_fetch_refreshes_checksum_files_from_release() {
 
 #[test]
 fn publish_plan_waits_for_tag_pipelines_and_release_before_pypi() {
-    let steps = publish_steps_planned(&FCMD);
+    let catalog = builtin_catalog();
+    let steps = publish_steps_planned(&active_for(&catalog, "fcmd"));
     let ids = steps.iter().map(|step| step.id).collect::<Vec<_>>();
     // 顺序即契约：先等 4 条 tag 流水线全绿，再等/校验 Release 附件，最后一次性写 PyPI。
     assert_eq!(ids, vec!["release-ci", "collect", "pypi", "verify"]);
@@ -589,7 +639,9 @@ fn detects_fcmd_layout() {
         "[workspace.package]\nversion = \"0.4.2\"\n",
     )
     .expect("写 Cargo.toml");
-    assert_eq!(detect_profile(&root).expect("识别 fcmd").id, "fcmd");
+    let catalog = builtin_catalog();
+    let detected = catalog.select(&root, None).expect("识别 fcmd");
+    assert_eq!(detected.id, "fcmd");
 }
 
 #[test]
@@ -603,7 +655,9 @@ fn detects_speeda_layout() {
         "[package]\nname = \"speeda-core\"\n",
     )
     .expect("写 core");
-    assert_eq!(detect_profile(&root).expect("识别 speeda").id, "speeda");
+    let catalog = builtin_catalog();
+    let detected = catalog.select(&root, None).expect("识别 speeda");
+    assert_eq!(detected.id, "speeda");
 }
 
 #[test]
@@ -622,10 +676,11 @@ fn sync_updates_fcmd_versions_and_lock() {
 
     let current = Version::parse("0.4.2").expect("current");
     let next = Version::parse("0.4.3").expect("next");
-    for item in FCMD.targets {
+    let profile = builtin_release("fcmd");
+    for item in &profile.targets {
         assert!(sync_target(&root, item, &current, &next).expect("同步"));
     }
-    verify_versions(&root, &FCMD, &next).expect("同步后一致");
+    verify_versions(&root, &profile, &next).expect("同步后一致");
     let lock = fs::read_to_string(root.join("Cargo.lock")).expect("读 Cargo.lock");
     assert!(lock.contains("version = \"0.4.3\""));
 }
@@ -777,7 +832,7 @@ fn release_asset_hashes_uses_sha256_values_only() {
 }
 
 fn write_installer_fixture(root: &Path, version: &Version, installer: &InstallerDef) {
-    let dir = root.join(installer.dir);
+    let dir = root.join(&installer.dir);
     fs::create_dir_all(&dir).expect("建 release 目录");
     let files = expected_installer_files(version, installer);
     let mut lines = Vec::new();
@@ -788,12 +843,13 @@ fn write_installer_fixture(root: &Path, version: &Version, installer: &Installer
         lines.push(format!("{hash}  {name}"));
     }
     lines.sort();
-    fs::write(dir.join(installer.manifest), lines.join("\n") + "\n").expect("写清单");
+    fs::write(dir.join(&installer.manifest), lines.join("\n") + "\n").expect("写清单");
 }
 
 #[test]
 fn installer_artifacts_validate_names_order_and_hashes() {
-    let installer = WSLMAN.installer.as_ref().expect("wslman 有 installer");
+    let wslman = builtin_release("wslman");
+    let installer = wslman.installer.as_ref().expect("wslman 有 installer");
     let version = Version::parse("1.2.3").expect("版本");
     let root = temp("installer-ok");
     write_installer_fixture(&root, &version, installer);
@@ -806,7 +862,8 @@ fn installer_artifacts_validate_names_order_and_hashes() {
 
 #[test]
 fn installer_artifacts_missing_is_precondition() {
-    let installer = WSLMAN.installer.as_ref().expect("wslman 有 installer");
+    let wslman = builtin_release("wslman");
+    let installer = wslman.installer.as_ref().expect("wslman 有 installer");
     let version = Version::parse("1.2.3").expect("版本");
     let root = temp("installer-missing");
     write_installer_fixture(&root, &version, installer);
@@ -814,7 +871,7 @@ fn installer_artifacts_missing_is_precondition() {
         .into_iter()
         .find(|name| name.contains("-setup"))
         .expect("有 setup 名");
-    fs::remove_file(root.join(installer.dir).join(&setup)).expect("删 setup");
+    fs::remove_file(root.join(&installer.dir).join(&setup)).expect("删 setup");
     let err = validate_installer_artifacts(&root, &version, installer).expect_err("缺产物应报错");
     assert_eq!(err.code(), Some("release.artifact-missing"));
     assert_eq!(err.exit_code().as_i32(), 3);
@@ -823,7 +880,8 @@ fn installer_artifacts_missing_is_precondition() {
 
 #[test]
 fn installer_artifacts_hash_and_manifest_mismatch_are_check_failed() {
-    let installer = WSLMAN.installer.as_ref().expect("wslman 有 installer");
+    let wslman = builtin_release("wslman");
+    let installer = wslman.installer.as_ref().expect("wslman 有 installer");
     let version = Version::parse("1.2.3").expect("版本");
     // 篡改字节：清单与哈希对不上。
     let root = temp("installer-hash");
@@ -832,7 +890,7 @@ fn installer_artifacts_hash_and_manifest_mismatch_are_check_failed() {
         .into_iter()
         .find(|name| name.contains("-setup"))
         .expect("有 setup 名");
-    fs::write(root.join(installer.dir).join(&setup), "tampered").expect("篡改");
+    fs::write(root.join(&installer.dir).join(&setup), "tampered").expect("篡改");
     let err = validate_installer_artifacts(&root, &version, installer).expect_err("哈希不符应报错");
     assert_eq!(err.code(), Some("release.artifact-mismatch"));
     assert_eq!(err.exit_code().as_i32(), 5);
@@ -841,7 +899,7 @@ fn installer_artifacts_hash_and_manifest_mismatch_are_check_failed() {
     // 清单多写一个不存在的文件：名称集合不一致。
     let root = temp("installer-manifest");
     write_installer_fixture(&root, &version, installer);
-    let manifest_path = root.join(installer.dir).join(installer.manifest);
+    let manifest_path = root.join(&installer.dir).join(&installer.manifest);
     let mut text = fs::read_to_string(&manifest_path).expect("读清单");
     text.push_str(
         "0000000000000000000000000000000000000000000000000000000000000000  WSLMan_1.2.3_x64-extra.exe\n",
@@ -855,14 +913,20 @@ fn installer_artifacts_hash_and_manifest_mismatch_are_check_failed() {
 #[test]
 fn installer_setup_over_size_limit_is_check_failed() {
     let version = Version::parse("1.2.3").expect("版本");
+    let wslman = builtin_release("wslman");
     let tiny = InstallerDef {
-        dir: "release",
-        manifest: "SHA256SUMS.txt",
+        dir: "release".to_string(),
+        manifest: "SHA256SUMS.txt".to_string(),
         max_size: 4,
-        max_size_contains: "-setup",
-        files: WSLMAN.installer.as_ref().expect("installer").files,
-        package: &["pwsh"],
-        artifacts: &[],
+        max_size_contains: "-setup".to_string(),
+        files: wslman
+            .installer
+            .as_ref()
+            .expect("installer")
+            .files
+            .clone(),
+        package: vec!["pwsh".to_string()],
+        artifacts: Vec::new(),
     };
     let root = temp("installer-size");
     write_installer_fixture(&root, &version, &tiny);
@@ -874,7 +938,8 @@ fn installer_setup_over_size_limit_is_check_failed() {
 
 #[test]
 fn wslman_publish_plan_waits_for_tag_gate_then_uploads_and_verifies() {
-    let steps = publish_steps_planned(&WSLMAN);
+    let catalog = builtin_catalog();
+    let steps = publish_steps_planned(&active_for(&catalog, "wslman"));
     let ids = steps.iter().map(|step| step.id).collect::<Vec<_>>();
     assert_eq!(ids, vec!["release-ci", "upload", "verify-assets"]);
     let ci = &steps[0];

@@ -1,11 +1,19 @@
-//! 内置仓库画像识别：`fcmd`、`speeda` 与 `wslman` 的布局判定只维护这一份。
+//! 仓库画像：内置布局识别 + `$FCMD_HOME/profiles/<id>.toml` 配置加载（ADR 0039）。
 //!
-//! `release` 用它选版本落点与门禁，`toolchain` 用它选内置检查清单；
-//! 两边只保留各自的配置内容，不再各写一份目录探测。
+//! `release` 与 `toolchain` 共用同一份画像来源：内置 fcmd / speeda / wslman 以 TOML
+//! 资源内嵌，用户可在 `~/.fcmd/profiles/<id>.toml` 覆盖同名画像或新增自定义画像。
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
-/// 已知仓库布局；新增画像先在这里登记判定，再在消费方补各自的配置。
+use fcmd_core::FcmdError;
+use serde::Deserialize;
+
+const BUILTIN_FCMD: &str = include_str!("repo/profiles/fcmd.toml");
+const BUILTIN_SPEEDA: &str = include_str!("repo/profiles/speeda.toml");
+const BUILTIN_WSLMAN: &str = include_str!("repo/profiles/wslman.toml");
+
+/// 已知仓库布局；用于无 `--profile` 时的自动识别，画像是哪个配置由 id 映射。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RepoProfile {
     /// 本仓库：Cargo workspace + maturin wheel。
@@ -22,14 +30,6 @@ impl RepoProfile {
             Self::Fcmd => "fcmd",
             Self::Speeda => "speeda",
             Self::Wslman => "wslman",
-        }
-    }
-
-    pub(crate) const fn title(self) -> &'static str {
-        match self {
-            Self::Fcmd => "Cargo workspace + maturin wheel",
-            Self::Speeda => "Tauri 桌面 + OCI Windows 制品",
-            Self::Wslman => "Tauri 桌面 + Windows 安装包（NSIS / 便携 zip）",
         }
     }
 
@@ -93,17 +93,760 @@ fn package_name(text: &str) -> Option<String> {
     None
 }
 
+pub(crate) fn profiles_dir(home: &Path) -> PathBuf {
+    home.join("profiles")
+}
+
+/// 一份仓库画像：`[release]` 与 `[[tool]]` 至少有一段；消费方按需取用。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProfileDef {
+    pub id: String,
+    pub title: String,
+    pub release: Option<ReleaseProfile>,
+    pub tools: Option<Vec<ToolSpecDef>>,
+}
+
+impl ProfileDef {
+    pub(crate) fn release(&self) -> Result<&ReleaseProfile, FcmdError> {
+        self.release.as_ref().ok_or_else(|| {
+            FcmdError::precondition(format!("画像 {} 没有 [release] 配置", self.id))
+                .with_code("profile.unsupported")
+                .with_hint(format!(
+                    "在 $FCMD_HOME/profiles/{}.toml 增加 [release] 段，或用 --profile 换一个画像",
+                    self.id
+                ))
+        })
+    }
+
+    pub(crate) fn tools(&self) -> Result<&[ToolSpecDef], FcmdError> {
+        self.tools.as_deref().ok_or_else(|| {
+            FcmdError::precondition(format!("画像 {} 没有 [[tool]] 配置", self.id))
+                .with_code("profile.unsupported")
+                .with_hint(format!(
+                    "在 $FCMD_HOME/profiles/{}.toml 增加 [[tool]] 条目，或用 --manifest 指定清单",
+                    self.id
+                ))
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ReleaseProfile {
+    pub targets: Vec<TargetDef>,
+    pub gates: Vec<Vec<String>>,
+    pub readme: Option<String>,
+    pub tag_supported: bool,
+    /// 是否有 PyPI 分发阶段；wslman 只发 Release 附件。
+    pub publishes_pypi: bool,
+    /// 安装包类产物（`release/` 目录 + 清单 + 构建 / 自检钩子）；没有则为 `None`。
+    pub installer: Option<InstallerDef>,
+    /// CNB push 门禁的 context 括号名（按画像配置）。
+    pub push_gates: Vec<String>,
+    /// CNB tag 流水线的 context 括号名。
+    pub tag_gates: Vec<String>,
+    pub next_steps: NextSteps,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NextSteps {
+    pub plan: Option<Vec<String>>,
+    pub publish: Option<Vec<String>>,
+    pub apply: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InstallerDef {
+    /// 本地产物目录（相对仓库根）。
+    pub dir: String,
+    /// 校验清单文件名（`<sha256>  <文件名>`）。
+    pub manifest: String,
+    /// 单个安装器产物的体积上限（只作用于文件名含 `max_size_contains` 的产物）。
+    pub max_size: u64,
+    pub max_size_contains: String,
+    /// 期望的安装器产物名模板，支持 `{version}` 与 `{arch}` 占位。
+    pub files: Vec<String>,
+    /// 打包钩子命令（相对仓库根执行）。
+    pub package: Vec<String>,
+    /// 制品自检钩子命令（相对仓库根执行）；空数组表示不跑自检钩子。
+    pub artifacts: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TargetDef {
+    WorkspaceVersion {
+        path: String,
+    },
+    PackageVersion {
+        path: String,
+    },
+    JsonVersion {
+        path: String,
+    },
+    LockPackages {
+        path: String,
+        names: Vec<String>,
+        optional: bool,
+    },
+    VersionTag {
+        path: String,
+    },
+}
+
+impl TargetDef {
+    pub(crate) fn path(&self) -> &str {
+        match self {
+            Self::WorkspaceVersion { path }
+            | Self::PackageVersion { path }
+            | Self::JsonVersion { path }
+            | Self::VersionTag { path }
+            | Self::LockPackages { path, .. } => path,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ToolSpecDef {
+    pub id: String,
+    pub kind: ToolKind,
+    pub min: Option<String>,
+    pub pin: Option<String>,
+    pub scope: ToolScope,
+    pub optional: bool,
+    pub why: String,
+    pub fix: String,
+    pub os: Option<ToolOs>,
+    pub dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToolKind {
+    Cmd,
+    Bash,
+    CargoClippy,
+    PowerShell,
+    Python,
+    Env,
+    GitRemote,
+    Msvc,
+    WebView2,
+    SevenZip,
+    NsisCache,
+    Dir,
+    Oras,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToolScope {
+    Core,
+    Build,
+    Release,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToolOs {
+    Windows,
+    Unix,
+}
+
+/// 运行期画像表：内置三份 + `$FCMD_HOME/profiles/*.toml` 覆盖 / 新增。
+#[derive(Debug, Clone)]
+pub(crate) struct ProfileCatalog {
+    profiles: BTreeMap<String, ProfileDef>,
+}
+
+impl ProfileCatalog {
+    /// 只加载内置画像（测试与内置快照用）。
+    pub(crate) fn builtins() -> Result<Self, FcmdError> {
+        let mut profiles = BTreeMap::new();
+        for (id, text) in [
+            ("fcmd", BUILTIN_FCMD),
+            ("speeda", BUILTIN_SPEEDA),
+            ("wslman", BUILTIN_WSLMAN),
+        ] {
+            profiles.insert(
+                id.to_string(),
+                parse_profile(id, text, &format!("内置画像 {id}"))?,
+            );
+        }
+        Ok(Self { profiles })
+    }
+
+    /// 加载内置画像并用 `$FCMD_HOME/profiles/<id>.toml` 覆盖；目录不存在视为无覆盖。
+    pub(crate) fn load(home: &Path) -> Result<Self, FcmdError> {
+        let mut catalog = Self::builtins()?;
+        let dir = profiles_dir(home);
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(catalog),
+            Err(err) => {
+                return Err(invalid_config(
+                    &dir.display().to_string(),
+                    format!("读不了目录：{err}"),
+                ));
+            }
+        };
+        let mut paths = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|err| {
+                invalid_config(&dir.display().to_string(), format!("读不了目录项：{err}"))
+            })?;
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("toml") || !path.is_file() {
+                continue;
+            }
+            paths.push(path);
+        }
+        paths.sort();
+        for path in paths {
+            let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                return Err(invalid_config(
+                    &path.display().to_string(),
+                    "文件名不是合法的画像 id",
+                ));
+            };
+            validate_id(id, &path.display().to_string())?;
+            let text = std::fs::read_to_string(&path).map_err(|err| {
+                invalid_config(&path.display().to_string(), format!("读不了文件：{err}"))
+            })?;
+            let profile = parse_profile(id, &text, &path.display().to_string())?;
+            catalog.profiles.insert(id.to_string(), profile);
+        }
+        Ok(catalog)
+    }
+
+    pub(crate) fn get(&self, id: &str) -> Result<&ProfileDef, FcmdError> {
+        self.profiles.get(id).ok_or_else(|| {
+            FcmdError::precondition(format!("未知仓库画像：{id}"))
+                .with_code("profile.unknown")
+                .with_hint(format!(
+                    "可用画像：{}；自定义画像放到 $FCMD_HOME/profiles/<id>.toml",
+                    self.profiles
+                        .keys()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                ))
+        })
+    }
+
+    /// 按 `--profile` 或仓库布局选画像；`auto` 等价于未指定。
+    pub(crate) fn select<'a>(
+        &'a self,
+        root: &Path,
+        explicit: Option<&str>,
+    ) -> Result<&'a ProfileDef, FcmdError> {
+        let id = match explicit.filter(|id| *id != "auto") {
+            Some(id) => id.to_string(),
+            None => RepoProfile::detect(root)
+                .map(|profile| profile.id().to_string())
+                .ok_or_else(|| {
+                    FcmdError::precondition(format!(
+                        "{} 既不是 fcmd、speeda 也不是 wslman 仓库：找不到 crates/fcmd-core 或 apps/desktop/src-tauri/tauri.conf.json",
+                        root.display()
+                    ))
+                    .with_hint("用 --profile <id> 指定画像，或在 $FCMD_HOME/profiles/<id>.toml 配置自定义画像")
+                })?,
+        };
+        self.get(&id)
+    }
+}
+
+fn validate_id(id: &str, source: &str) -> Result<(), FcmdError> {
+    if id.trim().is_empty() || id == "auto" {
+        return Err(invalid_config(
+            source,
+            "画像 id 不能为空，也不能使用保留值 auto",
+        ));
+    }
+    Ok(())
+}
+
+fn invalid_config(source: &str, detail: impl std::fmt::Display) -> FcmdError {
+    FcmdError::precondition(format!("画像配置无效（{source}）：{detail}"))
+        .with_code("profile.invalid")
+        .with_hint("检查 $FCMD_HOME/profiles/<id>.toml 的字段名、类型与取值")
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawProfileDoc {
+    title: String,
+    #[serde(default)]
+    release: Option<RawRelease>,
+    #[serde(default, rename = "tool")]
+    tools: Option<Vec<RawTool>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRelease {
+    #[serde(default)]
+    readme: Option<String>,
+    #[serde(default)]
+    tag_supported: Option<bool>,
+    #[serde(default)]
+    publishes_pypi: Option<bool>,
+    #[serde(default, rename = "target")]
+    targets: Vec<RawTarget>,
+    #[serde(default)]
+    gates: Vec<Vec<String>>,
+    #[serde(default)]
+    push_gates: Vec<String>,
+    #[serde(default)]
+    tag_gates: Vec<String>,
+    #[serde(default)]
+    installer: Option<RawInstaller>,
+    #[serde(default)]
+    next_steps: Option<RawNextSteps>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTarget {
+    kind: String,
+    path: String,
+    #[serde(default)]
+    names: Vec<String>,
+    #[serde(default)]
+    optional: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawInstaller {
+    dir: String,
+    manifest: String,
+    max_size: u64,
+    max_size_contains: String,
+    files: Vec<String>,
+    package: Vec<String>,
+    #[serde(default)]
+    artifacts: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawNextSteps {
+    #[serde(default)]
+    plan: Option<Vec<String>>,
+    #[serde(default)]
+    publish: Option<Vec<String>>,
+    #[serde(default)]
+    apply: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawTool {
+    pub(crate) id: String,
+    #[serde(default)]
+    pub(crate) kind: Option<String>,
+    #[serde(default)]
+    pub(crate) min: Option<String>,
+    #[serde(default)]
+    pub(crate) pin: Option<String>,
+    #[serde(default)]
+    pub(crate) scope: Option<String>,
+    #[serde(default)]
+    pub(crate) optional: bool,
+    #[serde(default)]
+    pub(crate) why: Option<String>,
+    #[serde(default)]
+    pub(crate) fix: Option<String>,
+    #[serde(default)]
+    pub(crate) os: Option<String>,
+    #[serde(default)]
+    pub(crate) env: bool,
+    #[serde(default)]
+    pub(crate) dir: Option<String>,
+}
+
+fn parse_profile(id: &str, text: &str, source: &str) -> Result<ProfileDef, FcmdError> {
+    validate_id(id, source)?;
+    let doc: RawProfileDoc = toml::from_str(text).map_err(|err| invalid_config(source, err))?;
+    let title = require_non_empty(source, "title", &doc.title)?;
+    let release = match doc.release {
+        Some(raw) => Some(validate_release(raw, source)?),
+        None => None,
+    };
+    let tools = match doc.tools {
+        Some(raw) => {
+            if raw.is_empty() {
+                return Err(invalid_config(source, "[[tool]] 不能为空"));
+            }
+            Some(validate_tools(raw).map_err(|err| invalid_config(source, err))?)
+        }
+        None => None,
+    };
+    if release.is_none() && tools.is_none() {
+        return Err(invalid_config(
+            source,
+            "画像至少需要 [release] 或 [[tool]] 之一",
+        ));
+    }
+    Ok(ProfileDef {
+        id: id.to_string(),
+        title,
+        release,
+        tools,
+    })
+}
+
+fn validate_release(raw: RawRelease, source: &str) -> Result<ReleaseProfile, FcmdError> {
+    if raw.targets.is_empty() {
+        return Err(invalid_config(
+            source,
+            "[release] 至少需要一个 [[release.target]]",
+        ));
+    }
+    let targets = raw
+        .targets
+        .into_iter()
+        .enumerate()
+        .map(|(index, target)| validate_target(target, source, index))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let gates = raw
+        .gates
+        .into_iter()
+        .enumerate()
+        .map(|(index, command)| {
+            validate_command(command, &format!("[release].gates[{index}]"))
+                .map_err(|err| invalid_config(source, err))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let push_gates = validate_string_list(raw.push_gates, "push_gates")
+        .map_err(|err| invalid_config(source, err))?;
+    let tag_gates = validate_string_list(raw.tag_gates, "tag_gates")
+        .map_err(|err| invalid_config(source, err))?;
+    let readme = match raw.readme {
+        Some(value) if value.trim().is_empty() => None,
+        Some(value) => Some(value.trim().to_string()),
+        None => None,
+    };
+    let installer = match raw.installer {
+        Some(raw) => Some(validate_installer(raw, source)?),
+        None => None,
+    };
+    let next_steps = match raw.next_steps {
+        Some(raw) => NextSteps {
+            plan: validate_optional_steps(raw.plan, "next_steps.plan", source)?,
+            publish: validate_optional_steps(raw.publish, "next_steps.publish", source)?,
+            apply: validate_optional_steps(raw.apply, "next_steps.apply", source)?,
+        },
+        None => NextSteps::default(),
+    };
+
+    Ok(ReleaseProfile {
+        targets,
+        gates,
+        readme,
+        tag_supported: raw.tag_supported.unwrap_or(true),
+        publishes_pypi: raw.publishes_pypi.unwrap_or(false),
+        installer,
+        push_gates,
+        tag_gates,
+        next_steps,
+    })
+}
+
+fn validate_target(raw: RawTarget, source: &str, index: usize) -> Result<TargetDef, FcmdError> {
+    let field = format!("[[release.target]][{index}]");
+    let path = require_non_empty_field(source, &format!("{field}.path"), &raw.path)
+        .map_err(|err| invalid_config(source, err))?;
+    let target = match raw.kind.as_str() {
+        "workspace" => TargetDef::WorkspaceVersion { path },
+        "package" => TargetDef::PackageVersion { path },
+        "json" => TargetDef::JsonVersion { path },
+        "version-tag" => TargetDef::VersionTag { path },
+        "lock-packages" => {
+            if raw.names.is_empty() {
+                return Err(invalid_config(
+                    source,
+                    format!("{field}：lock-packages 需要非空的 names"),
+                ));
+            }
+            let mut names = Vec::with_capacity(raw.names.len());
+            for name in &raw.names {
+                names.push(
+                    require_non_empty_field(source, &format!("{field}.names"), name)
+                        .map_err(|err| invalid_config(source, err))?,
+                );
+            }
+            TargetDef::LockPackages {
+                path,
+                names,
+                optional: raw.optional,
+            }
+        }
+        other => {
+            return Err(invalid_config(
+                source,
+                format!(
+                    "{field}：kind 只能是 workspace / package / json / lock-packages / version-tag，收到 {other}"
+                ),
+            ));
+        }
+    };
+    if !matches!(target, TargetDef::LockPackages { .. }) {
+        if !raw.names.is_empty() {
+            return Err(invalid_config(
+                source,
+                format!("{field}：names 只用于 lock-packages"),
+            ));
+        }
+        if raw.optional {
+            return Err(invalid_config(
+                source,
+                format!("{field}：optional 只用于 lock-packages"),
+            ));
+        }
+    }
+    Ok(target)
+}
+
+fn validate_installer(raw: RawInstaller, source: &str) -> Result<InstallerDef, FcmdError> {
+    let dir = require_non_empty_field(source, "[release.installer].dir", &raw.dir)
+        .map_err(|err| invalid_config(source, err))?;
+    let manifest = require_non_empty_field(source, "[release.installer].manifest", &raw.manifest)
+        .map_err(|err| invalid_config(source, err))?;
+    let max_size_contains = require_non_empty_field(
+        source,
+        "[release.installer].max_size_contains",
+        &raw.max_size_contains,
+    )
+    .map_err(|err| invalid_config(source, err))?;
+    if raw.max_size == 0 {
+        return Err(invalid_config(
+            source,
+            "[release.installer].max_size 必须大于 0",
+        ));
+    }
+    if raw.files.is_empty() {
+        return Err(invalid_config(source, "[release.installer].files 不能为空"));
+    }
+    let files = raw
+        .files
+        .iter()
+        .map(|name| {
+            require_non_empty_field(source, "[release.installer].files", name)
+                .map_err(|err| invalid_config(source, err))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let package = validate_command(raw.package, "[release.installer].package")
+        .map_err(|err| invalid_config(source, err))?;
+    let artifacts = validate_command(raw.artifacts, "[release.installer].artifacts")
+        .map_err(|err| invalid_config(source, err))?;
+    Ok(InstallerDef {
+        dir,
+        manifest,
+        max_size: raw.max_size,
+        max_size_contains,
+        files,
+        package,
+        artifacts,
+    })
+}
+
+fn validate_optional_steps(
+    value: Option<Vec<String>>,
+    field: &str,
+    source: &str,
+) -> Result<Option<Vec<String>>, FcmdError> {
+    match value {
+        Some(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(
+                    require_non_empty_field(source, field, &item)
+                        .map_err(|err| invalid_config(source, err))?,
+                );
+            }
+            Ok(Some(out))
+        }
+        None => Ok(None),
+    }
+}
+
+fn validate_command(command: Vec<String>, field: &str) -> Result<Vec<String>, String> {
+    if command.is_empty() {
+        return Err(format!("{field} 不能是空命令数组"));
+    }
+    let mut out = Vec::with_capacity(command.len());
+    for token in command {
+        if token.trim().is_empty() {
+            return Err(format!("{field} 含有空字符串"));
+        }
+        out.push(token);
+    }
+    Ok(out)
+}
+
+fn validate_string_list(items: Vec<String>, field: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if item.trim().is_empty() {
+            return Err(format!("[release].{field} 含有空字符串"));
+        }
+        out.push(item);
+    }
+    Ok(out)
+}
+
+fn require_non_empty(source: &str, field: &str, value: &str) -> Result<String, FcmdError> {
+    require_non_empty_field(source, field, value).map_err(|err| invalid_config(source, err))
+}
+
+fn require_non_empty_field(_source: &str, field: &str, value: &str) -> Result<String, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(format!("{field} 不能为空"));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// 校验 `[[tool]]` 条目；`toolchain.toml` 与画像文件共用同一套字段规则。
+pub(crate) fn validate_tools(raw: Vec<RawTool>) -> Result<Vec<ToolSpecDef>, String> {
+    let mut specs = Vec::with_capacity(raw.len());
+    for (index, item) in raw.into_iter().enumerate() {
+        let spec = validate_tool(item, index)?;
+        if specs
+            .iter()
+            .any(|existing: &ToolSpecDef| existing.id == spec.id)
+        {
+            return Err(format!("[[tool]] 的 id 重复：{}", spec.id));
+        }
+        specs.push(spec);
+    }
+    Ok(specs)
+}
+
+fn validate_tool(item: RawTool, index: usize) -> Result<ToolSpecDef, String> {
+    let id = item.id.trim().to_string();
+    if id.is_empty() {
+        return Err(format!("第 {} 个 [[tool]] 缺少 id", index + 1));
+    }
+
+    let explicit_kind = item
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|kind| !kind.is_empty());
+    let kind_text = match explicit_kind {
+        Some(kind) => {
+            if item.env && kind != "env" {
+                return Err(format!("{id}：env 字段只用于 kind=env"));
+            }
+            if item.dir.is_some() && kind != "dir" {
+                return Err(format!("{id}：dir 字段只用于 kind=dir"));
+            }
+            kind
+        }
+        None => {
+            if item.env && item.dir.is_some() {
+                return Err(format!("{id}：env 与 dir 不能同时设置"));
+            }
+            if item.env {
+                "env"
+            } else if item.dir.is_some() {
+                "dir"
+            } else {
+                "cmd"
+            }
+        }
+    };
+    let kind = match kind_text {
+        "cmd" => ToolKind::Cmd,
+        "bash" => ToolKind::Bash,
+        "cargo-clippy" => ToolKind::CargoClippy,
+        "powershell" => ToolKind::PowerShell,
+        "python" => ToolKind::Python,
+        "env" => ToolKind::Env,
+        "git-remote" => ToolKind::GitRemote,
+        "msvc" => ToolKind::Msvc,
+        "webview2" => ToolKind::WebView2,
+        "sevenzip" => ToolKind::SevenZip,
+        "nsis-cache" => ToolKind::NsisCache,
+        "dir" => ToolKind::Dir,
+        "oras" => ToolKind::Oras,
+        other => {
+            return Err(format!(
+                "{id}：kind 只能是 cmd / bash / cargo-clippy / powershell / python / env / git-remote / msvc / webview2 / sevenzip / nsis-cache / dir / oras，收到 {other}"
+            ));
+        }
+    };
+
+    let dir = match item.dir {
+        Some(dir) => Some(require_non_empty_field("", &format!("{id}.dir"), &dir)?),
+        None => None,
+    };
+    if kind == ToolKind::Dir && dir.is_none() {
+        return Err(format!("{id}：kind=dir 需要 dir 字段"));
+    }
+    if kind != ToolKind::Dir && dir.is_some() {
+        return Err(format!("{id}：dir 字段只用于 kind=dir"));
+    }
+    if matches!(kind, ToolKind::Env | ToolKind::Dir) && (item.min.is_some() || item.pin.is_some()) {
+        return Err(format!("{id}：min / pin 只用于命令检查"));
+    }
+    if !matches!(kind, ToolKind::Cmd) && (item.min.is_some() || item.pin.is_some()) {
+        return Err(format!("{id}：min / pin 只用于 kind=cmd"));
+    }
+    let min = item
+        .min
+        .map(|value| require_non_empty_field("", &format!("{id}.min"), &value))
+        .transpose()?;
+    let pin = item
+        .pin
+        .map(|value| require_non_empty_field("", &format!("{id}.pin"), &value))
+        .transpose()?;
+
+    let scope = match item.scope.as_deref().unwrap_or("core") {
+        "core" => ToolScope::Core,
+        "build" => ToolScope::Build,
+        "release" => ToolScope::Release,
+        other => {
+            return Err(format!(
+                "{id}：scope 只能是 core / build / release，收到 {other}"
+            ));
+        }
+    };
+    let os = match item.os.as_deref().unwrap_or("any") {
+        "any" => None,
+        "windows" => Some(ToolOs::Windows),
+        "unix" => Some(ToolOs::Unix),
+        other => {
+            return Err(format!(
+                "{id}：os 只能是 any / windows / unix，收到 {other}"
+            ));
+        }
+    };
+    let why = match item.why {
+        Some(value) => require_non_empty_field("", &format!("{id}.why"), &value)?,
+        None => format!("{id} 是项目声明的外部依赖"),
+    };
+    let fix = match item.fix {
+        Some(value) => require_non_empty_field("", &format!("{id}.fix"), &value)?,
+        None => format!("装好 {id} 后重试（按项目文档）"),
+    };
+
+    Ok(ToolSpecDef {
+        id,
+        kind,
+        min,
+        pin,
+        scope,
+        optional: item.optional,
+        why,
+        fix,
+        os,
+        dir,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temp_repo(name: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fcmd-repo-profile-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("建临时目录");
-        dir
-    }
 
     fn touch(root: &Path, rel: &str) {
         let path = root.join(rel);
@@ -113,9 +856,17 @@ mod tests {
         std::fs::write(path, "").expect("写占位文件");
     }
 
+    fn temp_home(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("fcmd-repo-profile-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("建临时目录");
+        dir
+    }
+
     #[test]
     fn detects_fcmd_layout() {
-        let dir = temp_repo("fcmd");
+        let dir = temp_home("fcmd");
         touch(&dir, "crates/fcmd-core/Cargo.toml");
         touch(&dir, "pyproject.toml");
         assert_eq!(RepoProfile::detect(&dir), Some(RepoProfile::Fcmd));
@@ -124,7 +875,7 @@ mod tests {
 
     #[test]
     fn detects_speeda_layout_and_prefers_it() {
-        let dir = temp_repo("speeda");
+        let dir = temp_home("speeda");
         touch(&dir, "apps/desktop/src-tauri/tauri.conf.json");
         touch(&dir, "crates/core/Cargo.toml");
         std::fs::write(
@@ -140,7 +891,7 @@ mod tests {
 
     #[test]
     fn detects_wslman_layout_without_misreading_it_as_speeda() {
-        let dir = temp_repo("wslman");
+        let dir = temp_home("wslman");
         touch(&dir, "apps/desktop/src-tauri/tauri.conf.json");
         touch(&dir, "crates/core/Cargo.toml");
         std::fs::write(
@@ -154,13 +905,170 @@ mod tests {
     }
 
     #[test]
+    fn builtins_expose_expected_release_and_tool_data() {
+        let catalog = ProfileCatalog::builtins().expect("内置画像可解析");
+
+        let fcmd = catalog.get("fcmd").expect("fcmd");
+        assert_eq!(fcmd.title, "Cargo workspace + maturin wheel");
+        let release = fcmd.release().expect("fcmd release");
+        assert_eq!(release.targets.len(), 2);
+        assert!(release.tag_supported);
+        assert!(release.publishes_pypi);
+        assert_eq!(release.push_gates.len(), 4);
+        assert_eq!(release.tag_gates.len(), 4);
+        assert!(release.installer.is_none());
+        assert_eq!(fcmd.tools().expect("fcmd tools").len(), 11);
+
+        let speeda = catalog.get("speeda").expect("speeda");
+        let release = speeda.release().expect("speeda release");
+        assert_eq!(release.targets.len(), 7);
+        assert_eq!(release.readme.as_deref(), Some("README.md"));
+        assert!(!release.tag_supported);
+        assert!(!release.publishes_pypi);
+        assert!(release.push_gates.is_empty());
+        assert!(release.tag_gates.is_empty());
+        assert_eq!(speeda.tools().expect("speeda tools").len(), 20);
+
+        let wslman = catalog.get("wslman").expect("wslman");
+        assert_eq!(
+            wslman.title,
+            "Tauri 桌面 + Windows 安装包（NSIS / 便携 zip）"
+        );
+        let release = wslman.release().expect("wslman release");
+        assert_eq!(release.targets.len(), 6);
+        assert!(release.tag_supported);
+        assert!(!release.publishes_pypi);
+        assert_eq!(release.push_gates.len(), 4);
+        assert_eq!(release.tag_gates, vec!["release-check · 只读"]);
+        let installer = release.installer.as_ref().expect("wslman installer");
+        assert_eq!(installer.dir, "release");
+        assert_eq!(installer.manifest, "SHA256SUMS.txt");
+        assert_eq!(installer.max_size, 10 * 1024 * 1024);
+        assert_eq!(installer.max_size_contains, "-setup");
+        assert_eq!(
+            installer.files,
+            vec![
+                "WSLMan_{version}_{arch}-setup.exe".to_string(),
+                "WSLMan_{version}_{arch}-portable.zip".to_string()
+            ]
+        );
+        assert_eq!(
+            installer.package,
+            vec!["pwsh", "-NoProfile", "-File", "scripts/package.ps1"]
+        );
+        assert_eq!(
+            installer.artifacts,
+            vec![
+                "pwsh",
+                "-NoProfile",
+                "-File",
+                "scripts/verify-artifacts.ps1"
+            ]
+        );
+        assert_eq!(wslman.tools().expect("wslman tools").len(), 14);
+    }
+
+    #[test]
+    fn user_profile_replaces_builtin_wholesale() {
+        let home = temp_home("override");
+        std::fs::create_dir_all(home.join("profiles")).expect("建 profiles");
+        std::fs::write(
+            home.join("profiles/fcmd.toml"),
+            r#"title = "自定义 fcmd"
+[release]
+readme = "README.md"
+tag_supported = false
+publishes_pypi = false
+gates = [["git", "status"]]
+push_gates = ["p1"]
+tag_gates = ["t1"]
+[[release.target]]
+kind = "workspace"
+path = "Cargo.toml"
+[release.next_steps]
+plan = ["看 {notes_rel}"]
+"#,
+        )
+        .expect("写用户画像");
+
+        let catalog = ProfileCatalog::load(&home).expect("加载画像");
+        let fcmd = catalog.get("fcmd").expect("覆盖后的 fcmd");
+        assert_eq!(fcmd.title, "自定义 fcmd");
+        let release = fcmd.release().expect("release");
+        assert_eq!(release.targets.len(), 1);
+        assert_eq!(release.readme.as_deref(), Some("README.md"));
+        assert_eq!(
+            release.gates,
+            vec![vec!["git".to_string(), "status".to_string()]]
+        );
+        assert_eq!(release.tag_gates, vec!["t1"]);
+        assert!(release.next_steps.publish.is_none());
+        // 同名文件整份替换，未写的 [[tool]] 不会从内置画像补回来。
+        let err = fcmd.tools().expect_err("覆盖文件缺少 [[tool]]");
+        assert_eq!(err.code(), Some("profile.unsupported"));
+        assert_eq!(err.exit_code().as_i32(), 3);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn invalid_profiles_report_profile_invalid() {
+        for (name, body) in [
+            (
+                "unknown-field",
+                "title = \"x\"\nbogus = true\n[release]\n[[release.target]]\nkind = \"workspace\"\npath = \"Cargo.toml\"\n",
+            ),
+            (
+                "bad-target-kind",
+                "title = \"x\"\n[release]\n[[release.target]]\nkind = \"nope\"\npath = \"Cargo.toml\"\n",
+            ),
+            (
+                "bad-tool-kind",
+                "title = \"x\"\n[[tool]]\nid = \"git\"\nkind = \"nope\"\n",
+            ),
+        ] {
+            let home = temp_home(name);
+            std::fs::create_dir_all(home.join("profiles")).expect("建 profiles");
+            std::fs::write(home.join("profiles/broken.toml"), body).expect("写坏画像");
+            let err = ProfileCatalog::load(&home).expect_err("坏画像必须报错");
+            assert_eq!(err.code(), Some("profile.invalid"), "{name}");
+            assert_eq!(err.exit_code().as_i32(), 3, "{name}");
+            assert!(
+                err.to_string().contains("broken.toml"),
+                "{name} 应带文件路径：{err}"
+            );
+            let _ = std::fs::remove_dir_all(&home);
+        }
+    }
+
+    #[test]
+    fn unknown_profile_and_unsupported_section_use_contract_codes() {
+        let catalog = ProfileCatalog::builtins().expect("内置画像可解析");
+        let err = catalog.get("no-such-profile").expect_err("未知画像");
+        assert_eq!(err.code(), Some("profile.unknown"));
+        assert_eq!(err.exit_code().as_i32(), 3);
+
+        let home = temp_home("release-only");
+        std::fs::create_dir_all(home.join("profiles")).expect("建 profiles");
+        std::fs::write(
+            home.join("profiles/custom.toml"),
+            "title = \"只有 release\"\n[release]\n[[release.target]]\nkind = \"workspace\"\npath = \"Cargo.toml\"\n",
+        )
+        .expect("写画像");
+        let catalog = ProfileCatalog::load(&home).expect("加载画像");
+        let profile = catalog.get("custom").expect("custom");
+        let err = profile.tools().expect_err("缺 [[tool]]");
+        assert_eq!(err.code(), Some("profile.unsupported"));
+        assert_eq!(err.exit_code().as_i32(), 3);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn unknown_layout_returns_none() {
-        let dir = temp_repo("unknown");
+        let dir = temp_home("unknown");
         assert_eq!(RepoProfile::detect(&dir), None);
         assert_eq!(RepoProfile::Fcmd.id(), "fcmd");
         assert_eq!(RepoProfile::Speeda.id(), "speeda");
         assert_eq!(RepoProfile::Wslman.id(), "wslman");
-        assert_eq!(RepoProfile::Fcmd.title(), "Cargo workspace + maturin wheel");
         assert_eq!(
             package_name("[package]\nname = \"wslman-core\"\n"),
             Some("wslman-core".to_string())

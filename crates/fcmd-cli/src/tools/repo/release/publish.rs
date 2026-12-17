@@ -3,7 +3,7 @@
 
 use super::*;
 
-pub(super) fn publish_steps_planned(profile: &ProfileDef) -> Vec<Step> {
+pub(super) fn publish_steps_planned(profile: &ActiveProfile<'_>) -> Vec<Step> {
     if let Some(installer) = &profile.installer {
         let count = installer.files.len() + 1;
         return vec![
@@ -40,7 +40,7 @@ pub(super) fn publish(
     _ctx: &Ctx,
     printer: &Printer,
     root: &Path,
-    profile: &ProfileDef,
+    profile: &ActiveProfile<'_>,
     tag: &str,
     version: &Version,
     remote: &str,
@@ -106,7 +106,7 @@ pub(super) fn publish(
     // 不再对着缺附件的 Release 盲等 30 分钟。
     let sha = git_head_sha(root)?;
     let tag_gates = profile.gate_names(PipelineKind::Tag);
-    wait_pipeline_gate(root, &cnb, &sha, PipelineKind::Tag, tag_gates, 1800, printer)?;
+    wait_pipeline_gate(root, &cnb, &sha, PipelineKind::Tag, &tag_gates, 1800, printer)?;
     set_step(
         &mut report.steps,
         "release-ci",
@@ -147,7 +147,7 @@ pub(super) fn publish(
 fn publish_installer(
     printer: &Printer,
     root: &Path,
-    profile: &ProfileDef,
+    profile: &ActiveProfile<'_>,
     installer: &InstallerDef,
     tag: &str,
     version: &Version,
@@ -172,7 +172,7 @@ fn publish_installer(
 
     let sha = git_head_sha(root)?;
     let tag_gates = profile.gate_names(PipelineKind::Tag);
-    wait_pipeline_gate(root, &cnb, &sha, PipelineKind::Tag, tag_gates, 1800, printer)?;
+    wait_pipeline_gate(root, &cnb, &sha, PipelineKind::Tag, &tag_gates, 1800, printer)?;
     set_step(
         &mut report.steps,
         "release-ci",
@@ -182,8 +182,8 @@ fn publish_installer(
 
     // 上传前先校验本地 release/：缺失 / 清单不符 / 超限都挡住，不上传未验证字节。
     let verified = validate_installer_artifacts(root, version, installer)?;
-    let dir = root.join(installer.dir);
-    let manifest_path = dir.join(installer.manifest);
+    let dir = root.join(&installer.dir);
+    let manifest_path = dir.join(&installer.manifest);
     let mut local_hashes: HashMap<String, String> = verified.iter().cloned().collect();
     local_hashes.insert(installer.manifest.to_string(), sha256_file(&manifest_path)?);
     let mut ordered: Vec<String> = verified.iter().map(|(name, _)| name.clone()).collect();

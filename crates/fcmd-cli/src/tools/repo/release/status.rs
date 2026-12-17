@@ -58,7 +58,8 @@ pub(super) fn render_status(tag: &str, local_label: &str, rows: &[StatusRow]) ->
 pub(super) fn run_status(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let root = args.root.as_path();
-    let profile = detect_profile(root)?;
+    let catalog = ProfileCatalog::load(&ctx.home)?;
+    let profile = resolve_profile(&catalog, root, args.profile.as_deref())?;
     let version = match args.version.as_deref() {
         Some(raw) => Version::parse(raw).ok_or_else(|| {
             FcmdError::data(format!("版本号不合法：{raw}（要 x.y.z）"))
@@ -98,7 +99,7 @@ pub(super) fn run_status(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         Vec::new()
     };
     let (local_label, local_names) = if let Some(installer) = &profile.installer {
-        (installer.dir, local_dir_names(&root.join(installer.dir)))
+        (installer.dir.as_str(), local_dir_names(&root.join(&installer.dir)))
     } else {
         ("dist", local_dist_names(root))
     };
