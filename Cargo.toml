@@ -6,7 +6,7 @@ members = ["crates/fcmd-core", "crates/fcmd-cli", "crates/fcmd-py"]
 default-members = ["crates/fcmd-core", "crates/fcmd-cli"]
 
 [workspace.package]
-version = "0.5.13"
+version = "0.5.14"
 edition = "2024"
 rust-version = "1.90"
 license = "MIT"
