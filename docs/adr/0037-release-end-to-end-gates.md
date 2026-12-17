@@ -1,6 +1,6 @@
 # ADR 0037: `fcmd release --apply` 端到端发版：先过 push 门禁再打 tag，流水线全绿后才写 PyPI
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-17
 Related: `crates/fcmd-cli/src/tools/repo/release/{mod,cnb,git,publish,tests}.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs`、[ADR 0016](0016-release-command.md)、[ADR 0021](0021-pypi-single-writer.md)、[ADR 0022](0022-windows-cross-compile.md)、[docs/releasing.md](../releasing.md)、[S0001](../specs/0001-cli-contract.md)、[S0002](../specs/0002-distribution.md)、[S0005](../specs/0005-tool-contracts-governance.md)
 
@@ -96,11 +96,11 @@ bump → notes → gates(local) → commit
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 进行中 | `crates/fcmd-cli/src/tools/repo/release/{mod,cnb,git,publish,tests}.rs` | `crates/fcmd-cli/tests/cli_e2e/release.rs` | — |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/repo/release/mod.rs` | `crates/fcmd-cli/tests/cli_e2e/release.rs` | `c89cf9f` |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 实现与文档已落盘，等待门禁验证与提交
-- 已完成：端到端 `--apply`、push/tag 门禁、PyPI 前置检查、marker 延后清除、校验和重取、`--no-publish`、单元 / E2E 测试、releasing 指南 / release skill / S0001 / S0002 / S0005 同步
-- 下一步：跑 `make check` 与文档门禁后提交并推送；提交后回填本表提交号并置为已落地
+- 当前阶段：已落地（Implemented）；P0 全部完成
+- 已完成：端到端 `--apply`、push/tag 门禁、PyPI 前置检查、marker 延后清除、校验和重取、`--no-publish`、单元 / E2E 测试、releasing 指南 / release skill / S0001 / S0002 / S0005 同步；`make check` 全绿（390 单测 + 170 CLI E2E + 治理 / 文档门禁）
+- 下一步：下一版在 main 上直接用 `fcmd release --apply` 实跑验证 CNB 门禁等待、tag 流水线与 PyPI 全链路；tag 已存在时可用 `fcmd release --publish` 补后半场
 - 已知坑：commit-statuses 必须用完整 40 位 SHA；本地 fixture 发版测试要带 `--no-publish`；端到端 `--apply` 预检要求远端是 cnb.cool 且配置了 CNB / PyPI 凭据
