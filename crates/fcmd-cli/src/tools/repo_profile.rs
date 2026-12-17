@@ -209,6 +209,8 @@ pub(crate) struct InstallerDef {
     pub package: Vec<String>,
     /// 制品自检钩子命令（相对仓库根执行）；空数组表示不跑自检钩子。
     pub artifacts: Vec<String>,
+    /// 上传前用 minisign 给校验清单生成 `<manifest>.minisig`（默认关闭）。
+    pub sign_manifest: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -554,6 +556,8 @@ struct RawInstaller {
     package: Vec<String>,
     #[serde(default)]
     artifacts: Vec<String>,
+    #[serde(default)]
+    sign_manifest: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -834,6 +838,7 @@ fn validate_installer(raw: RawInstaller, source: &str) -> Result<InstallerDef, F
         files,
         package,
         artifacts,
+        sign_manifest: raw.sign_manifest,
     })
 }
 
@@ -1154,6 +1159,7 @@ mod tests {
                 "scripts/verify-artifacts.ps1"
             ]
         );
+        assert!(!installer.sign_manifest);
         assert_eq!(wslman.tools().expect("wslman tools").len(), 14);
     }
 
@@ -1364,5 +1370,37 @@ id = "git"
             assert_eq!(err.exit_code().as_i32(), 3, "{name}");
             let _ = std::fs::remove_dir_all(&home);
         }
+    }
+
+    #[test]
+    fn installer_sign_manifest_is_opt_in() {
+        let parsed = parse_profile(
+            "wslman",
+            r#"title = "签名安装包"
+[release]
+tag_supported = true
+publishes_pypi = false
+gates = []
+[[release.target]]
+kind = "workspace"
+path = "Cargo.toml"
+[release.installer]
+dir = "release"
+manifest = "SHA256SUMS.txt"
+max_size = 10
+max_size_contains = "-setup"
+files = ["app-{version}-{arch}-setup.exe"]
+package = ["echo", "build"]
+artifacts = ["echo", "check"]
+sign_manifest = true
+"#,
+            "test.toml",
+        )
+        .expect("解析画像");
+        let installer = parsed
+            .release
+            .and_then(|release| release.installer)
+            .expect("installer");
+        assert!(installer.sign_manifest);
     }
 }

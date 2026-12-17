@@ -238,8 +238,22 @@ fcmd release --ci checksum --sums SHA256SUMS-windows.txt
 fcmd release --ci sign --sums SHA256SUMS-windows.txt
 fcmd release --ci collect            # 只取回 + 校验，不发布
 fcmd release --ci publish-pypi       # 只发 dist/ 里已有的文件（手动恢复用）
+fcmd release --ci upload-assets      # 校验 dist/ 后幂等补传 Release 缺失附件（需 CNB_BRANCH）
 fcmd release --ci verify-windows
 ```
+
+Release 附件缺件而本地 `dist/` 已按四份 `SHA256SUMS*.txt` 校验过时，用显式恢复分支补传
+（默认 `--apply` / `--publish` 仍不传 Release 附件，ADR 0022 I4 成立）：
+
+```bash
+fcmd release --republish-assets      # 校验 dist/ → 比对 Release → 缺则传 / 同则跳 / 异则冲突 → 回查
+```
+
+`--republish-assets` 只支持 fcmd 画像，针对版本文件里的当前版本 `vX.Y.Z`：本地必须备齐 15 个
+期望附件（产物与校验和优先 `dist/`，签名兜底仓库根，`RELEASE_NOTES.md` 优先取
+`docs/releases/vX.Y.Z.md`、其次根文件），且 Release 已由 tag 流水线创建；缺失上传、同名同哈希跳过、
+同名异哈希报 `release.asset-conflict` 退 5（只有显式 `--replace-assets` 才替换）；上传后逐个下载回算
+SHA256 回查。隐藏阶段 `--ci upload-assets` 复用同一套校验 / 比对 / 回查逻辑，供流水线或排障调用。
 
 `--ci checksum` 默认写 `SHA256SUMS.txt`，Windows 清单必须显式给 `--sums SHA256SUMS-windows.txt`；
 `--target` 缺省取本机 host triple，不影响既有 Linux/Windows 本机构建。`--ci collect` 会把 Release 上的
@@ -262,6 +276,7 @@ fcmd release --root F:\Dev\wslman --status    # 本地 release/ 与 CNB Release 
 - **顺序与同源**：4 个版本落点（`Cargo.toml`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/package.json`、`apps/desktop/src-tauri/tauri.conf.json`）与两份 `Cargo.lock` 同步后提交；`package` / `artifacts` 在已提交的干净树上调用 `scripts/package.ps1` 与 `scripts/verify-artifacts.ps1`（构建 / 自检规则的唯一真源），构建窗口内 HEAD 或工作树变化就拒绝打 tag；`release/` 必须在 `.gitignore` 里。
 - **产物校验**：上传前校验 `release/` 里 `WSLMan_<ver>_<arch>-setup.exe`（≤ 10 MiB）、`WSLMan_<ver>_<arch>-portable.zip` 与 `SHA256SUMS.txt` 齐全、清单恰好覆盖期望文件且哈希与字节一致；缺失退 3（`release.artifact-missing`），不符退 5（`release.artifact-mismatch`）。
 - **幂等上传（冗余发布）**：与 Release 已有附件的 SHA256 比对——缺失 → 上传；同名同哈希 → 跳过（重跑 no-op）；同名异哈希 → 默认 `release.asset-conflict` 退 5，只有显式 `--replace-assets` 才替换；`SHA256SUMS.txt` 最后上传；上传后重列附件并下载回算 SHA256 回查。Release 不存在时自动创建（草稿上传完再发布）。需要 `CNB_TOKEN` 具备 Release 写权限与 `curl`。
+- **可选清单签名**：在画像 `[release.installer]` 写 `sign_manifest = true` 后，上传前用 `minisign` 给 `SHA256SUMS.txt` 生成 `SHA256SUMS.txt.minisig`（附加在清单后上传并回查）；需要 `minisign` 命令与 `MINISIGN_SECRET_KEY`（或 `~/.fcmd-release/minisign.key`）。清单字节未变且远端已有签名时沿用远端签名，避免 minisign 时间戳导致重跑冲突；默认关闭。
 - **门禁 context**：默认内置画像的 push 门禁为 `governance · 文档 / ADR / 约束`、`rust · fmt / clippy / test`、`ui · svelte-check / build / 体积`、`audit · 依赖漏洞（OSV）`，tag 门禁为 `release-check · 只读`；可在 `~/.fcmd/profiles/wslman.toml` 整份覆盖（见 §4.3）。
 - **人工卡点**：打 tag、建 Release 仍须当轮授权；安装 / 卸载冒烟仍由人工在真实 Windows 上完成。
 - **已知风险**：CNB 写接口与上述中文 context 首次真跑需实测；接口集中在 `release/cnb.rs`，失败会带 HTTP 状态与 context 名；非 Windows 上 `--apply` 在预检直接退 3。
@@ -285,7 +300,8 @@ fcmd release --root F:\Dev\wslman --status    # 本地 release/ 与 CNB Release 
   `~/.fcmd/profiles/<id>.toml`（已存在退 3 `profile.exists`，`--force` 覆盖）；`fcmd doctor` 的 `profiles`
   项会报告画像目录加载状态（坏画像 `ok:false`，不阻断 `doctor --advisory`）。
 - 字段 schema 与完整 wslman 示例见 [ADR 0039](adr/0039-configurable-repo-profiles.md)；`config.toml`
-  仍只管理 `output` / `color` / `quiet` 三个全局开关（ADR 0004）。
+  仍只管理 `output` / `color` / `quiet` 三个全局开关（ADR 0004）。`[release.installer]` 可加
+  `sign_manifest = true` 启用清单 minisign 签名（见 §4.2）。
 
 最小自定义画像示例（`[detect]` 自动识别 + `toolchain` 体检）：
 

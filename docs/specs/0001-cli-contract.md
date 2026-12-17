@@ -133,7 +133,7 @@ fcmd [全局开关] <工具> [工具参数]
 | --- | --- | --- | --- |
 | `rename` | 执行 | `--dry-run`（别名 `--preview`） | 默认 |
 | `bump` | 执行 | `--dry-run` | 默认 |
-| `release` | 预演 | 默认即预演；`--apply --dry-run` / `--publish --dry-run` 预览执行步骤 | `--apply`（`--no-publish` 仅本地推送；`--publish` 只补后半场；安装包画像幂等上传附件，异哈希冲突须 `--replace-assets`） |
+| `release` | 预演 | 默认即预演；`--apply --dry-run` / `--publish --dry-run` 预览执行步骤 | `--apply`（`--no-publish` 仅本地推送；`--publish` 只补后半场；安装包画像幂等上传附件，异哈希冲突须 `--replace-assets`；`--republish-assets` 校验 `dist/` 后补传 fcmd 缺失附件，`--ci upload-assets` 隐藏复用） |
 | `git clean` | 执行 | `--dry-run` | 默认 |
 | `env set` / `env unset` | 执行 | `--dry-run` | 默认 |
 | `ini set` | 执行 | `--dry-run` | 默认 |

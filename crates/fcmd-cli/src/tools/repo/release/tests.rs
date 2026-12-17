@@ -857,6 +857,12 @@ fn installer_artifacts_validate_names_order_and_hashes() {
     let names: Vec<&str> = verified.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, expected_installer_files(&version, installer));
     assert!(expected_installer_assets(&version, installer).ends_with(&["SHA256SUMS.txt".to_string()]));
+    let mut signed = installer.clone();
+    signed.sign_manifest = true;
+    assert!(expected_installer_assets(&version, &signed).ends_with(&[
+        "SHA256SUMS.txt".to_string(),
+        "SHA256SUMS.txt.minisig".to_string()
+    ]));
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -927,6 +933,7 @@ fn installer_setup_over_size_limit_is_check_failed() {
             .clone(),
         package: vec!["pwsh".to_string()],
         artifacts: Vec::new(),
+        sign_manifest: false,
     };
     let root = temp("installer-size");
     write_installer_fixture(&root, &version, &tiny);
@@ -947,4 +954,78 @@ fn wslman_publish_plan_waits_for_tag_gate_then_uploads_and_verifies() {
     let upload = &steps[1];
     assert!(upload.detail.contains("3 个"), "{}", upload.detail);
     assert!(upload.detail.contains("SHA256SUMS.txt"), "{}", upload.detail);
+}
+
+#[test]
+fn fcmd_asset_paths_prefers_dist_and_falls_back_to_root() {
+    let version = Version::parse("0.1.0").expect("版本");
+    let expected = expected_release_assets(&version);
+    let root = temp("fcmd-assets-path");
+    let dist = root.join("dist");
+    fs::create_dir_all(&dist).expect("建 dist");
+    fs::create_dir_all(root.join("docs/releases")).expect("建说明目录");
+    fs::write(root.join("README.md"), "readme").expect("写 README");
+    fs::write(root.join("docs/releases/v0.1.0.md"), "notes").expect("写说明");
+    for name in &expected {
+        if name == "README.md" || name == "RELEASE_NOTES.md" {
+            continue;
+        }
+        if name == "SHA256SUMS-windows.txt.minisig" {
+            // `--ci sign` 把签名写在仓库根，补发允许从根兜底。
+            fs::write(root.join(name), name).expect("写根签名");
+        } else {
+            fs::write(dist.join(name), name).expect("写 dist 附件");
+        }
+    }
+    let paths = fcmd_asset_paths(&root, "v0.1.0", &expected).expect("路径齐全");
+    assert_eq!(paths.len(), expected.len());
+    assert_eq!(
+        paths.get("RELEASE_NOTES.md").map(PathBuf::as_path),
+        Some(root.join("docs/releases/v0.1.0.md").as_path())
+    );
+    assert_eq!(
+        paths.get("README.md").map(PathBuf::as_path),
+        Some(root.join("README.md").as_path())
+    );
+    assert_eq!(
+        paths
+            .get("SHA256SUMS-windows.txt.minisig")
+            .map(PathBuf::as_path),
+        Some(root.join("SHA256SUMS-windows.txt.minisig").as_path())
+    );
+    assert_eq!(
+        paths
+            .get(&format!("fcmd-{version}-cp310-abi3-win_amd64.whl"))
+            .map(PathBuf::as_path),
+        Some(dist.join(format!("fcmd-{version}-cp310-abi3-win_amd64.whl")).as_path())
+    );
+
+    // 少任何一个期望附件都退 3（`release.artifact-missing`），不带着残缺集合去上传。
+    fs::remove_file(root.join("README.md")).expect("删 README");
+    let err = fcmd_asset_paths(&root, "v0.1.0", &expected).expect_err("缺 README 应报错");
+    assert_eq!(err.code(), Some("release.artifact-missing"));
+    assert_eq!(err.exit_code().as_i32(), 3);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn signed_installer_plan_counts_manifest_and_signature() {
+    let catalog = builtin_catalog();
+    let wslman = catalog.get("wslman").expect("wslman");
+    let mut release = wslman.release().expect("release").clone();
+    let mut installer = release.installer.clone().expect("installer");
+    installer.sign_manifest = true;
+    release.installer = Some(installer);
+    let profile = ActiveProfile {
+        id: &wslman.id,
+        title: &wslman.title,
+        release: &release,
+    };
+    let steps = publish_steps_planned(&profile);
+    let upload = steps
+        .iter()
+        .find(|step| step.id == "upload")
+        .expect("upload");
+    assert!(upload.detail.contains("4 个"), "{}", upload.detail);
+    assert!(upload.detail.contains("SHA256SUMS.txt.minisig"), "{}", upload.detail);
 }

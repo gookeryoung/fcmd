@@ -122,11 +122,15 @@ pub struct ReleaseArgs {
     #[arg(long)]
     pub replace_assets: bool,
 
+    /// 恢复分支：校验 dist/ 后比对 Release，只补传缺失附件（仅 fcmd 画像）
+    #[arg(long, conflicts_with_all = ["apply", "publish", "check", "status", "dry_run", "ci", "no_publish", "version"])]
+    pub republish_assets: bool,
+
     /// 只打印发布步骤，不取回、不联网、不写文件
     #[arg(long)]
     pub dry_run: bool,
 
-    /// CI 专用：只跑某个发版阶段（wheel/sdist/binary/checksum/sign/notes/wait/verify-release/verify-windows/collect/publish-pypi）
+    /// CI 专用：只跑某个发版阶段（wheel/sdist/binary/checksum/sign/notes/wait/verify-release/verify-windows/collect/publish-pypi/upload-assets）
     #[arg(long, value_name = "STAGE", hide = true)]
     pub ci: Option<String>,
 
@@ -158,11 +162,14 @@ enum Stage {
     Check,
     Publish,
     Apply,
+    Republish,
 }
 
 impl Stage {
     fn from_args(args: &ReleaseArgs) -> Self {
-        if args.check {
+        if args.republish_assets {
+            Self::Republish
+        } else if args.check {
             Self::Check
         } else if args.apply {
             Self::Apply
@@ -179,6 +186,7 @@ impl Stage {
             Self::Check => "检查（只读：不改文件、不跑门禁、不联网）",
             Self::Publish => "发布（等 tag 流水线全绿 → 取回校验 → 一次性发 PyPI）",
             Self::Apply => "执行（版本 → 说明 → 门禁 → 提交 → 推分支等 CNB 门禁 → tag → 等发版流水线 → PyPI）",
+            Self::Republish => "补发（校验 dist/ → 比对 Release → 补传缺失附件 → 回查）",
         }
     }
 }
@@ -307,7 +315,7 @@ fn pick_target(
                 .with_hint("版本号使用 X.Y.Z 格式（如 1.2.3）")
         });
     }
-    if stage == Stage::Publish {
+    if matches!(stage, Stage::Publish | Stage::Republish) {
         return Ok(current);
     }
     Ok(match marker {
@@ -340,6 +348,9 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     let catalog = ProfileCatalog::load(&ctx.home)?;
     let profile = resolve_profile(&catalog, root, args.profile.as_deref())?;
     ensure_git_repo(root)?;
+    if args.republish_assets {
+        return run_republish_assets(&printer, args, root, &profile);
+    }
     let remote = match args.remote.clone().or_else(|| detect_remote(root)) {
         Some(name) => name,
         None => "origin".to_string(),
@@ -791,6 +802,33 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             )
         };
         push_check(&mut checks, &mut errors, package_check);
+        if installer.sign_manifest {
+            let sign_check = if matches!(stage, Stage::Apply | Stage::Publish) && !args.dry_run {
+                if !command_available("minisign") {
+                    Check::error(
+                        "sign",
+                        "找不到 minisign：安装包清单签名需要它（winget install --id jedisct1.minisign -e / apt-get install minisign）",
+                    )
+                } else {
+                    match minisign_key() {
+                        Ok(_) => Check::ok(
+                            "sign",
+                            format!("安装包清单签名就绪：上传前生成 {}.minisig", installer.manifest),
+                        ),
+                        Err(err) => Check::error("sign", err.to_string()),
+                    }
+                }
+            } else {
+                Check::ok(
+                    "sign",
+                    format!(
+                        "安装包清单签名已启用：--apply/--publish 时生成 {}.minisig",
+                        installer.manifest
+                    ),
+                )
+            };
+            push_check(&mut checks, &mut errors, sign_check);
+        }
     }
 
     let notes_detail = if draft.items.is_empty() {
@@ -876,6 +914,101 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         printer.data(&report);
     } else {
         printer.block(&render(&report, &printer));
+    }
+    Ok(())
+}
+
+/// `--republish-assets` 显式恢复分支：只校验 `dist/`、比对并补传 fcmd Release 附件。
+fn run_republish_assets(
+    printer: &Printer,
+    args: &ReleaseArgs,
+    root: &Path,
+    profile: &ActiveProfile<'_>,
+) -> ToolResult {
+    if profile.id != "fcmd" || profile.installer.is_some() {
+        return Err(FcmdError::precondition(format!(
+            "--republish-assets 只支持 fcmd 画像（当前 {}）",
+            profile.id
+        ))
+        .with_code("release.precondition-failed")
+        .with_hint("安装包画像直接走 --publish 幂等上传；fcmd 用 --republish-assets 补发缺失附件"));
+    }
+    let version = read_current_version(root)?;
+    let tag = format!("v{version}");
+    let prepared = prepare_fcmd_assets(root, &tag, &version)?;
+    let remote = match args.remote.clone().or_else(|| detect_remote(root)) {
+        Some(name) => name,
+        None => "origin".to_string(),
+    };
+    let cnb = cnb_context(root, &remote)?;
+    if cnb.token.is_none() {
+        return Err(FcmdError::precondition(
+            "缺少 CNB 令牌：设置 CNB_TOKEN（需要 Release 写权限）",
+        )
+        .with_code("release.token-missing")
+        .with_hint("设置 CNB_TOKEN 后重试"));
+    }
+    if !curl_ready() {
+        return Err(FcmdError::precondition(format!(
+            "找不到 curl（{}）：上传 Release 附件需要它",
+            curl_program()
+        )));
+    }
+
+    let outcome = sync_fcmd_assets(
+        root,
+        &cnb,
+        &tag,
+        &prepared,
+        args.replace_assets,
+        printer,
+    )?;
+    let upload_detail = if outcome.uploaded.is_empty() {
+        format!("全部跳过：{} 个附件哈希一致", outcome.skipped)
+    } else {
+        format!(
+            "补传 {} 个（{}）、跳过 {} 个",
+            outcome.uploaded.len(),
+            outcome.uploaded.join("、"),
+            outcome.skipped
+        )
+    };
+    let mut steps = vec![
+        Step::planned("upload", "比对 Release 附件：缺失上传 / 同哈希跳过 / 异哈希冲突"),
+        Step::planned("verify-assets", "重列 Release 附件并下载回算 SHA256"),
+    ];
+    set_step(&mut steps, "upload", StepStatus::Done, upload_detail);
+    set_step(
+        &mut steps,
+        "verify-assets",
+        StepStatus::Done,
+        format!("{} 个附件回查哈希一致", outcome.total),
+    );
+    let report = Report {
+        project: profile.id.to_string(),
+        root: machine_path(root),
+        stage: Stage::Republish,
+        version: VersionPair {
+            from: version.to_string(),
+            to: version.to_string(),
+            tag: tag.clone(),
+        },
+        checks: vec![
+            Check::ok("project", format!("{}：{}", profile.id, profile.title)),
+            Check::ok(
+                "dist",
+                format!("dist/ 校验和一致（{} 个 Release 附件）", outcome.total),
+            ),
+            Check::ok("release", format!("Release {tag} 附件已核验")),
+        ],
+        steps,
+        files: outcome.uploaded,
+        next: vec![format!("fcmd release --status 复核 {tag} 的 Release 附件")],
+    };
+    if printer.is_json() {
+        printer.data(&report);
+    } else {
+        printer.block(&render(&report, printer));
     }
     Ok(())
 }
@@ -1316,7 +1449,7 @@ fn planned_steps(
 
 fn next_steps(profile: &ActiveProfile<'_>, stage: Stage, notes_rel: &str) -> Vec<String> {
     let configured = match stage {
-        Stage::Check => return Vec::new(),
+        Stage::Check | Stage::Republish => return Vec::new(),
         Stage::Plan => profile.next_steps.plan.as_ref(),
         Stage::Publish => profile.next_steps.publish.as_ref(),
         Stage::Apply => profile.next_steps.apply.as_ref(),
@@ -1328,7 +1461,7 @@ fn next_steps(profile: &ActiveProfile<'_>, stage: Stage, notes_rel: &str) -> Vec
             .collect();
     }
     match stage {
-        Stage::Check => Vec::new(),
+        Stage::Check | Stage::Republish => Vec::new(),
         Stage::Plan => vec!["fcmd release --apply".to_string()],
         Stage::Publish => vec![
             format!("若 {notes_rel} 有改动，按发布说明补一次提交"),

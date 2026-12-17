@@ -25,7 +25,7 @@ description: 'Use to prepare an fcmd release, and to run it once the user author
    等 CNB 4 条 push 门禁（ci-governance / ci-static / ci-test / ci-python）全绿后才打 tag；任一失败就停在
    未打 tag 状态，修复后沿用同一版本重跑。tag 推送后等 4 条 tag 流水线（含 `release-windows` 的交叉编译
    与 Wine 冒烟）全绿，再取回校验 15 个 Release 附件并一次性发布 PyPI。tag 已存在且只需补发后半场时用
-   `fcmd release --publish`；缺任一前置条件会在预检直接报错（不再静默跳过）。最后回填
+   `fcmd release --publish`；缺任一前置条件会在预检直接报错（不再静默跳过）。Release 缺附件且本地 `dist/` 已按四份 `SHA256SUMS*` 校验过时，用显式恢复分支 `fcmd release --republish-assets`（缺失上传 / 同哈希跳过 / 异哈希冲突须 `--replace-assets`，上传后下载回查；仅 fcmd 画像，隐藏阶段 `--ci upload-assets` 复用同一逻辑）。最后回填
    `docs/releases/`、ADR 落地状态与 S0002；迁移后的首个版本在真实 Windows 上复核一次
    `make wheel-smoke` / `installer-smoke`。
 6. **wslman 等安装包画像**（[ADR 0038](../../../docs/adr/0038-release-installer-assets-and-wslman.md)）：
@@ -34,6 +34,7 @@ description: 'Use to prepare an fcmd release, and to run it once the user author
    全绿再打 tag，等 `release-check · 只读` 后把 `release/` 下的 setup、portable zip 与 `SHA256SUMS.txt`
    幂等上传到 CNB Release 并回查（跳过 PyPI）。缺失上传、同哈希跳过、同名异哈希默认退 5
    （`release.asset-conflict`）；只有用户明确同意换包时才加 `--replace-assets`，替换后必须重传清单并回查。
+   `[release.installer] sign_manifest = true` 时上传前用 minisign 给清单生成 `.minisig` 一并上传并回查（默认关闭，需 `minisign` 与私钥）。
    `--publish` 只等 tag 校验并补发，`--status` 对照本地 `release/` 与 Release。`CNB_TOKEN` 需要 Release 写权限。
 7. **画像配置**（[ADR 0039](../../../docs/adr/0039-configurable-repo-profiles.md)）：画像的版本落点、门禁命令、
    CNB 门禁 context、安装包模板 / 体积上限 / 钩子、`toolchain` 检查项不再改 Rust，写到

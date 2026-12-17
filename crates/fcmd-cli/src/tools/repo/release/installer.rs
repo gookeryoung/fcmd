@@ -34,6 +34,9 @@ pub(super) fn expected_installer_assets(
 ) -> Vec<String> {
     let mut names = expected_installer_files(version, installer);
     names.push(installer.manifest.to_string());
+    if installer.sign_manifest {
+        names.push(format!("{}.minisig", installer.manifest));
+    }
     names
 }
 

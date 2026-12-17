@@ -420,6 +420,16 @@ pub(super) fn minisign_key() -> Result<PathBuf, FcmdError> {
 }
 
 pub(super) fn sign_checksums(root: &Path, file: &Path, key: &Path) -> Result<PathBuf, FcmdError> {
+    sign_file(root, file, key, &format!("fcmd release {}", file_label(file)))
+}
+
+/// 用 minisign 给任意发布文件生成 `<file>.minisig`；私钥来自环境变量临时文件时签完即删。
+pub(super) fn sign_file(
+    root: &Path,
+    file: &Path,
+    key: &Path,
+    trusted_comment: &str,
+) -> Result<PathBuf, FcmdError> {
     let sig = PathBuf::from(format!("{}.minisig", file.display()));
     let _ = fs::remove_file(&sig);
     let mut command = Command::new("minisign");
@@ -432,7 +442,7 @@ pub(super) fn sign_checksums(root: &Path, file: &Path, key: &Path) -> Result<Pat
         .arg("-x")
         .arg(&sig)
         .arg("-t")
-        .arg(format!("fcmd release {}", file_label(file)));
+        .arg(trusted_comment);
     run_checked(root, &mut command, "minisign")?;
     if key.starts_with(std::env::temp_dir()) {
         let _ = fs::remove_file(key);

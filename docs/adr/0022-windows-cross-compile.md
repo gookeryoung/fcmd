@@ -39,6 +39,7 @@ Related: `.cnb.yml`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`scripts
 - **I3 冒烟不过不发布**：`smoke` stage 失败则后续 `checksum` / `sign` / `upload-release-assets` 不会执行；
   `verify-windows` 回查 Release 必须恰好含 wheel、zip、`SHA256SUMS-windows.txt` 与 `.minisig` 四个附件。
 - **I4 本机发布无编译**：`--publish` 只等附件齐、取回、校验并一次性写 PyPI；不调用 maturin / cargo / minisign，
+  也不上传 Release 附件；仅 ADR 0038 的显式恢复开关 `--republish-assets` / `--ci upload-assets` 可按已校验的 `dist/` 幂等补传。
   不上传 Release 附件。
 - **I5 PyPI 单点写入不变**（ADR 0021）：四条流水线只出 Release 附件，PyPI 仍只由本机写一次。
 - **I6 不依赖 GitHub**：发版仍只走 CNB（ADR 0011 I1）。

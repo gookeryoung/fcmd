@@ -3,7 +3,7 @@
 规格编号：S0005
 来源代码：`crates/fcmd-cli/src/tools/{builtin,repo}`（doctor/config/completions/list/info/schema；adr/check/bump/release/toolchain）
 最后核对：2026-12-16
-相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0021](../adr/0021-pypi-single-writer.md)、[ADR 0022](../adr/0022-windows-cross-compile.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0037](../adr/0037-release-end-to-end-gates.md)、[ADR 0038](../adr/0038-release-installer-assets-and-wslman.md)、[ADR 0039](../adr/0039-configurable-repo-profiles.md)
+相关 ADR：[0004](../adr/0004-config-file-toml-schema.md)、[0015](../adr/0015-adr-command-and-check.md)、[0016](../adr/0016-release-command.md)、[0019](../adr/0019-dry-run-apply-convention.md)、[0018](../adr/0018-check-failed-exit-code.md)、[0020](../adr/0020-check-command.md)、[0021](../adr/0021-pypi-single-writer.md)、[0022](../adr/0022-windows-cross-compile.md)、[0027](../adr/0027-portable-machine-output.md)、[0028](../adr/0028-error-self-correction.md)、[0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[0037](../adr/0037-release-end-to-end-gates.md)、[0038](../adr/0038-release-installer-assets-and-wslman.md)、[0039](../adr/0039-configurable-repo-profiles.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
@@ -34,7 +34,7 @@
 - 校验不通过时退出 5、`error.kind="check_failed"`，`error.details[]` 每项为 `{"level":"error|warn","rule":"…","file":"docs/adr/…","phase":"P1","message":"…"}`；`phase` 只在该条明确对应某期时出现，`rule` 稳定、文案可变；
 - `rule` 取值：`file-name` / `number-duplicate` / `title-number-mismatch` / `status-missing` / `status-invalid` / `status-retired` / `landing-missing` / `landing-header` / `landing-empty` / `state-invalid` / `code-path-absent` / `code-path-missing` / `commit-empty` / `implemented-in-progress` / `handover-missing` / `handover-field` / `accepted-all-landed` / `proposed-has-landed`；
 - 目录不存在退出 3；只有警告退出 0；单份格式异常在视图里只跳过，并提示跑 `check`；
-- 错误码：`adr.missing-dir`（目录不存在）、`adr.invalid-dir`（路径不是目录）、`adr.check-failed`（校验不通过）、`adr.invalid-utf8`（文件不是 UTF-8）、`adr.invalid-slug`（slug 不合法）、`adr.invalid-date`（`--date` 格式不对）、`adr.file-exists`（草稿文件已存在）、`adr.write-failed`（建目录 / 写文件失败）、`adr.number-exhausted`（编号已到 9999）；
+- 错误码：`adr.missing-dir`、`adr.invalid-dir`、`adr.check-failed`、`adr.invalid-utf8`、`adr.invalid-slug`、`adr.invalid-date`、`adr.file-exists`、`adr.write-failed`、`adr.number-exhausted`；
 - 文本模式下校验明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细。
 
 `fcmd adr init [--root DIR] [--dir DIR] [--force]` 建目录并写入 `TEMPLATE.md` 与 `README.md`；已存在则保留（`--force` 才覆盖），重复跑幂等、退出 0。
@@ -75,7 +75,7 @@ fcmd check [--root DIR] [docs|constraints|version|adr|commands]
 - ADR 的 `level="warn"` 只提示（计入 `data.warnings`），不算不通过；
 - 命令 `rule`：`unknown-tool` / `unknown-subcommand`；只扫 `README.md`、`AGENTS.md`、`docs/**`、`.agents/skills/**` 的行内代码与围栏代码块里的 `fcmd <工具> [子命令]`，跳过 `docs/adr/**`、`docs/releases/**`、`docs/benchmarks/**` 等历史记录，接受可见别名，不校验参数与文件名；
 - 缺 `docs/CONSTRAINTS.md`、缺 `docs/adr`、缺 `scripts/make.sh`、缺 `Cargo.toml`、缺 `pyproject.toml`、`--root` 不存在退出 3；文件不是 UTF-8 或 `Cargo.toml` / `pyproject.toml` 不是合法 TOML 退出 4；读失败退出 1；
-- 错误码：`check.failed`（治理门禁不通过，同时带 `details`）、`check.root-not-directory`（`--root` 不是目录）、`check.missing-ledger`（缺硬约束台账）、`check.missing-make-script`（缺 `scripts/make.sh`）、`check.missing-version-source`（缺 `Cargo.toml` / `pyproject.toml`）、`check.non-utf8-file`（文件不是 UTF-8）、`check.invalid-toml`（版本落点不是合法 TOML）；
+- 错误码：`check.failed`（带 `details`）、`check.root-not-directory`、`check.missing-ledger`、`check.missing-make-script`、`check.missing-version-source`、`check.non-utf8-file`、`check.invalid-toml`；
 - 文本模式：通过时 `✓ 文档门禁通过：…` / `✓ 台账门禁通过：…` / `✓ 版本门禁通过：…` / `✓ ADR 门禁通过：…` / `✓ 命令门禁通过：…`，警告以 `!` 开头单独一行；不通过时明细走 stderr、摘要走 stdout，`--quiet` 仍能看到明细；
 - 规则口径与旧脚本一致（[ADR 0020](../adr/0020-check-command.md) D5）；其他仓库用 `fcmd check --root .` 即可，不需要再拷脚本。
 
@@ -99,24 +99,24 @@ fcmd bump [X.Y.Z] [--root DIR] [--dry-run] [--force]
 
 ### `release`
 
-`release` 默认预演；`--profile ID` 指定画像，缺省按用户 `[detect]` 或内置 fcmd/speeda/wslman 识别；`$FCMD_HOME/profiles/<id>.toml` 同名整份覆盖或新增（ADR 0039、`docs/releasing.md` §4.3），缺 `[release]` 报 `profile.unsupported`。fcmd `--apply`：版本→说明→门禁→提交→push 门禁→tag→4 条 tag 流水线→15 附件校验→PyPI→回查（ADR 0037）。wslman（ADR 0038）：提交后 `package`/`artifacts`（仅 Windows、无 PyPI），tag 后幂等上传 `release/` 附件（缺传或同哈希跳过；异哈希 `release.asset-conflict` 退 5，仅 `--replace-assets` 替换，清单最后回查）。`--no-publish` 只到本地 tag 与推送；`--check` 只预检不联网；`--status` 对照本地/Release/PyPI（wslman 无 PyPI），缺件退 5 带 `details.missing`；`--publish` 只补后半场（ADR 0021/0022）。其余开关见 S0001。
+`release` 默认预演；`--profile ID` 指定画像，缺省按用户 `[detect]` 或内置 fcmd/speeda/wslman 识别；`$FCMD_HOME/profiles/<id>.toml` 同名整份覆盖或新增（ADR 0039），缺 `[release]` 报 `profile.unsupported`。fcmd `--apply`：版本→说明→门禁→提交→push 门禁→tag→4 条 tag 流水线→15 附件校验→PyPI→回查（ADR 0037）。wslman（ADR 0038）：提交后 `package`/`artifacts`（仅 Windows、无 PyPI），tag 后幂等上传 `release/`（缺传/同跳；异哈希 `release.asset-conflict` 退 5，`--replace-assets` 才换，清单最后）。`--no-publish` 只到本地 tag 与推送；`--check` 只预检不联网；`--status` 对照本地/Release/PyPI（wslman 无 PyPI），缺件退 5 带 `details.missing`；`--publish` 只补后半场（ADR 0021/0022）；`--republish-assets` 仅 fcmd，校验 `dist/` 四份 `SHA256SUMS*` 后与 Release 比对补传（缺传/同跳/异冲突）并回查，Release 须已存在；`--ci upload-assets` 共用同逻辑。安装包 `[release.installer] sign_manifest=true` 时上传前用 minisign 生成 `<manifest>.minisig` 一并上传回查（清单未变且远端有签名则沿用；默认关闭）。其余见 S0001。
 
 ```text
-fcmd release [--root DIR] [--profile ID] [--version X.Y.Z] [--apply] [--publish] [--no-publish] [--check] [--status] [--remote NAME] [--no-gates] [--notes-refresh] [--dry-run] [--replace-assets]
+fcmd release [--root DIR] [--profile ID] [--version X.Y.Z] [--apply] [--publish] [--no-publish] [--check] [--status] [--remote NAME] [--no-gates] [--notes-refresh] [--dry-run] [--replace-assets] [--republish-assets]
 ```
 
 ```json
 {"ok":true,"tool":"release","version":"0.4.2","data":{"project":"fcmd","root":".","stage":"plan","version":{"from":"0.4.2","to":"0.4.3","tag":"v0.4.3"},"checks":[{"id":"version","level":"ok","message":"版本落点一致"}],"steps":[],"files":[],"next":["fcmd release --apply"]}}
 ```
 
-- `--root` 默认 `.`；`--version` 默认 patch+1（`--apply` 后沿用 `.git/fcmd-release`）；`--remote` 默认 `cnb` > `origin` > 唯一远端；`data.stage` 取 `plan`/`check`/`publish`/`apply`，`step.status` 取 `planned`/`done`/`skipped`/`failed`；`data.version` 为 `{from,to,tag}`，`data.files` 为写过的路径，`data.next` 为下一步命令；
-- `--check` 时 `data.steps`/`data.next` 为空；与 `--apply`/`--publish`/`--dry-run`/`--ci` 互斥；
-- `checks[].id`：`project`/`branch`/`worktree`/`version`/`tag`/`notes`/`readme`/`tag-flow`/`remote`/`gates`，端到端另查 `cnb`，有 PyPI / 安装包的画像另查 `pypi`/`package`（`--apply` 非 `--dry-run` 要求 Windows 与 `pwsh`）；`level` 取 `ok`/`warn`/`error`；有 error 退出 3 且 `error.kind="precondition"`、`error.details[]` 每项 `{"id","level","message"}`；
+- `--root` 默认 `.`；`--version` 默认 patch+1（`--apply` 后沿用 `.git/fcmd-release`）；`--remote` 默认 `cnb` > `origin` > 唯一远端；`data.stage` 取 `plan`/`check`/`publish`/`apply`/`republish`，`step.status` 取 `planned`/`done`/`skipped`/`failed`；`data.version` 为 `{from,to,tag}`，`data.files` 为写过的路径，`data.next` 为下一步命令；
+- `--check` 时 `data.steps`/`data.next` 为空；与 `--apply`/`--publish`/`--dry-run`/`--ci` 互斥；`--republish-assets` 与它们及 `--version` 互斥，仅 fcmd 且 Release 已存在，成功后 `steps` 为 `upload`/`verify-assets`；
+- `checks[].id`：`project`/`branch`/`worktree`/`version`/`tag`/`notes`/`readme`/`tag-flow`/`remote`/`gates`，端到端另查 `cnb`，有 PyPI / 安装包的画像另查 `pypi`/`package`（`--apply` 非 `--dry-run` 要求 Windows 与 `pwsh`，`sign_manifest` 另查 `sign`）；`level` 取 `ok`/`warn`/`error`；有 error 退出 3 且 `error.kind="precondition"`、`error.details[]` 每项 `{"id","level","message"}`；
 - `steps[].id`：`bump`/`notes`/`gates`/`commit`/`tag`/`push`；端到端 `--apply` 在 `push` 与 `tag` 间插入 `push-ci`，之后 fcmd 为 `release-ci`/`collect`/`pypi`/`verify`；安装包画像在 `commit` 与 `push` 间插入 `package`/`artifacts`，`tag` 后为 `release-ci`/`upload`/`verify-assets`（`--publish` 只用后三项）；
 - 降级退 4；`--no-gates` 跳门禁；端到端 `--apply` 要求 `main`（`--no-publish` 只 warn），未审阅草稿只 warn；`--publish` 与 `--no-publish` 互斥；端到端缺 `CNB_TOKEN` / `curl` / PyPI 凭据 / `uv` 或 `uvx` 预检报错；本机 `cnb` 按 git 远端校验（`CNB_REPO_SLUG*` 不一致报错）；远端同名 tag 指向当前提交可续发，否则报错；`.git/fcmd-release` 仅 `--apply` / `--publish` 成功后清除；
 - `notes` 缺失时按 `git log <上一 tag>..HEAD` 生成草稿：`feat`→包含，`fix`/`perf`/`refactor`/`revert`→改动，其余→维护（折叠一行），`!` 或 `BREAKING CHANGE:`→升级说明；带 `fcmd:release-draft` 标记，已有草稿不覆盖，`--notes-refresh` 才重生成（已填写不覆盖）；
 - `--apply` 先 `git fetch` 判远端落后；预演不联网；speeda 的 `tag` / `push` 固定 `skipped`（只到提交，tag 由 `make release` 打）；
-- 隐藏 `--ci <阶段>` 供流水线使用（`wheel`/`sdist`/`binary`/`checksum`/`sign`/`notes`/`wait`/`verify-release`/`verify-windows`/`collect`/`publish-pypi`），依赖 `dist/` 与环境变量；`wheel`/`binary` 可带 `--target TRIPLE`（缺省 host，ADR 0022）；`slug`/令牌取 `CNB_REPO_SLUG*`/`CNB_TOKEN`（齐备不调 git）；`wait`/`verify-release`/`collect` 用 `curl` 访问 `$CNB_API_ENDPOINT`（缺则 `scripts/ci/ensure-curl.sh` 补）；`collect` 取回其余平台产物按 `SHA256SUMS*.txt` 校验，`publish-pypi` 只传 `dist/` 已有文件（ADR 0021）；
+- 隐藏 `--ci <阶段>`（`wheel`/`sdist`/`binary`/`checksum`/`sign`/`notes`/`wait`/`verify-release`/`verify-windows`/`collect`/`publish-pypi`/`upload-assets`），依赖 `dist/` 与环境变量；`wheel`/`binary` 可带 `--target TRIPLE`（缺省 host）；`slug`/令牌取 `CNB_REPO_SLUG*`/`CNB_TOKEN`（齐备不调 git）；`wait`/`verify-release`/`collect`/`upload-assets` 用 `curl` 访问 `$CNB_API_ENDPOINT`；`collect` 取回并按 `SHA256SUMS*` 校验，`publish-pypi` 只传 `dist/` 已有文件，`upload-assets` 复用 fcmd 补发逻辑（需 `CNB_BRANCH`，`--replace-assets` 可替换）；
 - 文本模式用 `✓` / `!` 标记预检；
 - 错误码：`release.invalid-version`、`release.root-not-directory`、`release.version-downgrade`、`release.precondition-failed`（带 `details`）、`release.token-missing`、`release.pypi-credentials-missing`、`release.remote-gate-failed`、`release.remote-gate-timeout`、`release.assets-missing`、`release.artifact-missing`/`release.artifact-mismatch`/`release.asset-conflict`/`release.upload-failed`（退 3/5/5/1）；画像配置坏/未知/缺段/冲突退 3：`profile.invalid`/`profile.unknown`/`profile.unsupported`/`profile.ambiguous`，用户 `[detect]` 优先内置布局。
 
@@ -288,7 +288,7 @@ YAML 为单文档 UTF-8（可带 BOM / CRLF）。命令名匹配 `^[a-z][a-z0-9_
 ### `schema`
 
 ```json
-{"schema_version":"fcmd-schema/1","tools":[{"name":"search","about":"按文件名或内容递归搜索目录","usage":"Usage: fcmd search [OPTIONS] <COMMAND>","aliases":["filesearch"],"args":[],"subcommands":[{"name":"name","about":"按文件名 glob 搜索","usage":"Usage: fcmd search name [OPTIONS] <DIRECTORY> <PATTERN>","aliases":[],"args":[{"name":"pattern","long":null,"short":null,"value_name":"PATTERN","required":true,"default":null,"possible_values":[],"help":"文件名 glob 模式（如 *.py）","position":true}],"subcommands":[]}]}]}
+{"schema_version":"fcmd-schema/1","tools":[{"name":"search","about":"按名搜索","usage":"fcmd search name <DIR> <PATTERN>","aliases":[],"args":[],"subcommands":[{"name":"name","about":"glob","usage":"fcmd search name <DIR> <PATTERN>","aliases":[],"args":[{"name":"pattern","long":null,"short":null,"value_name":"PATTERN","required":true,"default":null,"possible_values":[],"help":"glob","position":true}],"subcommands":[]}]}]}
 ```
 
 - 位置参数 `TOOL` 可选：省略时返回当前构建的全部工具（按名称排序）；给定时只返回该工具，未知工具退出 4、

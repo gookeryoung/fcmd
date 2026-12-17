@@ -173,9 +173,36 @@ pub(super) fn run_ci(ctx: &Ctx, args: &ReleaseArgs, stage: &str) -> ToolResult {
             run_checked(root, &mut command, "uv publish")?;
             printer.ok("PyPI 发布完成");
         }
+        "upload-assets" => {
+            let tag = cnb_tag()?;
+            let version = read_current_version(root)?;
+            let remote = detect_remote(root).unwrap_or_else(|| "origin".to_string());
+            let cnb = cnb_context(root, &remote)?;
+            if cnb.token.is_none() {
+                return Err(FcmdError::precondition(
+                    "缺少 CNB 令牌：设置 CNB_TOKEN（需要 Release 写权限）",
+                )
+                .with_code("release.token-missing")
+                .with_hint("设置 CNB_TOKEN 后重试"));
+            }
+            if !curl_ready() {
+                return Err(FcmdError::precondition(format!(
+                    "找不到 curl（{}）：上传 Release 附件需要它",
+                    curl_program()
+                )));
+            }
+            let outcome =
+                upload_fcmd_assets(root, &cnb, &tag, &version, args.replace_assets, &printer)?;
+            printer.ok(format!(
+                "{} 个附件已核验（补传 {}，跳过 {}）",
+                outcome.total,
+                outcome.uploaded.len(),
+                outcome.skipped
+            ));
+        }
         other => {
             return Err(FcmdError::data(format!(
-                "未知的 CI 阶段：{other}（wheel/sdist/binary/checksum/sign/notes/wait/verify-release/verify-windows/collect/publish-pypi）"
+                "未知的 CI 阶段：{other}（wheel/sdist/binary/checksum/sign/notes/wait/verify-release/verify-windows/collect/publish-pypi/upload-assets）"
             )));
         }
     }

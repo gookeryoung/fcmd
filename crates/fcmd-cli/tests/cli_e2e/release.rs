@@ -964,3 +964,145 @@ fn release_wslman_apply_non_windows_fails_preflight_before_writing() {
     let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
     assert!(cargo.contains("version = \"0.1.0\""), "预检失败不能改版本");
 }
+
+#[test]
+fn release_republish_assets_is_explicit_fcmd_only_and_requires_verified_dist() {
+    // 安装包画像已有 --publish 幂等上传，--republish-assets 只用于 fcmd。
+    let wslman = wslman_fixture("republish-wslman");
+    commit_all(&wslman, "chore: init");
+    let wslman_text = wslman.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        wslman_text,
+        "--republish-assets",
+        "--json",
+    ]);
+    assert_eq!(code, 3, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "precondition");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("只支持 fcmd 画像")),
+        "应明确拒绝安装包画像：{value}"
+    );
+
+    // fcmd 没有已校验 dist/ 时，本地校验先失败（不联网）。
+    let fcmd = release_fixture("republish-no-dist");
+    commit_all(&fcmd, "chore: init");
+    let fcmd_text = fcmd.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        fcmd_text,
+        "--republish-assets",
+        "--json",
+    ]);
+    assert_eq!(code, 3, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "precondition");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("SHA256SUMS")),
+        "缺校验和应先报本地前置条件：{value}"
+    );
+
+    // 恢复分支是独立显式模式，不能与 --apply 混用。
+    let (code, _, _) = run(&[
+        "release",
+        "--root",
+        fcmd_text,
+        "--republish-assets",
+        "--apply",
+    ]);
+    assert_eq!(code, 2, "冲突开关应按用法错误退出");
+}
+
+#[test]
+fn release_ci_upload_assets_stage_is_recognized() {
+    let root = release_fixture("ci-upload-assets");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let output = fcmd()
+        .env_remove("CNB_BRANCH")
+        .args([
+            "release",
+            "--root",
+            root_text,
+            "--ci",
+            "upload-assets",
+            "--json",
+        ])
+        .output()
+        .expect("无法启动 fcmd 二进制");
+    let code = output.status.code().unwrap_or(-1);
+    assert_eq!(
+        code,
+        3,
+        "stderr：{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("不是合法 JSON");
+    let message = value["error"]["message"].as_str().unwrap_or("");
+    assert!(
+        message.contains("CNB_BRANCH"),
+        "--ci upload-assets 应是已知阶段并前置检查 CNB_BRANCH：{value}"
+    );
+    assert!(
+        !message.contains("未知的 CI 阶段"),
+        "--ci upload-assets 不能被当成未知阶段：{value}"
+    );
+}
+
+#[test]
+fn release_wslman_sign_manifest_profile_plans_signature() {
+    let root = wslman_fixture("sign-manifest-plan");
+    commit_all(&root, "chore: init");
+    add_bare_remote(&root, "wslman-sign-manifest-plan");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let home = temp_home("release-sign-manifest");
+    let (code, _, stderr) = run_in(&home, &["config", "profile", "init", "wslman"]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+    let profile_path = home.join("profiles/wslman.toml");
+    let text = std::fs::read_to_string(&profile_path).expect("读画像");
+    assert!(text.contains("max_size_contains = \"-setup\""));
+    let text = text.replacen(
+        "max_size_contains = \"-setup\"",
+        "max_size_contains = \"-setup\"\nsign_manifest = true",
+        1,
+    );
+    std::fs::write(&profile_path, text).expect("写画像");
+
+    let (code, stdout, stderr) = run_in(
+        &home,
+        &[
+            "release",
+            "--root",
+            root_text,
+            "--apply",
+            "--dry-run",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let checks = value["data"]["checks"].as_array().expect("checks");
+    assert!(
+        checks
+            .iter()
+            .any(|check| check["id"] == "sign" && check["level"] == "ok"),
+        "启用 sign_manifest 后应出现 sign 预检：{checks:?}"
+    );
+    let steps = value["data"]["steps"].as_array().expect("steps");
+    let upload = steps
+        .iter()
+        .find(|step| step["id"] == "upload")
+        .expect("upload");
+    let detail = upload["detail"].as_str().unwrap_or("");
+    assert!(
+        detail.contains("4 个") && detail.contains("SHA256SUMS.txt.minisig"),
+        "upload 计划应计入清单签名：{upload:?}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}

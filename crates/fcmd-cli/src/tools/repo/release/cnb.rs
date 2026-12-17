@@ -771,7 +771,13 @@ pub(super) fn verify_checksums(root: &Path, _version: &Version) -> Result<(), Fc
         "SHA256SUMS-musllinux.txt",
         "SHA256SUMS-windows.txt",
     ] {
-        let path = dist.join(name);
+        // `--ci checksum` 把清单写在仓库根，`collect` 取回到 dist/；两处都认。
+        let in_dist = dist.join(name);
+        let path = if in_dist.is_file() {
+            in_dist
+        } else {
+            root.join(name)
+        };
         if !path.is_file() {
             return Err(FcmdError::precondition(format!("缺校验和 {name}")));
         }
