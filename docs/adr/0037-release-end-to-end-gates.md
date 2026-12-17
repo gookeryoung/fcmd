@@ -107,5 +107,5 @@ bump → notes → gates(local) → commit
 
 - 当前阶段：已落地（Implemented）；P0 全部完成
 - 已完成：端到端 `--apply`、push/tag 门禁、PyPI 前置检查、marker 延后清除、校验和重取、`--no-publish`、单元 / E2E 测试、releasing 指南 / release skill / S0001 / S0002 / S0005 同步；`make check` 全绿（393 单测 + 171 CLI E2E + 治理 / 文档门禁）；补丁修复 E2E 子进程未清理平台 `CNB_*` / `PYPI_TOKEN` 导致的 CI 环境分叉，本机 `cnb` 上下文改为以 git 远端为准并校验 `CNB_REPO_SLUG*`，fcmd 本地门禁加入 `fcmd check`
-- 下一步：v0.5.13 tag（`dcf574b`）已红（push `ci-test` 失败、4 条 tag 流水线失败），不要发布它；修复提交推送 main 后，下一版用 `fcmd release --apply` 发 v0.5.14 验证完整链路；本机 `fcmd` 已从修复源码重装为 0.5.13
+- 下一步：v0.5.13 tag（`dcf574b`）已红（push `ci-test` 失败、4 条 tag 流水线失败），不要发布它；v0.5.15（`5d44fc4`）已用本机重装后的 `fcmd release --apply` 端到端发出：本地门禁 4 条 → push git 门禁 4 条 → tag → 4 条 tag 流水线 → 15 个附件 → PyPI 5 文件一次性上传并回查，`fcmd release --status` 退 0；后续版本沿用同一链路
 - 已知坑：commit-statuses 必须用完整 40 位 SHA；本地 fixture 发版测试要带 `--no-publish`；端到端 `--apply` 预检要求远端是 cnb.cool 且配置了 CNB / PyPI 凭据；执行 `release --apply` 的 `fcmd` 必须是包含本流程的新版本（旧 0.5.12 仍会提前打 tag）
