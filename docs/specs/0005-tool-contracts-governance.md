@@ -3,7 +3,7 @@
 规格编号：S0005
 来源代码：`crates/fcmd-cli/src/tools/{builtin,repo}`（doctor/config/completions/list/info/schema；adr/check/bump/release/toolchain）
 最后核对：2026-12-16
-相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0021](../adr/0021-pypi-single-writer.md)、[ADR 0022](../adr/0022-windows-cross-compile.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0037](../adr/0037-release-end-to-end-gates.md)、[ADR 0038](../adr/0038-release-installer-assets-and-wslman.md)
+相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0021](../adr/0021-pypi-single-writer.md)、[ADR 0022](../adr/0022-windows-cross-compile.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0037](../adr/0037-release-end-to-end-gates.md)、[ADR 0038](../adr/0038-release-installer-assets-and-wslman.md)、[ADR 0039](../adr/0039-configurable-repo-profiles.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
@@ -17,7 +17,7 @@
 ```
 
 - `runtime`：`native` 或 `python`；
-- `checks` 含 `config` 项：配置文件不可解析时 `ok:false`，但 `doctor` 本身仍能运行；
+- `checks` 含 `config` 与 `profiles` 项：配置 / 画像不可解析时 `ok:false`，但 `doctor` 本身仍能运行；
 - `failed`：未通过项数量；`--advisory` 时不改变退出码。
 
 ### `adr`
@@ -99,14 +99,14 @@ fcmd bump [X.Y.Z] [--root DIR] [--dry-run] [--force]
 
 ### `release`
 
-`release` 默认只读预演，自动识别 fcmd/speeda/wslman，`--profile ID` 可指定；`$FCMD_HOME/profiles/<id>.toml` 同名整份覆盖或新增画像（ADR 0039、`docs/releasing.md` §4.3），缺 `[release]` 报 `profile.unsupported`。fcmd `--apply`：版本→说明→门禁→提交→push 门禁→tag→4 条 tag 流水线→15 个附件取回校验→PyPI→回查（ADR 0037）。wslman（ADR 0038）：提交后 `package`/`artifacts`（仅 Windows，无 PyPI），tag 后幂等上传 `release/` 附件（缺传/同哈希跳过/异哈希 `release.asset-conflict` 退 5，仅 `--replace-assets` 替换，清单最后，回查）。`--no-publish` 只到本地 tag 与推送；`--check` 只预检不联网；`--status` 对照本地/Release/PyPI（fcmd 15 项；wslman 3 项、无 PyPI），缺件退 5 带 `details.missing`；`--publish` 只补后半场（ADR 0021/0022）。开关口径见 [S0001](0001-cli-contract.md)（ADR 0019）。
+`release` 默认预演；`--profile ID` 指定画像，缺省按用户 `[detect]` 或内置 fcmd/speeda/wslman 识别；`$FCMD_HOME/profiles/<id>.toml` 同名整份覆盖或新增（ADR 0039、`docs/releasing.md` §4.3），缺 `[release]` 报 `profile.unsupported`。fcmd `--apply`：版本→说明→门禁→提交→push 门禁→tag→4 条 tag 流水线→15 附件校验→PyPI→回查（ADR 0037）。wslman（ADR 0038）：提交后 `package`/`artifacts`（仅 Windows、无 PyPI），tag 后幂等上传 `release/` 附件（缺传或同哈希跳过；异哈希 `release.asset-conflict` 退 5，仅 `--replace-assets` 替换，清单最后回查）。`--no-publish` 只到本地 tag 与推送；`--check` 只预检不联网；`--status` 对照本地/Release/PyPI（wslman 无 PyPI），缺件退 5 带 `details.missing`；`--publish` 只补后半场（ADR 0021/0022）。其余开关见 S0001。
 
 ```text
 fcmd release [--root DIR] [--profile ID] [--version X.Y.Z] [--apply] [--publish] [--no-publish] [--check] [--status] [--remote NAME] [--no-gates] [--notes-refresh] [--dry-run] [--replace-assets]
 ```
 
 ```json
-{"ok":true,"tool":"release","version":"0.4.2","data":{"project":"fcmd","root":".","stage":"plan","version":{"from":"0.4.2","to":"0.4.3","tag":"v0.4.3"},"checks":[{"id":"version","level":"ok","message":"版本落点一致：0.4.2 → 0.4.3"}],"steps":[{"id":"bump","status":"planned","detail":"Cargo.toml、Cargo.lock"}],"files":[],"next":["fcmd release --apply"]}}
+{"ok":true,"tool":"release","version":"0.4.2","data":{"project":"fcmd","root":".","stage":"plan","version":{"from":"0.4.2","to":"0.4.3","tag":"v0.4.3"},"checks":[{"id":"version","level":"ok","message":"版本落点一致"}],"steps":[],"files":[],"next":["fcmd release --apply"]}}
 ```
 
 - `--root` 默认 `.`；`--version` 默认 patch+1（`--apply` 后沿用 `.git/fcmd-release`）；`--remote` 默认 `cnb` > `origin` > 唯一远端；`data.stage` 取 `plan`/`check`/`publish`/`apply`，`step.status` 取 `planned`/`done`/`skipped`/`failed`；`data.version` 为 `{from,to,tag}`，`data.files` 为写过的路径，`data.next` 为下一步命令；
@@ -116,9 +116,9 @@ fcmd release [--root DIR] [--profile ID] [--version X.Y.Z] [--apply] [--publish]
 - 降级退 4；`--no-gates` 跳门禁；端到端 `--apply` 要求 `main`（`--no-publish` 只 warn），未审阅草稿只 warn；`--publish` 与 `--no-publish` 互斥；端到端缺 `CNB_TOKEN` / `curl` / PyPI 凭据 / `uv` 或 `uvx` 预检报错；本机 `cnb` 按 git 远端校验（`CNB_REPO_SLUG*` 不一致报错）；远端同名 tag 指向当前提交可续发，否则报错；`.git/fcmd-release` 仅 `--apply` / `--publish` 成功后清除；
 - `notes` 缺失时按 `git log <上一 tag>..HEAD` 生成草稿：`feat`→包含，`fix`/`perf`/`refactor`/`revert`→改动，其余→维护（折叠一行），`!` 或 `BREAKING CHANGE:`→升级说明；带 `fcmd:release-draft` 标记，已有草稿不覆盖，`--notes-refresh` 才重生成（已填写不覆盖）；
 - `--apply` 先 `git fetch` 判远端落后；预演不联网；speeda 的 `tag` / `push` 固定 `skipped`（只到提交，tag 由 `make release` 打）；
-- 隐藏 `--ci <阶段>` 供流水线使用（`wheel`/`sdist`/`binary`/`checksum`/`sign`/`notes`/`wait`/`verify-release`/`verify-windows`/`collect`/`publish-pypi`），依赖 `dist/` 与环境变量；`wheel`/`binary` 接受 `--target TRIPLE`（缺省 host，`release-windows` 交叉编译见 [ADR 0022](../adr/0022-windows-cross-compile.md)）；`slug`/令牌取 `CNB_REPO_SLUG*`/`CNB_TOKEN`（齐备时不调 git）；`wait`/`verify-release`/`collect` 用 `curl` 访问 `$CNB_API_ENDPOINT`（缺失由 `scripts/ci/ensure-curl.sh` 补）；`collect` 取回其余平台产物并按 `SHA256SUMS*.txt` 校验，`publish-pypi` 只传 `dist/` 已有文件（[ADR 0021](../adr/0021-pypi-single-writer.md)）；
+- 隐藏 `--ci <阶段>` 供流水线使用（`wheel`/`sdist`/`binary`/`checksum`/`sign`/`notes`/`wait`/`verify-release`/`verify-windows`/`collect`/`publish-pypi`），依赖 `dist/` 与环境变量；`wheel`/`binary` 可带 `--target TRIPLE`（缺省 host，ADR 0022）；`slug`/令牌取 `CNB_REPO_SLUG*`/`CNB_TOKEN`（齐备不调 git）；`wait`/`verify-release`/`collect` 用 `curl` 访问 `$CNB_API_ENDPOINT`（缺则 `scripts/ci/ensure-curl.sh` 补）；`collect` 取回其余平台产物按 `SHA256SUMS*.txt` 校验，`publish-pypi` 只传 `dist/` 已有文件（ADR 0021）；
 - 文本模式用 `✓` / `!` 标记预检；
-- 错误码：`release.invalid-version`、`release.root-not-directory`、`release.version-downgrade`、`release.precondition-failed`（带 `details`）、`release.token-missing`、`release.pypi-credentials-missing`、`release.remote-gate-failed`、`release.remote-gate-timeout`、`release.assets-missing`、`release.artifact-missing` / `release.artifact-mismatch` / `release.asset-conflict` / `release.upload-failed`（退 3/5/5/1）；画像配置坏 / 未知 id / 缺段退 3，code 为 `profile.invalid`/`profile.unknown`/`profile.unsupported`。
+- 错误码：`release.invalid-version`、`release.root-not-directory`、`release.version-downgrade`、`release.precondition-failed`（带 `details`）、`release.token-missing`、`release.pypi-credentials-missing`、`release.remote-gate-failed`、`release.remote-gate-timeout`、`release.assets-missing`、`release.artifact-missing`/`release.artifact-mismatch`/`release.asset-conflict`/`release.upload-failed`（退 3/5/5/1）；画像配置坏/未知/缺段/冲突退 3：`profile.invalid`/`profile.unknown`/`profile.unsupported`/`profile.ambiguous`，用户 `[detect]` 优先内置布局。
 
 ### `toolchain`
 
@@ -129,11 +129,11 @@ fcmd toolchain [--root DIR] [--profile auto|ID] [--manifest FILE] [--scope core|
 ```
 
 ```json
-{"ok":true,"tool":"toolchain","version":"0.4.2","data":{"profile":"speeda","title":"Tauri 桌面 + OCI Windows 制品","root":"F:/Dev/speeda","scope":"all","os":"windows","checks":[{"id":"bash","status":"ok","version":"5.2.37","detail":"C:\\Program Files\\Git\\bin\\bash.exe","why":"Makefile 的入口（Git Bash）"}],"summary":{"ok":18,"warn":0,"fail":0,"skipped":2}}}
+{"ok":true,"tool":"toolchain","version":"0.4.2","data":{"profile":"speeda","title":"Tauri 桌面 + OCI Windows 制品","root":"F:/Dev/speeda","scope":"all","os":"windows","checks":[{"id":"bash","status":"ok","version":"5.2.37","detail":"C:\\Git\\bin\\bash.exe","why":"Makefile 入口"}],"summary":{"ok":18,"warn":0,"fail":0,"skipped":2}}}
 ```
 
-- `--profile` 默认 `auto`（`--root` 默认 `.`），按目录识别：`apps/desktop/src-tauri/tauri.conf.json` + `crates/core` 按 core 包名区分 wslman（`wslman-*`）与 speeda，`crates/fcmd-core` + `pyproject.toml` 是 fcmd；其它 id 查内置或 `$FCMD_HOME/profiles/<id>.toml`（缺 `[[tool]]`/未知 id/坏文件分别报 `profile.unsupported`/`profile.unknown`/`profile.invalid`，均退 3）；
-- 优先级：`--manifest FILE` > `--profile` > 已知仓库布局 > `<root>/toolchain.toml`；都没有退 3 并提示用 `--profile` 或 `--manifest`；
+- `--profile` 默认 `auto`（`--root` 默认 `.`）：先按用户画像 `[detect]`（冲突 `profile.ambiguous` 退 3），再按内置布局（`apps/desktop/src-tauri/tauri.conf.json`+`crates/core` 按包名区分 wslman/speeda，`crates/fcmd-core`+`pyproject.toml` 是 fcmd）；其它 id 查内置或 `$FCMD_HOME/profiles/<id>.toml`（缺 `[[tool]]`/未知/坏文件报 `profile.unsupported`/`profile.unknown`/`profile.invalid`，退 3）；
+- 优先级：`--manifest FILE` > `--profile` > 用户 `[detect]` > 内置布局 > `<root>/toolchain.toml`；都没有退 3 并提示用 `--profile` 或 `--manifest`；
 - 走清单时 `profile="manifest"` 并带 `manifest`（清单绝对路径）；
 - `--scope` 默认 `all`，`core` ⊂ `build` ⊂ `release`：`core` 是内环门禁（fmt / clippy / test），`build` 加打包工具，`release` 加发版工具；
 - `checks[].id` 稳定（`bash`/`make`/`git`/`cargo`/`msvc`/`oras` …），`status` 取 `ok`/`warn`/`fail`；`version` 可缺省；`detail` 是路径或说明；`fix` 只在非 ok 时出现；
@@ -172,19 +172,16 @@ scope = "build"
 
 ### `config`
 
-`config` 管理 `$FCMD_HOME/config.toml`，子命令：`path` / `list` / `get <key>` / `set <key> <value>` / `unset <key>`。
-键只有三个：`output`（`text` / `json`）、`color`（`auto` / `always` / `never`）、`quiet`（`true` / `false`）。
+`config` 管理 `$FCMD_HOME/config.toml` 与 `$FCMD_HOME/profiles/`；子命令 `path`/`list`/`get <key>`/`set <key> <value>`/`unset <key>` 及 `profile list`/`profile show <id>`/`profile init <id> [--force]`（ADR 0039）。键只有 `output`（`text`/`json`）、`color`（`auto`/`always`/`never`）、`quiet`（`true`/`false`）。
 
 ```json
 {"path":"C:/Users/x/.fcmd/config.toml","exists":true,"values":{"output":"json","color":"never"}}
 ```
 
-- `get` 在键未设置时退出 3；`unset` 对不存在的键返回 `removed:false` 且退出 0（幂等）；
-- `set` 的取值非法退出 4；写入前会重新解析整份文件，注释与键顺序保留；写入复用 `fcmd_core::textfile`
-  的 BOM / 换行探测与 `fsutil::write_atomic` 的原子替换和符号链接跟随（[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)），行为与字段不变；
-- 配置文件解析失败时，除 `doctor` / `config` 外的命令退出 3，并在 `--json` 下给出 `kind:"precondition"`；
-- `doctor` / `config` 自身不读配置默认值（否则坏配置会让修复入口也起不来），需要 JSON 时显式 `--json`；
-- 错误码：`config.invalid-value`（`set` 取值非法）、`config.invalid-toml`（配置文件语法错误）、`config.unknown-key`（配置文件出现未知键）、`config.key-unset`（`get` 的键未设置）、`config.read-failed`（读配置失败）、`config.write-failed`（写配置失败）。
+- `get` 未设置退 3；`unset` 幂等（`removed:false` 退 0）；`set` 非法退 4，写入保留注释与键顺序（`textfile` + `fsutil::write_atomic`，ADR 0030）；
+- 坏 `config.toml` 只影响非 `doctor`/`config` 命令（退 3 `kind:"precondition"`）；`doctor`/`config` 不读配置默认值；
+- `profile list`：`{dir,exists,profiles:[{id,title,builtin,user,release,tools,detect}]}`；`profile show <id>`：生效 TOML（覆盖读文件否则内置），JSON `{id,title,builtin,user,path,toml}`（内置 `path:null`）；`profile init <id>` 只导出内置 `fcmd`/`speeda`/`wslman` 到 `profiles/<id>.toml`，已存在退 3 `profile.exists`（`--force` 覆盖，JSON 带 `overwritten`），未知内置退 3 `profile.unknown`；不读 `config.toml`；
+- 错误码：`config.invalid-value`/`config.invalid-toml`/`config.unknown-key`/`config.key-unset`/`config.read-failed`/`config.write-failed`；`profile.invalid`/`profile.unknown`/`profile.unsupported`/`profile.ambiguous`/`profile.exists` 退 3，`profile.write-failed` 退 1。
 
 ### `cmd`
 

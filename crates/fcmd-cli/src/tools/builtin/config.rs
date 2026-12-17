@@ -8,6 +8,10 @@ use fcmd_core::paths::machine_path;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult};
 use serde::Serialize;
 
+use crate::tools::repo_profile::{
+    ProfileCatalog, builtin_profile_toml, profiles_dir,
+};
+
 pub const NAME: &str = "config";
 
 #[derive(Debug, Args)]
@@ -38,6 +42,30 @@ pub enum ConfigCommand {
     Unset {
         /// 键名：output / color / quiet
         key: KeyArg,
+    },
+    /// 管理仓库画像（$FCMD_HOME/profiles）
+    Profile {
+        #[command(subcommand)]
+        command: ProfileCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProfileCommand {
+    /// 列出内置与用户画像
+    List,
+    /// 显示画像的 TOML（用户名覆盖优先，否则内置）
+    Show {
+        /// 画像 id
+        id: String,
+    },
+    /// 把内置画像导出到 $FCMD_HOME/profiles/<id>.toml
+    Init {
+        /// 内置画像 id：fcmd / speeda / wslman
+        id: String,
+        /// 目标文件已存在时覆盖
+        #[arg(long)]
+        force: bool,
     },
 }
 
@@ -89,6 +117,41 @@ struct UnsetReport {
     path: String,
     key: &'static str,
     removed: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct ProfileItem {
+    id: String,
+    title: String,
+    builtin: bool,
+    user: bool,
+    release: bool,
+    tools: bool,
+    detect: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct ProfileListReport {
+    dir: String,
+    exists: bool,
+    profiles: Vec<ProfileItem>,
+}
+
+#[derive(Debug, Serialize)]
+struct ProfileShowReport {
+    id: String,
+    title: String,
+    builtin: bool,
+    user: bool,
+    path: Option<String>,
+    toml: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ProfileInitReport {
+    id: String,
+    path: String,
+    overwritten: bool,
 }
 
 pub fn run(ctx: &Ctx, args: &ConfigArgs) -> ToolResult {
@@ -186,6 +249,145 @@ pub fn run(ctx: &Ctx, args: &ConfigArgs) -> ToolResult {
                 printer.ok(format!("已删除 {}", key.as_str()));
             } else {
                 printer.line(format!("{} 未设置，未改动配置文件", key.as_str()));
+            }
+        }
+        ConfigCommand::Profile { command } => return run_profile(ctx, &printer, command),
+    }
+    Ok(())
+}
+
+fn run_profile(ctx: &Ctx, printer: &Printer, command: &ProfileCommand) -> ToolResult {
+    let dir = profiles_dir(&ctx.home);
+    match command {
+        ProfileCommand::List => {
+            let catalog = ProfileCatalog::load(&ctx.home)?;
+            let entries = catalog.entries();
+            let items = entries
+                .iter()
+                .map(|entry| ProfileItem {
+                    id: entry.id.clone(),
+                    title: entry.title.clone(),
+                    builtin: entry.builtin,
+                    user: entry.user,
+                    release: entry.has_release,
+                    tools: entry.has_tools,
+                    detect: entry.has_detect,
+                })
+                .collect::<Vec<_>>();
+            if printer.is_json() {
+                printer.data(&ProfileListReport {
+                    dir: machine_path(&dir),
+                    exists: dir.exists(),
+                    profiles: items,
+                });
+            } else {
+                printer.line(format!(
+                    "画像目录：{}（{}，共 {} 个）",
+                    dir.display(),
+                    if dir.exists() { "存在" } else { "不存在" },
+                    items.len()
+                ));
+                for item in &items {
+                    let origin = match (item.builtin, item.user) {
+                        (true, true) => "覆盖",
+                        (true, false) => "内置",
+                        _ => "用户",
+                    };
+                    let mut sections = Vec::new();
+                    if item.release {
+                        sections.push("release");
+                    }
+                    if item.tools {
+                        sections.push("tool");
+                    }
+                    if item.detect {
+                        sections.push("detect");
+                    }
+                    printer.line(format!(
+                        "  {:<10} {:<4} [{:<15}] {}",
+                        item.id,
+                        origin,
+                        sections.join("+"),
+                        item.title
+                    ));
+                }
+            }
+        }
+        ProfileCommand::Show { id } => {
+            let catalog = ProfileCatalog::load(&ctx.home)?;
+            let profile = catalog.get(id)?;
+            let user_path = dir.join(format!("{id}.toml"));
+            let (path, toml_text) = if catalog.is_user(id) {
+                let text = std::fs::read_to_string(&user_path).map_err(|err| {
+                    FcmdError::precondition(format!(
+                        "读不了画像文件（{}）：{err}",
+                        user_path.display()
+                    ))
+                    .with_code("profile.invalid")
+                    .with_hint("检查 $FCMD_HOME/profiles/<id>.toml 是否可读")
+                })?;
+                (Some(machine_path(&user_path)), text)
+            } else {
+                let text = builtin_profile_toml(id).unwrap_or_default().to_string();
+                (None, text)
+            };
+            if printer.is_json() {
+                printer.data(&ProfileShowReport {
+                    id: profile.id.clone(),
+                    title: profile.title.clone(),
+                    builtin: builtin_profile_toml(id).is_some(),
+                    user: catalog.is_user(id),
+                    path,
+                    toml: toml_text,
+                });
+            } else {
+                printer.block(&format!("{}\n", toml_text.trim_end()));
+            }
+        }
+        ProfileCommand::Init { id, force } => {
+            let Some(text) = builtin_profile_toml(id) else {
+                return Err(FcmdError::precondition(format!(
+                    "没有名为 {id} 的内置画像可导出"
+                ))
+                .with_code("profile.unknown")
+                .with_hint("内置画像：fcmd / speeda / wslman"));
+            };
+            let target = dir.join(format!("{id}.toml"));
+            let overwritten = target.exists();
+            if overwritten && !force {
+                return Err(FcmdError::precondition(format!(
+                    "画像文件已存在：{}",
+                    target.display()
+                ))
+                .with_code("profile.exists")
+                .with_hint("加 --force 覆盖，或先备份 / 删除现有文件"));
+            }
+            std::fs::create_dir_all(&dir).map_err(|err| {
+                FcmdError::failure(format!("建不了画像目录（{}）：{err}", dir.display()))
+                    .with_code("profile.write-failed")
+                    .with_hint("检查 $FCMD_HOME 目录权限")
+            })?;
+            fcmd_core::fsutil::write_atomic(&target, text.as_bytes()).map_err(|err| {
+                FcmdError::failure(format!("写不了画像文件（{}）：{err}", target.display()))
+                    .with_code("profile.write-failed")
+                    .with_hint("检查 $FCMD_HOME 目录权限")
+            })?;
+            if printer.is_json() {
+                printer.data(&ProfileInitReport {
+                    id: id.clone(),
+                    path: machine_path(&target),
+                    overwritten,
+                });
+            } else if overwritten {
+                printer.ok(format!(
+                    "已覆盖导出内置画像 {id} 到 {}",
+                    target.display()
+                ));
+            } else {
+                printer.ok(format!(
+                    "已导出内置画像 {id} 到 {}",
+                    target.display()
+                ));
             }
         }
     }

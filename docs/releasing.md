@@ -274,17 +274,27 @@ fcmd release --root F:\Dev\wslman --status    # 本地 release/ 与 CNB Release 
 - **文件名即画像 id**；同名文件**整份替换**内置画像（不做字段级合并），不同 id 是新增自定义画像。
 - 覆盖内置画像时不会自动补回 `[release]` / `[[tool]]` 段：例如只写 `release` 段覆盖 `wslman.toml` 后，
   `release` 用新配置，`toolchain` 会报 `profile.unsupported`（退 3）；需要两边都用就同时写两段。
-- 自定义画像用 `fcmd release --profile <id>` 或 `fcmd toolchain --profile <id>` 选择（`auto` 仍按目录识别内置三仓库）。
+- 自定义画像可加声明式 `[detect]` 自动识别（`all` 全存在、`any` 任一存在、`none` 全不存在、
+  `package_prefix = { path, value }` 要求 Cargo 包名以 `value` 开头；路径必须是仓库内相对路径）。
+  用户画像命中优先于内置三仓库布局；多个用户画像同时命中报 `profile.ambiguous`（退 3），用 `--profile <id>` 显式指定。
+- 也可以用 `fcmd release --profile <id>` / `fcmd toolchain --profile <id>` 显式选择（`auto` 或省略按上述规则自动识别）。
 - 解析 / 校验失败退 3（`profile.invalid`，消息带文件路径），未知 id 退 3（`profile.unknown`），
-  缺消费段退 3（`profile.unsupported`）；坏画像文件不会静默回退内置。
+  缺消费段退 3（`profile.unsupported`），冲突退 3（`profile.ambiguous`）；坏画像文件不会静默回退内置。
+- 发现与导出：`fcmd config profile list` 列出内置 / 用户 / 覆盖画像与所含段；`fcmd config profile show <id>`
+  输出生效 TOML（用户覆盖读文件，否则内置）；`fcmd config profile init <id>` 把内置画像导出到
+  `~/.fcmd/profiles/<id>.toml`（已存在退 3 `profile.exists`，`--force` 覆盖）；`fcmd doctor` 的 `profiles`
+  项会报告画像目录加载状态（坏画像 `ok:false`，不阻断 `doctor --advisory`）。
 - 字段 schema 与完整 wslman 示例见 [ADR 0039](adr/0039-configurable-repo-profiles.md)；`config.toml`
   仍只管理 `output` / `color` / `quiet` 三个全局开关（ADR 0004）。
 
-最小自定义画像示例（只给 `toolchain` 体检用）：
+最小自定义画像示例（`[detect]` 自动识别 + `toolchain` 体检）：
 
 ```toml
 # ~/.fcmd/profiles/ci.toml
 title = "CI 体检"
+[detect]
+all = ["pyproject.toml"]
+none = ["apps/desktop/src-tauri/tauri.conf.json"]
 [[tool]]
 id = "git"
 min = "2.20"

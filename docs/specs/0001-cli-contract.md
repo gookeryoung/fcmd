@@ -58,8 +58,8 @@ fcmd [全局开关] <工具> [工具参数]
 | `sysinfo` | 系统 | 收集并打印系统信息：操作系统、CPU、内存、交换区、磁盘、开机时间与工作目录（对标旧版 `sysinfo`） | P1 |
 | `cmd` | 内置 | 持久化用户命令库：`$FCMD_HOME/commands.yaml` 与 `commands/` 的 path / list / show / validate / run（进程内转派；`exec`/数据传递/条件/重试） | P1 |
 | `completions` | 内置 | 生成 shell 补全脚本 | P1 |
-| `config` | 内置 | 读写 `$FCMD_HOME/config.toml` | P1 |
-| `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、解释器 | P0 |
+| `config` | 内置 | 读写 `$FCMD_HOME/config.toml`；`config profile list/show/init` 管理 `$FCMD_HOME/profiles/` 画像 | P1 |
+| `doctor` | 内置 | 环境自检：运行形态、平台、数据目录、配置、仓库画像、解释器 | P0 |
 | `info` | 内置 | 全部工具及一句话说明，可按分类筛选（由 clap 树生成） | P0 |
 | `tools` | 内置 | 工具名称索引：一个分类一行，可按分类筛选（说明见 `info`） | P0 |
 | `schema` | 内置 | 机器可读的工具 schema：参数、默认值、可选值与子命令 | P1 |
@@ -245,6 +245,7 @@ fcmd [全局开关] <工具> [工具参数]
 
 配置优先级：CLI 参数 > 环境变量 > `$FCMD_HOME/config.toml` > 内置默认。
 `release` / `toolchain` 的仓库画像另读 `$FCMD_HOME/profiles/<id>.toml`（同名整份覆盖内置画像，ADR 0039），不接受仓库内画像文件。
+用户画像可用 `[detect]`（`all` / `any` / `none` / `package_prefix`）自动匹配，命中优先于内置三仓库布局；多个用户画像同时命中退出 3（`profile.ambiguous`），需 `--profile <id>` 显式指定。
 `--color` 未显式给出时才读取配置文件里的 `color`；`--quiet` 与配置里的 `quiet` 取或。
 
 ## 标准输入

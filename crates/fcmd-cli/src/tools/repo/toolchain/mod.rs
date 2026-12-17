@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::tools::common;
 use crate::tools::gitops;
 use crate::tools::repo_profile::{
-    ProfileCatalog, RepoProfile, ToolKind, ToolOs, ToolScope, ToolSpecDef,
+    ProfileCatalog, ToolKind, ToolOs, ToolScope, ToolSpecDef,
 };
 mod checks;
 mod manifest;
@@ -474,8 +474,8 @@ fn resolve(root: &Path, args: &ToolchainArgs, home: &Path) -> Result<Resolved, F
     let catalog = ProfileCatalog::load(home)?;
     let explicit = args.profile.trim();
     let profile = if explicit.is_empty() || explicit == "auto" {
-        match RepoProfile::detect(root) {
-            Some(detected) => catalog.get(detected.id())?,
+        match catalog.detect_auto(root)? {
+            Some(profile) => profile,
             None => {
                 let manifest = root.join("toolchain.toml");
                 if manifest.is_file() {
@@ -486,7 +486,7 @@ fn resolve(root: &Path, args: &ToolchainArgs, home: &Path) -> Result<Resolved, F
                     });
                 }
                 return Err(FcmdError::precondition(format!(
-                    "{} 既不是 fcmd、speeda 也不是 wslman 仓库，也没有 toolchain.toml；\
+                    "{} 既不是 fcmd、speeda 也不是 wslman 仓库，也没有匹配的用户画像 [detect] 或 toolchain.toml；\
                      用 `--profile <id>` 指定画像（可在 $FCMD_HOME/profiles/<id>.toml 配置），\
                      或用 `--manifest` 指定清单",
                     root.display()

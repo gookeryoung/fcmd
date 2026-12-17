@@ -14,6 +14,7 @@ mod file;
 mod formats;
 mod git;
 mod json_contract;
+mod profiles;
 mod release;
 mod rename;
 mod system;

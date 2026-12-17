@@ -3,8 +3,8 @@
 //! `release` 与 `toolchain` 共用同一份画像来源：内置 fcmd / speeda / wslman 以 TOML
 //! 资源内嵌，用户可在 `~/.fcmd/profiles/<id>.toml` 覆盖同名画像或新增自定义画像。
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Component, Path, PathBuf};
 
 use fcmd_core::FcmdError;
 use serde::Deserialize;
@@ -97,13 +97,53 @@ pub(crate) fn profiles_dir(home: &Path) -> PathBuf {
     home.join("profiles")
 }
 
+/// 内置画像的原始 TOML（`init` 导出与 `show` 回退用）。
+pub(crate) fn builtin_profile_toml(id: &str) -> Option<&'static str> {
+    match id {
+        "fcmd" => Some(BUILTIN_FCMD),
+        "speeda" => Some(BUILTIN_SPEEDA),
+        "wslman" => Some(BUILTIN_WSLMAN),
+        _ => None,
+    }
+}
+
 /// 一份仓库画像：`[release]` 与 `[[tool]]` 至少有一段；消费方按需取用。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProfileDef {
     pub id: String,
     pub title: String,
+    pub detect: Option<DetectRules>,
     pub release: Option<ReleaseProfile>,
     pub tools: Option<Vec<ToolSpecDef>>,
+}
+
+/// 画像的声明式自动识别规则（ADR 0039 P1）：路径相对仓库根。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DetectRules {
+    pub all: Vec<String>,
+    pub any: Vec<String>,
+    pub none: Vec<String>,
+    pub package_prefix: Option<PackagePrefixRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PackagePrefixRule {
+    pub path: String,
+    pub value: String,
+}
+
+impl DetectRules {
+    fn matches(&self, root: &Path) -> bool {
+        self.all.iter().all(|path| root.join(path).exists())
+            && (self.any.is_empty() || self.any.iter().any(|path| root.join(path).exists()))
+            && self.none.iter().all(|path| !root.join(path).exists())
+            && self.package_prefix.as_ref().is_none_or(|rule| {
+                std::fs::read_to_string(root.join(&rule.path))
+                    .ok()
+                    .and_then(|text| package_name(&text))
+                    .is_some_and(|name| name.starts_with(&rule.value))
+            })
+    }
 }
 
 impl ProfileDef {
@@ -252,23 +292,36 @@ pub(crate) enum ToolOs {
 #[derive(Debug, Clone)]
 pub(crate) struct ProfileCatalog {
     profiles: BTreeMap<String, ProfileDef>,
+    user_ids: BTreeSet<String>,
+}
+
+/// `config profile list` 用的一条画像摘要。
+#[derive(Debug, Clone)]
+pub(crate) struct ProfileEntry {
+    pub id: String,
+    pub title: String,
+    pub builtin: bool,
+    pub user: bool,
+    pub has_release: bool,
+    pub has_tools: bool,
+    pub has_detect: bool,
 }
 
 impl ProfileCatalog {
     /// 只加载内置画像（测试与内置快照用）。
     pub(crate) fn builtins() -> Result<Self, FcmdError> {
         let mut profiles = BTreeMap::new();
-        for (id, text) in [
-            ("fcmd", BUILTIN_FCMD),
-            ("speeda", BUILTIN_SPEEDA),
-            ("wslman", BUILTIN_WSLMAN),
-        ] {
+        for id in ["fcmd", "speeda", "wslman"] {
+            let text = builtin_profile_toml(id).expect("内置画像名单与资源一致");
             profiles.insert(
                 id.to_string(),
                 parse_profile(id, text, &format!("内置画像 {id}"))?,
             );
         }
-        Ok(Self { profiles })
+        Ok(Self {
+            profiles,
+            user_ids: BTreeSet::new(),
+        })
     }
 
     /// 加载内置画像并用 `$FCMD_HOME/profiles/<id>.toml` 覆盖；目录不存在视为无覆盖。
@@ -310,6 +363,7 @@ impl ProfileCatalog {
             })?;
             let profile = parse_profile(id, &text, &path.display().to_string())?;
             catalog.profiles.insert(id.to_string(), profile);
+            catalog.user_ids.insert(id.to_string());
         }
         Ok(catalog)
     }
@@ -329,25 +383,81 @@ impl ProfileCatalog {
         })
     }
 
-    /// 按 `--profile` 或仓库布局选画像；`auto` 等价于未指定。
+    pub(crate) fn entries(&self) -> Vec<ProfileEntry> {
+        self.profiles
+            .values()
+            .map(|profile| ProfileEntry {
+                id: profile.id.clone(),
+                title: profile.title.clone(),
+                builtin: builtin_profile_toml(&profile.id).is_some(),
+                user: self.user_ids.contains(&profile.id),
+                has_release: profile.release.is_some(),
+                has_tools: profile.tools.is_some(),
+                has_detect: profile.detect.is_some(),
+            })
+            .collect()
+    }
+
+    pub(crate) fn user_count(&self) -> usize {
+        self.user_ids.len()
+    }
+
+    pub(crate) fn is_user(&self, id: &str) -> bool {
+        self.user_ids.contains(id)
+    }
+
+    /// 自动识别：先匹配用户画像的 `[detect]`（多个命中报 `profile.ambiguous`），
+    /// 再回退内置三仓库目录布局；都不匹配返回 `None`。
+    pub(crate) fn detect_auto(&self, root: &Path) -> Result<Option<&ProfileDef>, FcmdError> {
+        let mut matched: Vec<&ProfileDef> = self
+            .profiles
+            .values()
+            .filter(|profile| {
+                self.user_ids.contains(&profile.id)
+                    && profile
+                        .detect
+                        .as_ref()
+                        .is_some_and(|rules| rules.matches(root))
+            })
+            .collect();
+        if matched.len() > 1 {
+            let ids = matched
+                .iter()
+                .map(|profile| profile.id.as_str())
+                .collect::<Vec<_>>()
+                .join(" / ");
+            return Err(FcmdError::precondition(format!(
+                "多个用户画像同时匹配 {}：[{ids}]",
+                root.display()
+            ))
+            .with_code("profile.ambiguous")
+            .with_hint("用 --profile <id> 显式指定，或收紧画像的 [detect] 规则"));
+        }
+        if let Some(profile) = matched.pop() {
+            return Ok(Some(profile));
+        }
+        match RepoProfile::detect(root) {
+            Some(detected) => Ok(Some(self.get(detected.id())?)),
+            None => Ok(None),
+        }
+    }
+
+    /// 按 `--profile` 或自动识别选画像；`auto` 等价于未指定。
     pub(crate) fn select<'a>(
         &'a self,
         root: &Path,
         explicit: Option<&str>,
     ) -> Result<&'a ProfileDef, FcmdError> {
-        let id = match explicit.filter(|id| *id != "auto") {
-            Some(id) => id.to_string(),
-            None => RepoProfile::detect(root)
-                .map(|profile| profile.id().to_string())
-                .ok_or_else(|| {
-                    FcmdError::precondition(format!(
-                        "{} 既不是 fcmd、speeda 也不是 wslman 仓库：找不到 crates/fcmd-core 或 apps/desktop/src-tauri/tauri.conf.json",
-                        root.display()
-                    ))
-                    .with_hint("用 --profile <id> 指定画像，或在 $FCMD_HOME/profiles/<id>.toml 配置自定义画像")
-                })?,
-        };
-        self.get(&id)
+        if let Some(id) = explicit.filter(|id| *id != "auto") {
+            return self.get(id);
+        }
+        self.detect_auto(root)?.ok_or_else(|| {
+            FcmdError::precondition(format!(
+                "{} 既不是 fcmd、speeda 也不是 wslman 仓库：没有用户画像 [detect] 命中，也找不到 crates/fcmd-core 或 apps/desktop/src-tauri/tauri.conf.json",
+                root.display()
+            ))
+            .with_hint("用 --profile <id> 指定画像，或在 $FCMD_HOME/profiles/<id>.toml 增加 [detect] 规则")
+        })
     }
 }
 
@@ -372,9 +482,31 @@ fn invalid_config(source: &str, detail: impl std::fmt::Display) -> FcmdError {
 struct RawProfileDoc {
     title: String,
     #[serde(default)]
+    detect: Option<RawDetect>,
+    #[serde(default)]
     release: Option<RawRelease>,
     #[serde(default, rename = "tool")]
     tools: Option<Vec<RawTool>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawDetect {
+    #[serde(default)]
+    all: Vec<String>,
+    #[serde(default)]
+    any: Vec<String>,
+    #[serde(default)]
+    none: Vec<String>,
+    #[serde(default)]
+    package_prefix: Option<RawPackagePrefix>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPackagePrefix {
+    path: String,
+    value: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -465,6 +597,10 @@ fn parse_profile(id: &str, text: &str, source: &str) -> Result<ProfileDef, FcmdE
     validate_id(id, source)?;
     let doc: RawProfileDoc = toml::from_str(text).map_err(|err| invalid_config(source, err))?;
     let title = require_non_empty(source, "title", &doc.title)?;
+    let detect = match doc.detect {
+        Some(raw) => Some(validate_detect(raw, source)?),
+        None => None,
+    };
     let release = match doc.release {
         Some(raw) => Some(validate_release(raw, source)?),
         None => None,
@@ -487,9 +623,62 @@ fn parse_profile(id: &str, text: &str, source: &str) -> Result<ProfileDef, FcmdE
     Ok(ProfileDef {
         id: id.to_string(),
         title,
+        detect,
         release,
         tools,
     })
+}
+
+fn validate_detect(raw: RawDetect, source: &str) -> Result<DetectRules, FcmdError> {
+    let validate_paths = |paths: Vec<String>, field: &str| -> Result<Vec<String>, FcmdError> {
+        paths
+            .into_iter()
+            .map(|path| validate_detect_path(&path, &format!("[detect].{field}"), source))
+            .collect()
+    };
+    let all = validate_paths(raw.all, "all")?;
+    let any = validate_paths(raw.any, "any")?;
+    let none = validate_paths(raw.none, "none")?;
+    let package_prefix = match raw.package_prefix {
+        Some(raw) => Some(PackagePrefixRule {
+            path: validate_detect_path(&raw.path, "[detect].package_prefix.path", source)?,
+            value: require_non_empty_field(source, "[detect].package_prefix.value", &raw.value)
+                .map_err(|err| invalid_config(source, err))?,
+        }),
+        None => None,
+    };
+    if all.is_empty() && any.is_empty() && none.is_empty() && package_prefix.is_none() {
+        return Err(invalid_config(
+            source,
+            "[detect] 至少需要一条规则：all / any / none / package_prefix",
+        ));
+    }
+    Ok(DetectRules {
+        all,
+        any,
+        none,
+        package_prefix,
+    })
+}
+
+fn validate_detect_path(value: &str, field: &str, source: &str) -> Result<String, FcmdError> {
+    let path =
+        require_non_empty_field(source, field, value).map_err(|err| invalid_config(source, err))?;
+    let parsed = Path::new(&path);
+    if parsed.is_absolute()
+        || parsed.components().any(|part| {
+            matches!(
+                part,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Err(invalid_config(
+            source,
+            format!("{field} 必须是仓库内相对路径：{path}"),
+        ));
+    }
+    Ok(path)
 }
 
 fn validate_release(raw: RawRelease, source: &str) -> Result<ReleaseProfile, FcmdError> {
@@ -1074,5 +1263,106 @@ plan = ["看 {notes_rel}"]
             Some("wslman-core".to_string())
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn write_profile(home: &Path, id: &str, body: &str) {
+        let dir = home.join("profiles");
+        std::fs::create_dir_all(&dir).expect("建 profiles");
+        std::fs::write(dir.join(format!("{id}.toml")), body).expect("写画像");
+    }
+
+    #[test]
+    fn detect_rules_parse_and_select_custom_profile_before_builtin() {
+        let home = temp_home("detect-custom");
+        write_profile(
+            &home,
+            "acme",
+            r#"title = "Acme 仓库"
+[detect]
+all = ["acme.flag"]
+none = ["legacy.flag"]
+[[tool]]
+id = "git"
+"#,
+        );
+        let root = temp_home("detect-root");
+        touch(&root, "acme.flag");
+        let catalog = ProfileCatalog::load(&home).expect("加载画像");
+        let selected = catalog.select(&root, None).expect("用户 detect 命中");
+        assert_eq!(selected.id, "acme");
+        assert_eq!(
+            catalog
+                .detect_auto(&root)
+                .expect("detect")
+                .map(|p| p.id.as_str()),
+            Some("acme")
+        );
+        // 用户画像优先于内置：即使根目录也像 fcmd，acme 先命中。
+        touch(&root, "crates/fcmd-core/Cargo.toml");
+        touch(&root, "pyproject.toml");
+        assert_eq!(catalog.select(&root, None).expect("用户优先").id, "acme");
+        // none 命中失败时回退内置。
+        touch(&root, "legacy.flag");
+        let selected = catalog.select(&root, None).expect("回退内置 fcmd");
+        assert_eq!(selected.id, "fcmd");
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn detect_package_prefix_and_conflict_reports_ambiguous() {
+        let home = temp_home("detect-conflict");
+        let body = r#"title = "Acme"
+[detect]
+package_prefix = { path = "crates/core/Cargo.toml", value = "acme-" }
+[[tool]]
+id = "git"
+"#;
+        write_profile(&home, "acme-a", body);
+        write_profile(&home, "acme-b", body);
+        let root = temp_home("detect-acme-root");
+        touch(&root, "crates/core/Cargo.toml");
+        std::fs::write(
+            root.join("crates/core/Cargo.toml"),
+            "[package]\nname = \"acme-core\"\n",
+        )
+        .expect("写 core");
+        let catalog = ProfileCatalog::load(&home).expect("加载画像");
+        let err = catalog.select(&root, None).expect_err("两个用户画像冲突");
+        assert_eq!(err.code(), Some("profile.ambiguous"));
+        assert_eq!(err.exit_code().as_i32(), 3);
+        let text = err.to_string();
+        assert!(text.contains("acme-a") && text.contains("acme-b"), "{text}");
+        // 显式 --profile 不受冲突影响。
+        assert_eq!(
+            catalog.select(&root, Some("acme-b")).expect("显式选择").id,
+            "acme-b"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn invalid_detect_rules_report_profile_invalid() {
+        for (name, detect) in [
+            ("empty", "[detect]\n"),
+            ("absolute", "[detect]\nall = [\"/tmp/x\"]\n"),
+            ("parent", "[detect]\nnone = [\"../x\"]\n"),
+            (
+                "empty-prefix",
+                "[detect]\npackage_prefix = { path = \"Cargo.toml\", value = \"\" }\n",
+            ),
+        ] {
+            let home = temp_home(&format!("detect-bad-{name}"));
+            write_profile(
+                &home,
+                "bad",
+                &format!("title = \"坏 detect\"\n{detect}[[tool]]\nid = \"git\"\n"),
+            );
+            let err = ProfileCatalog::load(&home).expect_err("坏 detect 必须报错");
+            assert_eq!(err.code(), Some("profile.invalid"), "{name}");
+            assert_eq!(err.exit_code().as_i32(), 3, "{name}");
+            let _ = std::fs::remove_dir_all(&home);
+        }
     }
 }

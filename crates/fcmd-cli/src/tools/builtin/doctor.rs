@@ -7,6 +7,8 @@ use clap::Args;
 use fcmd_core::{Ctx, FcmdError, Printer, ToolResult, runtime, runtime::Runtime};
 use serde::Serialize;
 
+use crate::tools::repo_profile::{ProfileCatalog, profiles_dir};
+
 pub const NAME: &str = "doctor";
 
 #[derive(Debug, Args)]
@@ -98,6 +100,25 @@ pub fn run(ctx: &Ctx, args: &DoctorArgs) -> ToolResult {
         name: "config",
         ok: config_ok,
         detail: config_detail,
+    });
+
+    // 4b. 仓库画像：只读检查 $FCMD_HOME/profiles；坏画像显式报告，不静默回退。
+    let profile_dir = profiles_dir(&ctx.home);
+    let (profiles_ok, profiles_detail) = match ProfileCatalog::load(&ctx.home) {
+        Ok(catalog) => (
+            true,
+            format!(
+                "{}（内置 3 个，用户 {} 个）",
+                profile_dir.display(),
+                catalog.user_count()
+            ),
+        ),
+        Err(err) => (false, err.to_string()),
+    };
+    checks.push(Check {
+        name: "profiles",
+        ok: profiles_ok,
+        detail: profiles_detail,
     });
 
     // 5. 解释器：只有 Python 形态才有意义，native 下不出现，避免噪音。

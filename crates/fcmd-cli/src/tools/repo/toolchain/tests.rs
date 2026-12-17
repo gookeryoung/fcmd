@@ -1,4 +1,5 @@
 use super::*;
+use crate::tools::repo_profile::RepoProfile;
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("fcmd-toolchain-{}-{name}", std::process::id()));

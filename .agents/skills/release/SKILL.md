@@ -38,7 +38,10 @@ description: 'Use to prepare an fcmd release, and to run it once the user author
 7. **画像配置**（[ADR 0039](../../../docs/adr/0039-configurable-repo-profiles.md)）：画像的版本落点、门禁命令、
    CNB 门禁 context、安装包模板 / 体积上限 / 钩子、`toolchain` 检查项不再改 Rust，写到
    `~/.fcmd/profiles/<id>.toml` 即可（同名整份覆盖内置，不做字段合并；自定义 id 用 `--profile <id>` 选择）。
-   改完先跑 `fcmd release --root <repo> --check` / `fcmd toolchain --root <repo> --advisory` 复核；
+   自定义画像可写 `[detect]`（`all` / `any` / `none` / `package_prefix`）自动识别，多个用户画像冲突会报
+   `profile.ambiguous`（退 3）；用 `fcmd config profile list` / `show <id>` 查看，`fcmd config profile init <id>`
+   导出内置画像后再改（已存在需 `--force` 才覆盖；`fcmd doctor` 会报告 `profiles` 项）。
+   改动后先跑 `fcmd release --root <repo> --check` / `fcmd toolchain --root <repo> --advisory` 复核；
    坏画像文件退 3（`profile.invalid`），未知 id 退 3（`profile.unknown`），缺对应段退 3（`profile.unsupported`）。
    完整字段见 `docs/releasing.md` §4.3；不要把个人画像提交进项目仓库。
 
