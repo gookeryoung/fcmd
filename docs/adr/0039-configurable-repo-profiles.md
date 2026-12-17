@@ -205,7 +205,7 @@ fix = "winget install --id Microsoft.VisualStudio.2022.BuildTools -e"
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/repo/release/`、`crates/fcmd-cli/src/tools/repo/toolchain/`、`crates/fcmd-cli/src/tools/repo/profiles/` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/tests.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs`、`crates/fcmd-cli/tests/cli_e2e/toolchain.rs` | 待回填 |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/repo/release/`、`crates/fcmd-cli/src/tools/repo/toolchain/`、`crates/fcmd-cli/src/tools/repo/profiles/` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/tests.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs`、`crates/fcmd-cli/tests/cli_e2e/toolchain.rs` | 3072283 |
 | P1 | 未开始 | `crates/fcmd-cli/src/tools/builtin/config.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs` | `crates/fcmd-cli/tests/cli_e2e/main.rs` | — |
 | P2 | 未开始 | `crates/fcmd-cli/src/tools/repo_profile.rs` | `crates/fcmd-cli/tests/cli_e2e/release.rs` | — |
 
