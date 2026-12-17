@@ -152,11 +152,14 @@ fn memory_from_bytes(total: u64, available: u64) -> Option<Memory> {
     })
 }
 
-fn swap_from_parts(total: u64, used: u64) -> Swap {
-    Swap {
+fn swap_from_parts(total: u64, used: u64) -> Option<Swap> {
+    if total == 0 {
+        return None;
+    }
+    Some(Swap {
         total,
         used: used.min(total),
-    }
+    })
 }
 
 #[cfg(any(windows, test))]
@@ -332,7 +335,7 @@ fn parse_windows_report(
         |(total_mb, used_mb)| {
             let total = total_mb.checked_mul(1024 * 1024)?;
             let used = used_mb.checked_mul(1024 * 1024)?;
-            Some(swap_from_parts(total, used))
+            swap_from_parts(total, used)
         },
     );
     report.disk = raw
@@ -628,9 +631,10 @@ fn collect_linux(
             .total
             .zip(info.available.or(info.free))
             .and_then(|(total, available)| memory_from_bytes(total, available));
-        report.swap = info
-            .swap_total
-            .map(|total| swap_from_parts(total, info.swap_free.unwrap_or(0)));
+        report.swap = info.swap_total.and_then(|total| {
+            let free = info.swap_free.unwrap_or(0).min(total);
+            swap_from_parts(total, total - free)
+        });
     }
     report.disk = linux_disk(cwd_path);
     if let Some(boot_unix) = std::fs::read_to_string("/proc/stat")
@@ -807,6 +811,35 @@ SwapFree:        3072000 kB
         )
         .unwrap();
         assert_eq!(memory.used, 1024 * 1024);
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    #[test]
+    fn omits_swap_when_total_is_zero() {
+        assert!(swap_from_parts(0, 0).is_none());
+        let swap = swap_from_parts(4096, 1024).expect("swap");
+        assert_eq!(swap.total, 4096);
+        assert_eq!(swap.used, 1024);
+
+        let info = parse_meminfo("MemTotal: 2048 kB\nMemAvailable: 1024 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n");
+        assert!(info.swap_total.and_then(|total| {
+            let free = info.swap_free.unwrap_or(0).min(total);
+            swap_from_parts(total, total - free)
+        }).is_none());
+
+        let text = "\
+MemTotal:       2048 kB
+MemAvailable:   1024 kB
+SwapTotal:      4096 kB
+SwapFree:       1024 kB
+";
+        let info = parse_meminfo(text);
+        let swap = info.swap_total.and_then(|total| {
+            let free = info.swap_free.unwrap_or(0).min(total);
+            swap_from_parts(total, total - free)
+        }).expect("swap");
+        assert_eq!(swap.total, 4096 * 1024);
+        assert_eq!(swap.used, 3072 * 1024);
     }
 
     #[cfg(any(target_os = "linux", test))]

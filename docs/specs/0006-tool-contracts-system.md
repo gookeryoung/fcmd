@@ -66,7 +66,7 @@ fcmd sysinfo
 
 - 文本输出第一行为 `系统信息`，其后每项一行「标签 : 值」；标签按中文显示宽度对齐。字节按 1024 进制格式化为一位小数（`B` 为整数，其余 `KB` / `MB` / `GB` / `TB` / `PB`），内存已用附带百分比。
 - 磁盘指当前工作目录所在分区 / 挂载点；工作目录文本按平台原样显示，`--json` 的 `cwd` 按 ADR 0027 使用 `/` 分隔。
-- 基础字段始终输出；内存、交换区、磁盘、开机时间属于可选分组 / 字段，采集失败时直接省略而不编造空值（旧版 `sysinfo` 的容错口径）。
+- 基础字段始终输出；内存、交换区、磁盘、开机时间属于可选分组 / 字段，采集失败或总量为 0（如容器里没有交换区）时直接省略而不编造空值（旧版 `sysinfo` 的容错口径）。
 - `--quiet` 不输出正文；`--json` 只输出一个成功信封（H5）。
 
 ### `--json` 数据
@@ -98,5 +98,5 @@ fcmd sysinfo
 ### 平台与边界
 
 - Windows：经 `fcmd_core::process` 以 `-NoProfile -NonInteractive -Command` 调用 `powershell`（缺失时回退 `pwsh`），脚本只读查询 CIM（`Win32_OperatingSystem` / `Win32_Processor` / `Win32_PageFileUsage` / `Win32_LogicalDisk`）并输出一行 UTF-8 JSON；CPU 核心数取 std 的 `available_parallelism`，开机时间取 `LastBootUpTime` 与当前系统 UTC 偏移。内存 `used = total - available`，交换区取页面文件总量 / 当前用量，磁盘取当前工作目录所在盘符。
-- Linux：读 `/etc/os-release`、`/proc/sys/kernel/osrelease`、`/proc/cpuinfo`、`/proc/meminfo`、`/proc/stat`（`btime`）；内存 `MemAvailable` 缺失时回退 `MemFree`；磁盘用 `df -k -P <cwd>`、时区偏移用 `date +%z`（均经 `fcmd_core::process`）。单个文件或命令失败只省略对应数据。
+- Linux：读 `/etc/os-release`、`/proc/sys/kernel/osrelease`、`/proc/cpuinfo`、`/proc/meminfo`、`/proc/stat`（`btime`）；内存 `MemAvailable` 缺失时回退 `MemFree`，交换区 `used = SwapTotal - SwapFree`；磁盘用 `df -k -P <cwd>`、时区偏移用 `date +%z`（均经 `fcmd_core::process`）。单个文件或命令失败只省略对应数据。
 - 零新增依赖、不用 `unsafe`、不联网（ADR 0035 D8）；外部命令不经 shell，输出按平台感知规则解码（ADR 0036）。
