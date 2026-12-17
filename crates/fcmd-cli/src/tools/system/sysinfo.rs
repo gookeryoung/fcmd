@@ -373,8 +373,8 @@ if ($root -match '^[A-Za-z]:') {
   cpu = $cpu
   memory_total_kb = $os.TotalVisibleMemorySize
   memory_free_kb = $os.FreePhysicalMemory
-  swap_total_mb = ($pf | Measure-Object -Property AllocatedBaseSize -Sum).Sum
-  swap_used_mb = ($pf | Measure-Object -Property CurrentUsage -Sum).Sum
+  swap_total_mb = if ($pf) { [int64](($pf | Measure-Object -Property AllocatedBaseSize -Sum).Sum) } else { $null }
+  swap_used_mb = if ($pf) { [int64](($pf | Measure-Object -Property CurrentUsage -Sum).Sum) } else { $null }
   disk_total = $disk.Size
   disk_free = $disk.FreeSpace
   boot_time_ms = ([DateTimeOffset]$os.LastBootUpTime).ToUnixTimeMilliseconds()
