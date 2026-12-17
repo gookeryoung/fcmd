@@ -31,17 +31,22 @@ description: 'Use to prepare an fcmd release, and to run it once the user author
 6. **wslman 等安装包画像**（[ADR 0038](../../../docs/adr/0038-release-installer-assets-and-wslman.md)）：
    `fcmd release --root <wslman> --apply` 只在 Windows（需 `pwsh`）上执行：提交后在干净树上调用
    `scripts/package.ps1` / `scripts/verify-artifacts.ps1`，等 CNB push 门禁（governance / rust / ui / audit）
-   全绿再打 tag，等 `release-check · 只读` 后把 `release/` 下的 setup、portable zip 与 `SHA256SUMS.txt`
+   全绿再打 tag，等 `release-check · 只读` 后把 `release/` 下的 setup、portable zip
+   与展开后的清单（x64 `SHA256SUMS.txt`、arm64 `SHA256SUMS-arm64.txt`，模板 `SHA256SUMS{arch_suffix}.txt`）
    幂等上传到 CNB Release 并回查（跳过 PyPI）。缺失上传、同哈希跳过、同名异哈希默认退 5
    （`release.asset-conflict`）；只有用户明确同意换包时才加 `--replace-assets`，替换后必须重传清单并回查。
-   `[release.installer] sign_manifest = true` 时上传前用 minisign 给清单生成 `.minisig` 一并上传并回查（默认关闭，需 `minisign` 与私钥）。
+   上传 / 补发摘要区分补传 / 替换 / 同哈希跳过并点名附件（如只换 setup 时直接看到替换 setup、跳过 portable）。
+   `[release.installer] sign_manifest = true` 时上传前用 minisign 给展开后的清单生成 `.minisig` 一并上传并回查（默认关闭，需 `minisign` 与私钥）。
    `--publish` 只等 tag 校验并补发，`--status` 对照本地 `release/` 与 Release。`CNB_TOKEN` 需要 Release 写权限。
 7. **画像配置**（[ADR 0039](../../../docs/adr/0039-configurable-repo-profiles.md)）：画像的版本落点、门禁命令、
    CNB 门禁 context、安装包模板 / 体积上限 / 钩子、`toolchain` 检查项不再改 Rust，写到
    `~/.fcmd/profiles/<id>.toml` 即可（同名整份覆盖内置，不做字段合并；自定义 id 用 `--profile <id>` 选择）。
-   自定义画像可写 `[detect]`（`all` / `any` / `none` / `package_prefix`）自动识别，多个用户画像冲突会报
-   `profile.ambiguous`（退 3）；用 `fcmd config profile list` / `show <id>` 查看，`fcmd config profile init <id>`
-   导出内置画像后再改（已存在需 `--force` 才覆盖；`fcmd doctor` 会报告 `profiles` 项）。
+   自定义画像可写 `[detect]`（`all` / `any` / `none` / `package_prefix`）自动识别；也可在用户画像顶层写
+   `schema_version = 2` + `repos = ["~/Dev/wslman"]` 按仓库路径映射（绝对路径或 `~/`，优先于 `[detect]`）。
+   自动识别优先级：`--profile` > 用户 `repos` > 用户 `[detect]` > 内置布局；多个用户画像冲突（repos 或 detect）会报
+   `profile.ambiguous`（退 3）；`schema_version` 缺省 1、当前最高 2，过高或旧 schema 用 `repos` 会报
+   `profile.invalid` 并提示升级 / 加 `schema_version = 2`；用 `fcmd config profile list` / `show <id>` 查看，
+   `fcmd config profile init <id>` 导出内置画像后再改（已存在需 `--force` 才覆盖；`fcmd doctor` 会报告 `profiles` 项）。
    改动后先跑 `fcmd release --root <repo> --check` / `fcmd toolchain --root <repo> --advisory` 复核；
    坏画像文件退 3（`profile.invalid`），未知 id 退 3（`profile.unknown`），缺对应段退 3（`profile.unsupported`）。
    完整字段见 `docs/releasing.md` §4.3；不要把个人画像提交进项目仓库。

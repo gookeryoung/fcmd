@@ -61,6 +61,8 @@ $FCMD_HOME/                  # 缺省 ~/.fcmd
 
 ```toml
 # ~/.fcmd/profiles/wslman.toml（文件名即画像 id）
+schema_version = 2                # 当前 schema；缺省按 1（P2 起支持 2）
+# repos = ["~/Dev/wslman"]        # 可选（需 schema_version = 2）：按仓库路径映射，优先于 [detect]
 title = "Tauri 桌面 + Windows 安装包（NSIS / 便携 zip）"
 
 [release]
@@ -108,7 +110,7 @@ names = ["wslman-core", "wslman-desktop"]
 
 [release.installer]
 dir = "release"
-manifest = "SHA256SUMS.txt"
+manifest = "SHA256SUMS{arch_suffix}.txt"
 max_size = 10485760
 max_size_contains = "-setup"
 files = [
@@ -152,7 +154,7 @@ fix = "winget install --id Microsoft.VisualStudio.2022.BuildTools -e"
 ```
 
 - `[[release.target]]` 的 `kind` 与现有 `TargetDef` 一一对应：`workspace`（`[workspace.package]`）、`package`（`[package]`）、`json`（`version` 字段）、`lock-packages`（`path` + `names` + `optional`，缺省 false）、`version-tag`（`v<version>` 文本替换）。
-- `[release.installer]` 全部现有字段一一保留，体积上限单位是字节；`files` 支持 `{version}` 与 `{arch}`。
+- `[release.installer]` 全部现有字段一一保留，体积上限单位是字节；`files` 与 `manifest` 支持 `{version}` / `{arch}` / `{arch_suffix}`（x64 后缀为空，其余 `-<arch>`，见 ADR 0038 P2）。
 - `[release.next_steps]` 三键均可省略；占位 `{notes_rel}` 替换为当前发布说明相对路径；省略时使用通用兜底提示（不再按画像 id 分支）。
 - `[[tool]]` 缺省 `kind = "cmd"`、`scope = "core"`、`os = "any"`；`kind = "cmd"` 可用 `min` / `pin`，`kind = "dir"` 需 `dir`，`kind = "env"` 无需其他字段；旧 `toolchain.toml` 的 `env = true` / `dir = "..."` 写法继续兼容并映射到对应 `kind`。
 
@@ -162,6 +164,8 @@ fix = "winget install --id Microsoft.VisualStudio.2022.BuildTools -e"
 - `fcmd toolchain --profile <id>`：参数从枚举改为字符串；`auto` 仍是自动识别，其余按画像 id 查找，未找到报 `profile.unknown`（退 3）。
 - 优先级：`toolchain --manifest` > `--profile` > 内置自动识别 > 仓库 `<root>/toolchain.toml`；`release` 为 `--profile` > 内置自动识别。
 - P1 支持画像文件内的声明式 `[detect]`：`all = [...]`（全部路径存在）/ `any = [...]`（任一存在）/ `none = [...]`（全部不存在）/ `package_prefix = { path, value }`（该 Cargo.toml 的 `[package].name` 以 `value` 开头）；`[detect]` 至少一条规则，路径必须是仓库内相对路径（拒绝绝对路径与 `..`）。用户画像 `[detect]` 命中优先于内置三仓库布局；多个用户画像同时命中报 `profile.ambiguous`（退 3，列出 id），显式 `--profile` 不受冲突影响。
+- P2 增加顶层 `repos = ["绝对路径或 ~/…"]` 按仓库路径映射画像（`~` 展开为用户目录 `USERPROFILE` / `HOME`，路径经规范化后与仓库根精确比对；`repos` 仅用户画像生效且要求 `schema_version = 2`）。自动识别优先级：显式 `--profile` > 用户 `repos` 路径映射 > 用户 `[detect]` > 内置三仓库布局；多个用户画像的 `repos` 同时命中同一路径报 `profile.ambiguous`（退 3，列出 id 并提示用 `--profile` 或收窄 `repos`）。
+- P2 schema 演进：顶层 `schema_version` 缺省按 1 处理，当前支持最高为 2（内置三画像写 `schema_version = 2`）；`0` 或 `> 2` 报 `profile.invalid`（退 3），后者提示升级 fcmd；`repos` 写在 schema 1 上报 `profile.invalid` 并提示加 `schema_version = 2`；其余 `profile.invalid` 提示用 `fcmd config profile show <id>` 对照内置示例、备份后用 `fcmd config profile init <id> --force` 重新导出。
 - 画像管理：`fcmd config profile list` / `show <id>` / `init <id> [--force]`；`init` 只导出内置画像，目标已存在默认报 `profile.exists`（退 3），`--force` 覆盖；`show` 优先展示用户覆盖文件，否则内嵌 TOML；`doctor` 新增 `profiles` 检查项（坏画像 `ok:false`）。
 
 ### 兼容与迁移
@@ -186,6 +190,7 @@ fix = "winget install --id Microsoft.VisualStudio.2022.BuildTools -e"
 | 单元 | `[[tool]]` 新 `kind` 全部映射；旧 `toolchain.toml` 兼容；profile 缺对应段报 `profile.unsupported` | `crates/fcmd-cli/src/tools/repo/toolchain/tests.rs` |
 | CLI E2E（临时 `FCMD_HOME`） | 用户 `~/.fcmd/profiles/wslman.toml` 覆盖门禁 / 安装包产物名后，`release --check` / `--status` 使用新值；自定义画像 `--profile` 在 release / toolchain 生效；坏画像退 3；无 profiles 目录时原行为不变 | `crates/fcmd-cli/tests/cli_e2e/release.rs`、`crates/fcmd-cli/tests/cli_e2e/main.rs` |
 | 单元 / CLI E2E（P1） | `[detect]` 解析与校验、用户优先内置、`package_prefix`、多用户冲突 `profile.ambiguous`；`config profile init/list/show` 导出 / 覆盖保护 / 未知 id / 坏画像；`doctor --json` 的 `profiles` 项；`[detect]` 驱动 release / toolchain 自动识别 | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/profiles.rs` |
+| 单元 / CLI E2E（P2） | `schema_version` 缺省 1 / 当前 2 / 0 与过高报 `profile.invalid` 及迁移提示；`repos` 需 schema 2、拒绝相对路径、`~` 展开；`repos` 优先于 `[detect]` 与内置布局；多画像 `repos` 冲突 `profile.ambiguous`；`config profile list` 输出 `schema_version` / `repos` | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/profiles.rs` |
 | 手动验证 | 把内置 wslman 画像导出到临时 `FCMD_HOME/profiles/wslman.toml` 后修改一条门禁 context，跑 `fcmd release --root <wslman> --check` 验证生效 | 发版前清单 |
 | 门禁 | `make doc-lint`、`make adr-check`、`make check`；P1 涉及 `config` 子命令时补 S0001 / S0005 契约 | 仓库门禁 |
 
@@ -209,11 +214,12 @@ fix = "winget install --id Microsoft.VisualStudio.2022.BuildTools -e"
 |---|---|---|---|---|
 | P0 | 已落地 | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/repo/release/`、`crates/fcmd-cli/src/tools/repo/toolchain/`、`crates/fcmd-cli/src/tools/repo/profiles/` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/tests.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs`、`crates/fcmd-cli/tests/cli_e2e/toolchain.rs` | 3072283 |
 | P1 | 已落地 | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/builtin/config.rs`、`crates/fcmd-cli/src/tools/builtin/doctor.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs` | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/profiles.rs` | 1033f77 |
-| P2 | 未开始 | `crates/fcmd-cli/src/tools/repo_profile.rs` | `crates/fcmd-cli/tests/cli_e2e/release.rs` | — |
+| P2 | 进行中 | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/builtin/config.rs`、`crates/fcmd-cli/src/tools/repo/profiles/` | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/profiles.rs` | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 / P1 已落地（`Status: Accepted`，P2 未开始）
+- 当前阶段：P0 / P1 已落地，P2 进行中（`Status: Accepted`）
 - 已完成：P0 画像 TOML schema、内嵌三画像、owned 模型、`--profile`、`next_steps` 配置化；P1 声明式 `[detect]`（`all`/`any`/`none`/`package_prefix`）与 `profile.ambiguous`、`config profile list/show/init [--force]`、`doctor` 的 `profiles` 检查、单测与 E2E、S0001 / S0005 / `docs/releasing.md` / release skill 同步
-- 下一步：P2 做按仓库路径映射画像与 schema 迁移提示；另推进 ADR 0038 P1 / P2 剩余期次
-- 已知坑：S0005 仍贴近 32 KB 上限（32741 字节），再扩契约前先拆节；画像文件同名覆盖是整份替换，覆盖内置画像时缺对应段会按 `profile.unsupported` 报错；所有测试必须用临时 `FCMD_HOME`，不能读开发机真实 `~/.fcmd`
+- 已完成 P2：画像顶层 `schema_version`（缺省 1，当前 2）与用户画像 `repos` 路径映射（绝对路径 / `~/`，`~` 展开为用户目录，规范化后精确匹配）；`detect_auto` 优先级改为用户 `repos`（冲突 `profile.ambiguous`）> 用户 `[detect]` > 内置布局；schema 过高 / 旧 schema 用 `repos` / 其它坏配置给出迁移提示；内置三画像加 `schema_version = 2`；`config profile list` JSON 增加 `schema_version` 与 `repos`，文本列表显示 `repos:N`；单测与 E2E 覆盖
+- 下一步：后续如新增 schema 字段，提升 `PROFILE_SCHEMA_VERSION` 并在 `validate_repo_paths` / `parse_profile` 加迁移分支；S0005 已贴近 32 KB 上限（32735 字节），再扩契约前先压缩或拆节
+- 已知坑：S0005 仍贴近 32 KB 上限（32735 字节），再扩契约前先拆节；画像文件同名覆盖是整份替换，覆盖内置画像时缺对应段会按 `profile.unsupported` 报错；所有测试必须用临时 `FCMD_HOME`，不能读开发机真实 `~/.fcmd`；`repos` 的 `~` 展开读 `USERPROFILE` / `HOME`，E2E 测试用绝对路径避免触碰真实用户目录

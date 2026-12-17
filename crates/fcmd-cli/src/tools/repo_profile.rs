@@ -9,6 +9,9 @@ use std::path::{Component, Path, PathBuf};
 use fcmd_core::FcmdError;
 use serde::Deserialize;
 
+/// 当前画像 schema 版本；旧文件缺 `schema_version` 按 1 处理。
+const PROFILE_SCHEMA_VERSION: u32 = 2;
+
 const BUILTIN_FCMD: &str = include_str!("repo/profiles/fcmd.toml");
 const BUILTIN_SPEEDA: &str = include_str!("repo/profiles/speeda.toml");
 const BUILTIN_WSLMAN: &str = include_str!("repo/profiles/wslman.toml");
@@ -112,6 +115,9 @@ pub(crate) fn builtin_profile_toml(id: &str) -> Option<&'static str> {
 pub(crate) struct ProfileDef {
     pub id: String,
     pub title: String,
+    pub schema_version: u32,
+    /// 按仓库绝对路径（或 `~/...`）映射到本画像；仅用户画像生效。
+    pub repos: Vec<String>,
     pub detect: Option<DetectRules>,
     pub release: Option<ReleaseProfile>,
     pub tools: Option<Vec<ToolSpecDef>>,
@@ -295,6 +301,7 @@ pub(crate) enum ToolOs {
 pub(crate) struct ProfileCatalog {
     profiles: BTreeMap<String, ProfileDef>,
     user_ids: BTreeSet<String>,
+    home: Option<PathBuf>,
 }
 
 /// `config profile list` 用的一条画像摘要。
@@ -307,6 +314,8 @@ pub(crate) struct ProfileEntry {
     pub has_release: bool,
     pub has_tools: bool,
     pub has_detect: bool,
+    pub schema_version: u32,
+    pub repos: Vec<String>,
 }
 
 impl ProfileCatalog {
@@ -323,12 +332,17 @@ impl ProfileCatalog {
         Ok(Self {
             profiles,
             user_ids: BTreeSet::new(),
+            home: None,
         })
     }
 
     /// 加载内置画像并用 `$FCMD_HOME/profiles/<id>.toml` 覆盖；目录不存在视为无覆盖。
     pub(crate) fn load(home: &Path) -> Result<Self, FcmdError> {
         let mut catalog = Self::builtins()?;
+        // `repos` 里的 `~` 指用户目录（USERPROFILE / HOME），不是 FCMD_HOME。
+        catalog.home = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from);
         let dir = profiles_dir(home);
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -396,6 +410,8 @@ impl ProfileCatalog {
                 has_release: profile.release.is_some(),
                 has_tools: profile.tools.is_some(),
                 has_detect: profile.detect.is_some(),
+                schema_version: profile.schema_version,
+                repos: profile.repos.clone(),
             })
             .collect()
     }
@@ -408,9 +424,36 @@ impl ProfileCatalog {
         self.user_ids.contains(id)
     }
 
-    /// 自动识别：先匹配用户画像的 `[detect]`（多个命中报 `profile.ambiguous`），
+    /// 自动识别：先按用户画像 `repos` 路径映射（优先于规则），再匹配用户 `[detect]`，
     /// 再回退内置三仓库目录布局；都不匹配返回 `None`。
     pub(crate) fn detect_auto(&self, root: &Path) -> Result<Option<&ProfileDef>, FcmdError> {
+        let mapped: Vec<&ProfileDef> = self
+            .profiles
+            .values()
+            .filter(|profile| {
+                self.user_ids.contains(&profile.id)
+                    && profile
+                        .repos
+                        .iter()
+                        .any(|entry| repo_path_matches(entry, self.home.as_deref(), root))
+            })
+            .collect();
+        if mapped.len() > 1 {
+            let ids = mapped
+                .iter()
+                .map(|profile| profile.id.as_str())
+                .collect::<Vec<_>>()
+                .join(" / ");
+            return Err(FcmdError::precondition(format!(
+                "多个用户画像的 repos 同时映射到仓库 {}：[{ids}]",
+                root.display()
+            ))
+            .with_code("profile.ambiguous")
+            .with_hint("用 --profile <id> 显式指定，或只在一个画像的 repos 中保留该路径"));
+        }
+        if let Some(profile) = mapped.first() {
+            return Ok(Some(*profile));
+        }
         let mut matched: Vec<&ProfileDef> = self
             .profiles
             .values()
@@ -458,9 +501,50 @@ impl ProfileCatalog {
                 "{} 既不是 fcmd、speeda 也不是 wslman 仓库：没有用户画像 [detect] 命中，也找不到 crates/fcmd-core 或 apps/desktop/src-tauri/tauri.conf.json",
                 root.display()
             ))
-            .with_hint("用 --profile <id> 指定画像，或在 $FCMD_HOME/profiles/<id>.toml 增加 [detect] 规则")
+            .with_hint("用 --profile <id> 指定画像，或在 $FCMD_HOME/profiles/<id>.toml 增加 [detect] / repos 规则")
         })
     }
+}
+
+fn expand_repo_entry(entry: &str, home: Option<&Path>) -> PathBuf {
+    let trimmed = entry.trim();
+    if trimmed == "~" {
+        return home
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from(trimmed));
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
+        return home
+            .map(|home| home.join(rest))
+            .unwrap_or_else(|| PathBuf::from(trimmed));
+    }
+    PathBuf::from(trimmed)
+}
+
+fn repo_path_matches(entry: &str, home: Option<&Path>, root: &Path) -> bool {
+    let configured = expand_repo_entry(entry, home);
+    let (Ok(configured), Ok(root)) = (
+        std::fs::canonicalize(&configured),
+        std::fs::canonicalize(root),
+    ) else {
+        return false;
+    };
+    same_repo_path(&configured, &root)
+}
+
+#[cfg(windows)]
+fn same_repo_path(a: &Path, b: &Path) -> bool {
+    a == b
+        || a.to_string_lossy()
+            .eq_ignore_ascii_case(&b.to_string_lossy())
+}
+
+#[cfg(not(windows))]
+fn same_repo_path(a: &Path, b: &Path) -> bool {
+    a == b
 }
 
 fn validate_id(id: &str, source: &str) -> Result<(), FcmdError> {
@@ -476,13 +560,23 @@ fn validate_id(id: &str, source: &str) -> Result<(), FcmdError> {
 fn invalid_config(source: &str, detail: impl std::fmt::Display) -> FcmdError {
     FcmdError::precondition(format!("画像配置无效（{source}）：{detail}"))
         .with_code("profile.invalid")
-        .with_hint("检查 $FCMD_HOME/profiles/<id>.toml 的字段名、类型与取值")
+        .with_hint(
+            "检查 $FCMD_HOME/profiles/<id>.toml 的字段名、类型与取值；可用 fcmd config profile show <id> 对照当前 schema，或在备份后用 fcmd config profile init <id> --force 重新导出",
+        )
+}
+
+fn default_profile_schema_version() -> u32 {
+    1
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawProfileDoc {
     title: String,
+    #[serde(default = "default_profile_schema_version")]
+    schema_version: u32,
+    #[serde(default)]
+    repos: Vec<String>,
     #[serde(default)]
     detect: Option<RawDetect>,
     #[serde(default)]
@@ -601,6 +695,18 @@ fn parse_profile(id: &str, text: &str, source: &str) -> Result<ProfileDef, FcmdE
     validate_id(id, source)?;
     let doc: RawProfileDoc = toml::from_str(text).map_err(|err| invalid_config(source, err))?;
     let title = require_non_empty(source, "title", &doc.title)?;
+    if doc.schema_version == 0 {
+        return Err(invalid_config(source, "schema_version 必须大于 0"));
+    }
+    if doc.schema_version > PROFILE_SCHEMA_VERSION {
+        return Err(FcmdError::precondition(format!(
+            "画像配置无效（{source}）：schema_version = {} 高于当前支持的 {PROFILE_SCHEMA_VERSION}",
+            doc.schema_version
+        ))
+        .with_code("profile.invalid")
+        .with_hint("升级 fcmd 到支持该 schema 的版本；先备份画像，可用 fcmd config profile show <id> 查看当前版本示例"));
+    }
+    let repos = validate_repo_paths(doc.repos, source, doc.schema_version)?;
     let detect = match doc.detect {
         Some(raw) => Some(validate_detect(raw, source)?),
         None => None,
@@ -627,10 +733,61 @@ fn parse_profile(id: &str, text: &str, source: &str) -> Result<ProfileDef, FcmdE
     Ok(ProfileDef {
         id: id.to_string(),
         title,
+        schema_version: doc.schema_version,
+        repos,
         detect,
         release,
         tools,
     })
+}
+
+fn validate_repo_paths(
+    repos: Vec<String>,
+    source: &str,
+    schema_version: u32,
+) -> Result<Vec<String>, FcmdError> {
+    if repos.is_empty() {
+        return Ok(Vec::new());
+    }
+    if schema_version < 2 {
+        return Err(FcmdError::precondition(format!(
+            "画像配置无效（{source}）：repos 需要 schema_version = 2"
+        ))
+        .with_code("profile.invalid")
+        .with_hint("在画像顶层加 schema_version = 2 后重试；可用 fcmd config profile init fcmd --force 对照当前示例"));
+    }
+    let mut out = Vec::with_capacity(repos.len());
+    for entry in repos {
+        let trimmed = entry.trim();
+        if trimmed.is_empty() {
+            return Err(invalid_config(source, "repos 含有空路径"));
+        }
+        if !is_repo_path_syntax(trimmed) {
+            return Err(invalid_config(
+                source,
+                format!("repos 路径必须是绝对路径或 ~/ 开头：{trimmed}"),
+            ));
+        }
+        out.push(trimmed.to_string());
+    }
+    Ok(out)
+}
+
+fn is_repo_path_syntax(value: &str) -> bool {
+    if value == "~"
+        || value.starts_with("~/")
+        || value.starts_with("~\\")
+        || value.starts_with('/')
+        || Path::new(value).is_absolute()
+    {
+        return true;
+    }
+    // 允许 Windows 盘符绝对路径跨平台书写（如 F:/Dev/wslman）。
+    let bytes = value.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\')
 }
 
 fn validate_detect(raw: RawDetect, source: &str) -> Result<DetectRules, FcmdError> {
@@ -1136,7 +1293,7 @@ mod tests {
         assert_eq!(release.tag_gates, vec!["release-check · 只读"]);
         let installer = release.installer.as_ref().expect("wslman installer");
         assert_eq!(installer.dir, "release");
-        assert_eq!(installer.manifest, "SHA256SUMS.txt");
+        assert_eq!(installer.manifest, "SHA256SUMS{arch_suffix}.txt");
         assert_eq!(installer.max_size, 10 * 1024 * 1024);
         assert_eq!(installer.max_size_contains, "-setup");
         assert_eq!(
@@ -1402,5 +1559,145 @@ sign_manifest = true
             .and_then(|release| release.installer)
             .expect("installer");
         assert!(installer.sign_manifest);
+    }
+
+    #[test]
+    fn schema_version_and_repos_validate_with_migration_hints() {
+        let legacy = parse_profile(
+            "legacy",
+            "title = \"旧画像\"\n[[tool]]\nid = \"git\"\n",
+            "legacy.toml",
+        )
+        .expect("缺省 schema_version 按 1");
+        assert_eq!(legacy.schema_version, 1);
+        assert!(legacy.repos.is_empty());
+
+        let current = parse_profile(
+            "current",
+            "schema_version = 2\ntitle = \"新画像\"\nrepos = [\"/abs/repo\", \"~/work/repo\"]\n[[tool]]\nid = \"git\"\n",
+            "current.toml",
+        )
+        .expect("schema_version 2 + repos");
+        assert_eq!(current.schema_version, 2);
+        assert_eq!(current.repos, vec!["/abs/repo", "~/work/repo"]);
+
+        let err = parse_profile(
+            "old-repos",
+            "title = \"旧 schema 用 repos\"\nrepos = [\"/abs/repo\"]\n[[tool]]\nid = \"git\"\n",
+            "old.toml",
+        )
+        .expect_err("schema 1 不允许 repos");
+        assert_eq!(err.code(), Some("profile.invalid"));
+        assert!(err.to_string().contains("schema_version = 2"), "{err}");
+        assert!(err.hint().unwrap_or("").contains("profile init"), "{err}");
+
+        let err = parse_profile(
+            "future",
+            "schema_version = 99\ntitle = \"未来 schema\"\n[[tool]]\nid = \"git\"\n",
+            "future.toml",
+        )
+        .expect_err("未来 schema 必须拒绝");
+        assert_eq!(err.code(), Some("profile.invalid"));
+        assert!(err.hint().unwrap_or("").contains("升级 fcmd"), "{err}");
+
+        let err = parse_profile(
+            "zero",
+            "schema_version = 0\ntitle = \"零 schema\"\n[[tool]]\nid = \"git\"\n",
+            "zero.toml",
+        )
+        .expect_err("schema 0 非法");
+        assert_eq!(err.code(), Some("profile.invalid"));
+
+        for bad in ["relative/path", "./repo"] {
+            let err = parse_profile(
+                "bad-repo",
+                &format!(
+                    "schema_version = 2\ntitle = \"坏路径\"\nrepos = [\"{bad}\"]\n[[tool]]\nid = \"git\"\n"
+                ),
+                "bad.toml",
+            )
+            .expect_err("相对路径必须拒绝");
+            assert_eq!(err.code(), Some("profile.invalid"), "{bad}");
+            assert!(err.to_string().contains(bad), "{err}");
+        }
+    }
+
+    #[test]
+    fn repos_mapping_wins_over_detect_and_conflicts_are_ambiguous() {
+        let home = temp_home("repos-home");
+        let root = home.join("work/acme");
+        std::fs::create_dir_all(&root).expect("建仓库目录");
+        touch(&root, "marker.flag");
+        let root_slash = root.to_string_lossy().replace('\\', "/");
+        write_profile(
+            &home,
+            "acme-path",
+            &format!(
+                "schema_version = 2\ntitle = \"Acme 路径映射\"\nrepos = [\"{root_slash}\"]\n[[tool]]\nid = \"git\"\n"
+            ),
+        );
+        write_profile(
+            &home,
+            "acme-detect",
+            "title = \"Acme 规则\"\n[detect]\nall = [\"marker.flag\"]\n[[tool]]\nid = \"git\"\n",
+        );
+        let catalog = ProfileCatalog::load(&home).expect("加载画像");
+        let selected = catalog.select(&root, None).expect("路径映射命中");
+        assert_eq!(selected.id, "acme-path", "repos 应优先于 [detect]");
+
+        // 第二个画像声明同一路径 -> repos 冲突按 profile.ambiguous 处理。
+        write_profile(
+            &home,
+            "acme-path-b",
+            &format!(
+                "schema_version = 2\ntitle = \"Acme 路径映射 B\"\nrepos = [\"{root_slash}\"]\n[[tool]]\nid = \"git\"\n"
+            ),
+        );
+        let catalog = ProfileCatalog::load(&home).expect("加载画像");
+        let err = catalog.select(&root, None).expect_err("repos 冲突");
+        assert_eq!(err.code(), Some("profile.ambiguous"));
+        let text = err.to_string();
+        assert!(
+            text.contains("acme-path") && text.contains("acme-path-b"),
+            "{text}"
+        );
+        // 显式 --profile 不受冲突影响。
+        assert_eq!(
+            catalog
+                .select(&root, Some("acme-detect"))
+                .expect("显式选择")
+                .id,
+            "acme-detect"
+        );
+
+        // 不存在的路径不参与匹配，回退 [detect]。
+        let other = temp_home("repos-other");
+        touch(&other, "marker.flag");
+        let _ = std::fs::remove_file(home.join("profiles/acme-path-b.toml"));
+        let _ = std::fs::remove_file(home.join("profiles/acme-path.toml"));
+        let catalog2 = ProfileCatalog::load(&home).expect("加载画像");
+        assert_eq!(
+            catalog2.select(&other, None).expect("detect 回退").id,
+            "acme-detect"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn repo_path_expands_tilde_against_user_home() {
+        let home = Path::new("/home/tester");
+        assert_eq!(
+            expand_repo_entry("~/Dev/wslman", Some(home)),
+            PathBuf::from("/home/tester/Dev/wslman")
+        );
+        assert_eq!(
+            expand_repo_entry("~/Dev/wslman", None),
+            PathBuf::from("~/Dev/wslman")
+        );
+        assert_eq!(
+            expand_repo_entry("/abs/repo", Some(home)),
+            PathBuf::from("/abs/repo")
+        );
     }
 }

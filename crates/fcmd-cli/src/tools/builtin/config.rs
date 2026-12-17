@@ -128,6 +128,8 @@ struct ProfileItem {
     release: bool,
     tools: bool,
     detect: bool,
+    schema_version: u32,
+    repos: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -272,6 +274,8 @@ fn run_profile(ctx: &Ctx, printer: &Printer, command: &ProfileCommand) -> ToolRe
                     release: entry.has_release,
                     tools: entry.has_tools,
                     detect: entry.has_detect,
+                    schema_version: entry.schema_version,
+                    repos: entry.repos.clone(),
                 })
                 .collect::<Vec<_>>();
             if printer.is_json() {
@@ -295,13 +299,16 @@ fn run_profile(ctx: &Ctx, printer: &Printer, command: &ProfileCommand) -> ToolRe
                     };
                     let mut sections = Vec::new();
                     if item.release {
-                        sections.push("release");
+                        sections.push("release".to_string());
                     }
                     if item.tools {
-                        sections.push("tool");
+                        sections.push("tool".to_string());
                     }
                     if item.detect {
-                        sections.push("detect");
+                        sections.push("detect".to_string());
+                    }
+                    if !item.repos.is_empty() {
+                        sections.push(format!("repos:{}", item.repos.len()));
                     }
                     printer.line(format!(
                         "  {:<10} {:<4} [{:<15}] {}",

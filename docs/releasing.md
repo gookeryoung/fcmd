@@ -274,9 +274,9 @@ fcmd release --root F:\Dev\wslman --status    # 本地 release/ 与 CNB Release 
 ```
 
 - **顺序与同源**：4 个版本落点（`Cargo.toml`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/package.json`、`apps/desktop/src-tauri/tauri.conf.json`）与两份 `Cargo.lock` 同步后提交；`package` / `artifacts` 在已提交的干净树上调用 `scripts/package.ps1` 与 `scripts/verify-artifacts.ps1`（构建 / 自检规则的唯一真源），构建窗口内 HEAD 或工作树变化就拒绝打 tag；`release/` 必须在 `.gitignore` 里。
-- **产物校验**：上传前校验 `release/` 里 `WSLMan_<ver>_<arch>-setup.exe`（≤ 10 MiB）、`WSLMan_<ver>_<arch>-portable.zip` 与 `SHA256SUMS.txt` 齐全、清单恰好覆盖期望文件且哈希与字节一致；缺失退 3（`release.artifact-missing`），不符退 5（`release.artifact-mismatch`）。
-- **幂等上传（冗余发布）**：与 Release 已有附件的 SHA256 比对——缺失 → 上传；同名同哈希 → 跳过（重跑 no-op）；同名异哈希 → 默认 `release.asset-conflict` 退 5，只有显式 `--replace-assets` 才替换；`SHA256SUMS.txt` 最后上传；上传后重列附件并下载回算 SHA256 回查。Release 不存在时自动创建（草稿上传完再发布）。需要 `CNB_TOKEN` 具备 Release 写权限与 `curl`。
-- **可选清单签名**：在画像 `[release.installer]` 写 `sign_manifest = true` 后，上传前用 `minisign` 给 `SHA256SUMS.txt` 生成 `SHA256SUMS.txt.minisig`（附加在清单后上传并回查）；需要 `minisign` 命令与 `MINISIGN_SECRET_KEY`（或 `~/.fcmd-release/minisign.key`）。清单字节未变且远端已有签名时沿用远端签名，避免 minisign 时间戳导致重跑冲突；默认关闭。
+- **产物校验**：上传前校验 `release/` 里 `WSLMan_<ver>_<arch>-setup.exe`（≤ 10 MiB）、`WSLMan_<ver>_<arch>-portable.zip` 与清单齐全、清单恰好覆盖期望文件且哈希与字节一致；缺失退 3（`release.artifact-missing`），不符退 5（`release.artifact-mismatch`）。`files` 与 `manifest` 支持 `{version}` / `{arch}` / `{arch_suffix}` 占位：`{arch_suffix}` 在 x64 为空、其余架构为 `-<arch>`；内置 wslman 清单 `SHA256SUMS{arch_suffix}.txt` 因此展开为 x64 `SHA256SUMS.txt`、arm64 `SHA256SUMS-arm64.txt`（与 arm64 独立命名规则对齐，wslman 打包脚本需同步产出独立清单）。
+- **幂等上传（冗余发布）**：与 Release 已有附件的 SHA256 比对——缺失 → 上传；同名同哈希 → 跳过（重跑 no-op）；同名异哈希 → 默认 `release.asset-conflict` 退 5，只有显式 `--replace-assets` 才替换；清单最后上传；上传后重列附件并下载回算 SHA256 回查。输出按「补传 / 替换 / 同哈希跳过」分别计数并点名附件，例如只换 setup 时显示「替换 1 个（…setup.exe）；跳过 1 个同哈希（…portable.zip）」，全部一致时显示「全部跳过：N 个附件哈希一致（…）」。Release 不存在时自动创建（草稿上传完再发布）。需要 `CNB_TOKEN` 具备 Release 写权限与 `curl`。
+- **可选清单签名**：在画像 `[release.installer]` 写 `sign_manifest = true` 后，上传前用 `minisign` 给展开后的清单（x64 为 `SHA256SUMS.txt`，arm64 为 `SHA256SUMS-arm64.txt`）生成 `<manifest>.minisig`（附加在清单后上传并回查）；需要 `minisign` 命令与 `MINISIGN_SECRET_KEY`（或 `~/.fcmd-release/minisign.key`）。清单字节未变且远端已有签名时沿用远端签名，避免 minisign 时间戳导致重跑冲突；默认关闭。
 - **门禁 context**：默认内置画像的 push 门禁为 `governance · 文档 / ADR / 约束`、`rust · fmt / clippy / test`、`ui · svelte-check / build / 体积`、`audit · 依赖漏洞（OSV）`，tag 门禁为 `release-check · 只读`；可在 `~/.fcmd/profiles/wslman.toml` 整份覆盖（见 §4.3）。
 - **人工卡点**：打 tag、建 Release 仍须当轮授权；安装 / 卸载冒烟仍由人工在真实 Windows 上完成。
 - **已知风险**：CNB 写接口与上述中文 context 首次真跑需实测；接口集中在 `release/cnb.rs`，失败会带 HTTP 状态与 context 名；非 Windows 上 `--apply` 在预检直接退 3。
@@ -291,11 +291,13 @@ fcmd release --root F:\Dev\wslman --status    # 本地 release/ 与 CNB Release 
   `release` 用新配置，`toolchain` 会报 `profile.unsupported`（退 3）；需要两边都用就同时写两段。
 - 自定义画像可加声明式 `[detect]` 自动识别（`all` 全存在、`any` 任一存在、`none` 全不存在、
   `package_prefix = { path, value }` 要求 Cargo 包名以 `value` 开头；路径必须是仓库内相对路径）。
-  用户画像命中优先于内置三仓库布局；多个用户画像同时命中报 `profile.ambiguous`（退 3），用 `--profile <id>` 显式指定。
+  也可写顶层 `schema_version = 2` + `repos = ["~/Dev/wslman", "F:/Dev/other"]` 按仓库路径映射（绝对路径或 `~/`，`~` 指用户目录）；
+  `repos` 只对用户画像生效且需要 `schema_version = 2`。自动识别优先级：显式 `--profile` > 用户 `repos` 路径映射（优先于 `[detect]`，多个画像映射同一路径报 `profile.ambiguous`）> 用户 `[detect]` > 内置三仓库布局；多个用户画像同时命中报 `profile.ambiguous`（退 3）。
 - 也可以用 `fcmd release --profile <id>` / `fcmd toolchain --profile <id>` 显式选择（`auto` 或省略按上述规则自动识别）。
-- 解析 / 校验失败退 3（`profile.invalid`，消息带文件路径），未知 id 退 3（`profile.unknown`），
+- 画像顶层 `schema_version` 缺省按 1 处理，当前内置画像与最新支持版本均为 2：`0` 或高于当前支持版本报 `profile.invalid`；后者提示升级 fcmd（`schema_version` 过高通常说明画像来自更新版本）。用 `repos` 但 `schema_version < 2` 同样报 `profile.invalid` 并提示加 `schema_version = 2`。
+- 解析 / 校验失败退 3（`profile.invalid`，消息带文件路径与迁移提示：可用 `fcmd config profile show <id>` 对照内置示例，备份后用 `fcmd config profile init <id> --force` 重新导出），未知 id 退 3（`profile.unknown`），
   缺消费段退 3（`profile.unsupported`），冲突退 3（`profile.ambiguous`）；坏画像文件不会静默回退内置。
-- 发现与导出：`fcmd config profile list` 列出内置 / 用户 / 覆盖画像与所含段；`fcmd config profile show <id>`
+- 发现与导出：`fcmd config profile list` 列出内置 / 用户 / 覆盖画像与所含段（JSON 含 `schema_version` 与 `repos`）；`fcmd config profile show <id>`
   输出生效 TOML（用户覆盖读文件，否则内置）；`fcmd config profile init <id>` 把内置画像导出到
   `~/.fcmd/profiles/<id>.toml`（已存在退 3 `profile.exists`，`--force` 覆盖）；`fcmd doctor` 的 `profiles`
   项会报告画像目录加载状态（坏画像 `ok:false`，不阻断 `doctor --advisory`）。
@@ -307,7 +309,9 @@ fcmd release --root F:\Dev\wslman --status    # 本地 release/ 与 CNB Release 
 
 ```toml
 # ~/.fcmd/profiles/ci.toml
+schema_version = 2
 title = "CI 体检"
+# repos = ["~/work/myrepo"]      # 可选：按仓库路径映射，优先于 [detect]
 [detect]
 all = ["pyproject.toml"]
 none = ["apps/desktop/src-tauri/tauri.conf.json"]

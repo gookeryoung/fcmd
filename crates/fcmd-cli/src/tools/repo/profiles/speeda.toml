@@ -1,3 +1,4 @@
+schema_version = 2
 title = "Tauri 桌面 + OCI Windows 制品"
 
 [release]

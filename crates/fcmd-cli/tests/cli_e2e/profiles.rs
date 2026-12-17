@@ -11,6 +11,8 @@ fn config_profile_init_list_and_show_roundtrip() {
     let path = home.join("profiles/wslman.toml");
     let exported = std::fs::read_to_string(&path).expect("wslman.toml 应被导出");
     assert!(exported.contains("[release.installer]"));
+    assert!(exported.contains("schema_version = 2"));
+    assert!(exported.contains("SHA256SUMS{arch_suffix}.txt"));
     assert!(exported.contains("WSLMan_{version}_{arch}-setup.exe"));
 
     // 已存在默认拒绝覆盖。
@@ -58,6 +60,8 @@ fn config_profile_init_list_and_show_roundtrip() {
     assert_eq!(wslman["user"], true);
     assert_eq!(wslman["release"], true);
     assert_eq!(wslman["tools"], true);
+    assert_eq!(wslman["schema_version"], 2);
+    assert_eq!(wslman["repos"], serde_json::json!([]));
     assert_eq!(wslman["title"], "改过的 wslman");
     let fcmd = profiles
         .iter()
@@ -216,4 +220,116 @@ kind = "cmd"
     );
     assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
     assert_eq!(parse_json(&stdout)["data"]["project"], "acme-b");
+}
+
+#[test]
+fn repos_path_mapping_wins_over_detect_and_reports_ambiguous_and_schema_errors() {
+    let home = temp_home("profile-repos");
+    let root = release_fixture("profile-repos");
+    std::fs::write(root.join("acme.marker"), "1").expect("写 marker");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let root_slash = root.to_string_lossy().replace('\\', "/");
+    std::fs::create_dir_all(home.join("profiles")).expect("建 profiles");
+    let release_section = r#"[release]
+gates = []
+push_gates = []
+tag_gates = []
+publishes_pypi = false
+tag_supported = false
+[[release.target]]
+kind = "workspace"
+path = "Cargo.toml"
+[[tool]]
+id = "git"
+kind = "cmd"
+"#;
+    std::fs::write(
+        home.join("profiles/acme-detect.toml"),
+        format!("title = \"Acme 规则\"\n[detect]\nall = [\"acme.marker\"]\n{release_section}"),
+    )
+    .expect("写 detect 画像");
+    let repos_profile = format!(
+        "schema_version = 2\ntitle = \"Acme 路径映射\"\nrepos = [\"{root_slash}\"]\n{release_section}"
+    );
+    std::fs::write(home.join("profiles/acme-repo.toml"), &repos_profile).expect("写 repos 画像");
+
+    let (code, stdout, stderr) = run_in(
+        &home,
+        &["release", "--root", root_text, "--check", "--json"],
+    );
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+    assert_eq!(
+        parse_json(&stdout)["data"]["project"],
+        "acme-repo",
+        "repos 路径映射应优先于 [detect]"
+    );
+
+    // 第二个画像声明同一路径：报 profile.ambiguous；显式 --profile 仍可用。
+    std::fs::write(home.join("profiles/acme-repo-b.toml"), &repos_profile).expect("写冲突画像");
+    let (code, stdout, _) = run_in(
+        &home,
+        &["release", "--root", root_text, "--check", "--json"],
+    );
+    assert_eq!(code, 3);
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["code"], "profile.ambiguous");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("repos"),
+        "{value}"
+    );
+    let (code, stdout, stderr) = run_in(
+        &home,
+        &[
+            "release",
+            "--root",
+            root_text,
+            "--profile",
+            "acme-detect",
+            "--check",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "stderr：{stderr}\nstdout：{stdout}");
+    assert_eq!(parse_json(&stdout)["data"]["project"], "acme-detect");
+    let _ = std::fs::remove_file(home.join("profiles/acme-repo-b.toml"));
+
+    // schema 1 写 repos：提示加 schema_version = 2 与 profile init --force。
+    std::fs::write(
+        home.join("profiles/acme-repo.toml"),
+        format!("title = \"旧 schema 写 repos\"\nrepos = [\"{root_slash}\"]\n{release_section}"),
+    )
+    .expect("写旧 schema 画像");
+    let (code, stdout, _) = run_in(&home, &["config", "profile", "list", "--json"]);
+    assert_eq!(code, 3);
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["code"], "profile.invalid");
+    assert!(
+        value["error"]["hint"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("profile init"),
+        "{value}"
+    );
+
+    // 未来 schema：提示升级 fcmd。
+    std::fs::write(
+        home.join("profiles/acme-repo.toml"),
+        format!("schema_version = 99\ntitle = \"未来 schema\"\n{release_section}"),
+    )
+    .expect("写未来 schema 画像");
+    let (code, stdout, _) = run_in(&home, &["config", "profile", "list", "--json"]);
+    assert_eq!(code, 3);
+    let value = parse_json(&stdout);
+    assert_eq!(value["error"]["code"], "profile.invalid");
+    assert!(
+        value["error"]["hint"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("升级 fcmd"),
+        "{value}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
 }
