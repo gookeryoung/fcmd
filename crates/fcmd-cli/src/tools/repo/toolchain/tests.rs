@@ -72,7 +72,7 @@ fn unknown_layout_is_not_detected() {
 
 #[test]
 fn spec_ids_are_unique_and_have_fixes() {
-    for profile in [&FCMD_PROFILE, &SPEEDA_PROFILE] {
+    for profile in [&FCMD_PROFILE, &SPEEDA_PROFILE, &WSLMAN_PROFILE] {
         let mut seen = std::collections::BTreeSet::new();
         for spec in profile.specs {
             assert!(!spec.id.is_empty());

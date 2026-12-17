@@ -28,10 +28,18 @@ description: 'Use to prepare an fcmd release, and to run it once the user author
    `fcmd release --publish`；缺任一前置条件会在预检直接报错（不再静默跳过）。最后回填
    `docs/releases/`、ADR 落地状态与 S0002；迁移后的首个版本在真实 Windows 上复核一次
    `make wheel-smoke` / `installer-smoke`。
+6. **wslman 等安装包画像**（[ADR 0038](../../../docs/adr/0038-release-installer-assets-and-wslman.md)）：
+   `fcmd release --root <wslman> --apply` 只在 Windows（需 `pwsh`）上执行：提交后在干净树上调用
+   `scripts/package.ps1` / `scripts/verify-artifacts.ps1`，等 CNB push 门禁（governance / rust / ui / audit）
+   全绿再打 tag，等 `release-check · 只读` 后把 `release/` 下的 setup、portable zip 与 `SHA256SUMS.txt`
+   幂等上传到 CNB Release 并回查（跳过 PyPI）。缺失上传、同哈希跳过、同名异哈希默认退 5
+   （`release.asset-conflict`）；只有用户明确同意换包时才加 `--replace-assets`，替换后必须重传清单并回查。
+   `--publish` 只等 tag 校验并补发，`--status` 对照本地 `release/` 与 Release。`CNB_TOKEN` 需要 Release 写权限。
 
 ## 人工卡点
 
 - **打 tag、建 Release、发布 PyPI 须用户当轮明确授权**；未授权一律不执行。
+- **`--replace-assets` 须用户当轮明确授权**（覆盖已发布同名附件的字节）；默认只做幂等补发。
 - 不改发行名 / console script / 签名流程。
 - 版本号只通过 `make bump` 修改，不手改任一 crate 的 `Cargo.toml`。
 

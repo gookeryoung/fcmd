@@ -302,18 +302,6 @@ impl PipelineKind {
         }
     }
 
-    pub(super) fn names(self) -> &'static [&'static str] {
-        match self {
-            Self::Push => &["ci-governance", "ci-static", "ci-test", "ci-python"],
-            Self::Tag => &[
-                "release-linux",
-                "release-aarch64",
-                "release-musllinux",
-                "release-windows",
-            ],
-        }
-    }
-
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Push => "push 门禁",
@@ -354,10 +342,14 @@ fn status_name(context: &str) -> Option<&str> {
 
 /// 把一次 commit-statuses 返回归类成「全绿 / 还在跑 / 有失败」。
 /// 匹配按 `cnb/push/pipeline-N(ci-test)` 里的括号名做，不依赖流水线序号。
-pub(super) fn gate_state(statuses: &[serde_json::Value], kind: PipelineKind) -> GateState {
+pub(super) fn gate_state(
+    statuses: &[serde_json::Value],
+    kind: PipelineKind,
+    names: &[&str],
+) -> GateState {
     let mut pending = Vec::new();
     let mut failed = Vec::new();
-    for name in kind.names() {
+    for name in names {
         // 同一 context 若返回多条，取 updated_at 最新的一条。
         let mut matched: Option<(String, String, String)> = None;
         for item in statuses {
@@ -414,6 +406,7 @@ pub(super) fn wait_pipeline_gate(
     cnb: &CnbContext,
     sha: &str,
     kind: PipelineKind,
+    names: &[&str],
     timeout_secs: u64,
     printer: &Printer,
 ) -> Result<(), FcmdError> {
@@ -430,7 +423,7 @@ pub(super) fn wait_pipeline_gate(
     printer.ok(format!(
         "等待 CNB {}：{}（提交 {short}）",
         kind.label(),
-        kind.names().join(" / ")
+        names.join(" / ")
     ));
     let mut last_pending: Option<Vec<String>> = None;
     loop {
@@ -441,7 +434,7 @@ pub(super) fn wait_pipeline_gate(
             )));
         }
         let statuses = value.as_array().cloned().unwrap_or_default();
-        match gate_state(&statuses, kind) {
+        match gate_state(&statuses, kind, names) {
             GateState::Passed => {
                 printer.ok(format!("CNB {}全绿", kind.label()));
                 return Ok(());
@@ -533,6 +526,173 @@ pub(super) fn download_asset(
     };
     fs::write(dest, &body)
         .map_err(|err| FcmdError::failure(format!("写不了 {}：{err}", dest.display())))?;
+    Ok(())
+}
+
+/// 查询 tag 对应的 Release；404 返回 `None`（还没建）。
+pub(super) fn fetch_release(
+    root: &Path,
+    cnb: &CnbContext,
+    tag: &str,
+) -> Result<Option<serde_json::Value>, FcmdError> {
+    let token = cnb
+        .token
+        .as_deref()
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+    let url = format!("{}/{}/-/releases/tags/{}", cnb.api, cnb.slug, tag);
+    let (status, value) = http_json(root, "GET", &url, Some(token), None)?;
+    match status {
+        200 => Ok(Some(value)),
+        404 => Ok(None),
+        other => Err(FcmdError::failure(format!(
+            "读 CNB Release 失败：HTTP {other}"
+        ))),
+    }
+}
+
+pub(super) fn release_id(release: &serde_json::Value) -> Option<String> {
+    match &release["id"] {
+        serde_json::Value::String(id) if !id.is_empty() => Some(id.clone()),
+        serde_json::Value::Number(id) => Some(id.to_string()),
+        _ => None,
+    }
+}
+
+/// 取已有 Release；不存在则以草稿创建（上传完再 PATCH 发布）。返回 `(release, created)`。
+pub(super) fn ensure_release(
+    root: &Path,
+    cnb: &CnbContext,
+    tag: &str,
+    name: &str,
+    body: &str,
+) -> Result<(serde_json::Value, bool), FcmdError> {
+    let token = cnb
+        .token
+        .as_deref()
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+    if let Some(release) = fetch_release(root, cnb, tag)? {
+        return Ok((release, false));
+    }
+    let url = format!("{}/{}/-/releases", cnb.api, cnb.slug);
+    let payload = serde_json::json!({
+        "tag_name": tag,
+        "target_commitish": DEFAULT_BRANCH,
+        "name": name,
+        "body": body,
+        "draft": true,
+        "prerelease": false,
+        "make_latest": "true",
+    });
+    let (status, value) = http_json(root, "POST", &url, Some(token), Some(&payload))?;
+    if !(200..300).contains(&status) || release_id(&value).is_none() {
+        return Err(FcmdError::failure(format!(
+            "创建 CNB Release {tag} 失败：HTTP {status}"
+        ))
+        .with_code("release.upload-failed"));
+    }
+    Ok((value, true))
+}
+
+/// 上传单个附件：申请上传地址 → PUT 文件（不带令牌）→ POST 确认。
+pub(super) fn upload_release_asset(
+    root: &Path,
+    cnb: &CnbContext,
+    release: &serde_json::Value,
+    path: &Path,
+) -> Result<(), FcmdError> {
+    let token = cnb
+        .token
+        .as_deref()
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+    let id = release_id(release)
+        .ok_or_else(|| FcmdError::failure("CNB Release 缺少 id").with_code("release.upload-failed"))?;
+    let name = file_label(path);
+    let size = fs::metadata(path)
+        .map_err(|err| FcmdError::failure(format!("读不了 {}：{err}", path.display())))?
+        .len();
+    let url = format!(
+        "{}/{}/-/releases/{id}/asset-upload-url",
+        cnb.api, cnb.slug
+    );
+    let payload = serde_json::json!({
+        "asset_name": name,
+        "size": size,
+        "overwrite": true,
+        "ttl": 0,
+    });
+    let (status, value) = http_json(root, "POST", &url, Some(token), Some(&payload))?;
+    if !(200..300).contains(&status) {
+        return Err(FcmdError::failure(format!(
+            "申请上传地址失败（{name}）：HTTP {status}"
+        ))
+        .with_code("release.upload-failed"));
+    }
+    let upload_url = value["upload_url"].as_str().unwrap_or_default();
+    let verify_url = value["verify_url"].as_str().unwrap_or_default();
+    if upload_url.is_empty() || verify_url.is_empty() {
+        return Err(FcmdError::failure(format!(
+            "CNB 没有返回 {name} 的上传地址"
+        ))
+        .with_code("release.upload-failed"));
+    }
+    // 预签名上传地址不带令牌：与下载 302 同理，自定义 Authorization 头不能外带。
+    let (status, _, _) = http_request_full(root, "PUT", upload_url, None, None, Some(path))?;
+    if !(200..300).contains(&status) {
+        return Err(FcmdError::failure(format!(
+            "上传 {name} 失败：HTTP {status}"
+        ))
+        .with_code("release.upload-failed"));
+    }
+    let verify = if verify_url.starts_with("http://") || verify_url.starts_with("https://") {
+        verify_url.to_string()
+    } else {
+        format!(
+            "{}/{}",
+            cnb.api.trim_end_matches('/'),
+            verify_url.trim_start_matches('/')
+        )
+    };
+    let separator = if verify.contains('?') { '&' } else { '?' };
+    let verify = format!("{verify}{separator}ttl=0");
+    let (status, _) = http_json(root, "POST", &verify, Some(token), None)?;
+    if !(200..300).contains(&status) {
+        return Err(FcmdError::failure(format!(
+            "确认上传 {name} 失败：HTTP {status}"
+        ))
+        .with_code("release.upload-failed"));
+    }
+    Ok(())
+}
+
+/// 上传完成后把草稿 Release 发布出去（已存在的 Release 不动）。
+pub(super) fn publish_release(
+    root: &Path,
+    cnb: &CnbContext,
+    release: &serde_json::Value,
+    name: &str,
+    body: &str,
+) -> Result<(), FcmdError> {
+    let token = cnb
+        .token
+        .as_deref()
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+    let id = release_id(release)
+        .ok_or_else(|| FcmdError::failure("CNB Release 缺少 id").with_code("release.upload-failed"))?;
+    let url = format!("{}/{}/-/releases/{id}", cnb.api, cnb.slug);
+    let payload = serde_json::json!({
+        "name": name,
+        "body": body,
+        "draft": false,
+        "prerelease": false,
+        "make_latest": "true",
+    });
+    let (status, _) = http_json(root, "PATCH", &url, Some(token), Some(&payload))?;
+    if !(200..300).contains(&status) {
+        return Err(FcmdError::failure(format!(
+            "发布 CNB Release 失败：HTTP {status}"
+        ))
+        .with_code("release.upload-failed"));
+    }
     Ok(())
 }
 
@@ -717,6 +877,7 @@ pub(super) fn http_request_full(
     }
     if let Some(upload) = upload {
         text.push_str("header = \"Expect:\"\n");
+        text.push_str("header = \"Content-Type: application/octet-stream\"\n");
         text.push_str(&format!(
             "upload-file = \"{}\"\n",
             curl_escape(&upload.to_string_lossy())

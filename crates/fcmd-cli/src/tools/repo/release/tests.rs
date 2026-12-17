@@ -239,7 +239,7 @@ fn status_table_lists_every_expected_artifact() {
         &[],
         &[],
     );
-    let text = render_status("v0.5.2", &rows);
+    let text = render_status("v0.5.2", "dist", &rows);
     assert!(text.contains("fcmd-0.5.2-cp310-abi3-manylinux_2_34_aarch64.whl"));
     assert!(text.contains("SHA256SUMS-windows.txt.minisig"));
     // 十五项一件不少，且每行都是三个格子（本地 / Release / PyPI）。
@@ -304,7 +304,7 @@ fn assets_to_fetch_refreshes_checksum_files_from_release() {
 
 #[test]
 fn publish_plan_waits_for_tag_pipelines_and_release_before_pypi() {
-    let steps = publish_steps_planned();
+    let steps = publish_steps_planned(&FCMD);
     let ids = steps.iter().map(|step| step.id).collect::<Vec<_>>();
     // 顺序即契约：先等 4 条 tag 流水线全绿，再等/校验 Release 附件，最后一次性写 PyPI。
     assert_eq!(ids, vec!["release-ci", "collect", "pypi", "verify"]);
@@ -335,7 +335,11 @@ fn push_gate_passes_when_all_expected_contexts_succeed_or_skip() {
         serde_json::json!({"context":"cnb/push/pipeline-4(ci-python)","state":"skipped","target_url":"u4","updated_at":"t1"}),
         serde_json::json!({"context":"cnb/tag_push/pipeline-1(release-linux)","state":"failure","target_url":"x","updated_at":"t1"}),
     ];
-    assert_eq!(gate_state(&statuses, PipelineKind::Push), GateState::Passed);
+    const FCMD_PUSH_GATES: &[&str] = &["ci-governance", "ci-static", "ci-test", "ci-python"];
+    assert_eq!(
+        gate_state(&statuses, PipelineKind::Push, FCMD_PUSH_GATES),
+        GateState::Passed
+    );
 }
 
 #[test]
@@ -345,7 +349,11 @@ fn push_gate_waits_for_pending_and_missing_contexts() {
         serde_json::json!({"context":"cnb/push/pipeline-2(ci-static)","state":"pending","updated_at":"t1"}),
     ];
     assert_eq!(
-        gate_state(&statuses, PipelineKind::Push),
+        gate_state(
+            &statuses,
+            PipelineKind::Push,
+            &["ci-governance", "ci-static", "ci-test", "ci-python"]
+        ),
         GateState::Pending(vec![
             "ci-static".to_string(),
             "ci-test".to_string(),
@@ -362,7 +370,11 @@ fn failed_remote_gate_names_context_and_log_url() {
         serde_json::json!({"context":"cnb/push/pipeline-3(ci-test)","state":"failure","target_url":"https://cnb.cool/log/3","updated_at":"t2"}),
         serde_json::json!({"context":"cnb/push/pipeline-4(ci-python)","state":"success","updated_at":"t1"}),
     ];
-    match gate_state(&statuses, PipelineKind::Push) {
+    match gate_state(
+        &statuses,
+        PipelineKind::Push,
+        &["ci-governance", "ci-static", "ci-test", "ci-python"],
+    ) {
         GateState::Failed(failed) => {
             assert_eq!(failed.len(), 1);
             assert_eq!(failed[0].name, "ci-test");
@@ -381,7 +393,16 @@ fn tag_gate_requires_all_four_release_pipelines() {
         serde_json::json!({"context":"cnb/tag_push/pipeline-3(release-musllinux)","state":"success","updated_at":"t1"}),
         serde_json::json!({"context":"cnb/tag_push/pipeline-4(release-windows)","state":"error","target_url":"https://cnb.cool/log/4","updated_at":"t1"}),
     ];
-    match gate_state(&statuses, PipelineKind::Tag) {
+    match gate_state(
+        &statuses,
+        PipelineKind::Tag,
+        &[
+            "release-linux",
+            "release-aarch64",
+            "release-musllinux",
+            "release-windows",
+        ],
+    ) {
         GateState::Failed(failed) => {
             assert_eq!(failed[0].name, "release-windows");
             assert_eq!(failed[0].state, "error");
@@ -714,4 +735,151 @@ fn cnb_env_drops_blank_values() {
     let env = CnbEnv::new(Some(" ".to_string()), Some(String::new()), None);
     assert!(env.slug.is_none(), "空白 slug 不能当成有效值");
     assert!(env.token.is_none(), "空令牌不能当成有效值");
+}
+
+#[test]
+fn installer_asset_action_is_idempotent_and_conflicts_by_default() {
+    let local = "ABCDEF0123456789";
+    // 缺失：上传；同哈希（忽略大小写）：跳过。
+    assert_eq!(
+        decide_asset_action(local, None, false),
+        AssetAction::Upload
+    );
+    assert_eq!(
+        decide_asset_action(local, Some("abcdef0123456789"), false),
+        AssetAction::Skip
+    );
+    // 同名异哈希：默认冲突，只有显式 replace 才替换。
+    assert_eq!(
+        decide_asset_action(local, Some("ffff"), false),
+        AssetAction::Conflict
+    );
+    assert_eq!(
+        decide_asset_action(local, Some("ffff"), true),
+        AssetAction::Upload
+    );
+}
+
+#[test]
+fn release_asset_hashes_uses_sha256_values_only() {
+    let release = serde_json::json!({
+        "assets": [
+            {"name": "a.exe", "hash_algo": "sha256", "hash_value": "aa"},
+            {"name": "b.exe", "hash_algo": "md5", "hash_value": "bb"},
+            {"name": "c.exe"}
+        ]
+    });
+    let hashes = release_asset_hashes(&release);
+    assert_eq!(hashes.get("a.exe").map(String::as_str), Some("aa"));
+    // 非 sha256 / 没有哈希按空串处理，不会被误判成「同哈希」而跳过。
+    assert_eq!(hashes.get("b.exe").map(String::as_str), Some(""));
+    assert_eq!(hashes.get("c.exe").map(String::as_str), Some(""));
+}
+
+fn write_installer_fixture(root: &Path, version: &Version, installer: &InstallerDef) {
+    let dir = root.join(installer.dir);
+    fs::create_dir_all(&dir).expect("建 release 目录");
+    let files = expected_installer_files(version, installer);
+    let mut lines = Vec::new();
+    for name in &files {
+        let path = dir.join(name);
+        fs::write(&path, format!("payload {name}")).expect("写安装包");
+        let hash = sha256_file(&path).expect("算哈希");
+        lines.push(format!("{hash}  {name}"));
+    }
+    lines.sort();
+    fs::write(dir.join(installer.manifest), lines.join("\n") + "\n").expect("写清单");
+}
+
+#[test]
+fn installer_artifacts_validate_names_order_and_hashes() {
+    let installer = WSLMAN.installer.as_ref().expect("wslman 有 installer");
+    let version = Version::parse("1.2.3").expect("版本");
+    let root = temp("installer-ok");
+    write_installer_fixture(&root, &version, installer);
+    let verified = validate_installer_artifacts(&root, &version, installer).expect("应校验通过");
+    let names: Vec<&str> = verified.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, expected_installer_files(&version, installer));
+    assert!(expected_installer_assets(&version, installer).ends_with(&["SHA256SUMS.txt".to_string()]));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn installer_artifacts_missing_is_precondition() {
+    let installer = WSLMAN.installer.as_ref().expect("wslman 有 installer");
+    let version = Version::parse("1.2.3").expect("版本");
+    let root = temp("installer-missing");
+    write_installer_fixture(&root, &version, installer);
+    let setup = expected_installer_files(&version, installer)
+        .into_iter()
+        .find(|name| name.contains("-setup"))
+        .expect("有 setup 名");
+    fs::remove_file(root.join(installer.dir).join(&setup)).expect("删 setup");
+    let err = validate_installer_artifacts(&root, &version, installer).expect_err("缺产物应报错");
+    assert_eq!(err.code(), Some("release.artifact-missing"));
+    assert_eq!(err.exit_code().as_i32(), 3);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn installer_artifacts_hash_and_manifest_mismatch_are_check_failed() {
+    let installer = WSLMAN.installer.as_ref().expect("wslman 有 installer");
+    let version = Version::parse("1.2.3").expect("版本");
+    // 篡改字节：清单与哈希对不上。
+    let root = temp("installer-hash");
+    write_installer_fixture(&root, &version, installer);
+    let setup = expected_installer_files(&version, installer)
+        .into_iter()
+        .find(|name| name.contains("-setup"))
+        .expect("有 setup 名");
+    fs::write(root.join(installer.dir).join(&setup), "tampered").expect("篡改");
+    let err = validate_installer_artifacts(&root, &version, installer).expect_err("哈希不符应报错");
+    assert_eq!(err.code(), Some("release.artifact-mismatch"));
+    assert_eq!(err.exit_code().as_i32(), 5);
+    let _ = fs::remove_dir_all(&root);
+
+    // 清单多写一个不存在的文件：名称集合不一致。
+    let root = temp("installer-manifest");
+    write_installer_fixture(&root, &version, installer);
+    let manifest_path = root.join(installer.dir).join(installer.manifest);
+    let mut text = fs::read_to_string(&manifest_path).expect("读清单");
+    text.push_str(
+        "0000000000000000000000000000000000000000000000000000000000000000  WSLMan_1.2.3_x64-extra.exe\n",
+    );
+    fs::write(&manifest_path, text).expect("写清单");
+    let err = validate_installer_artifacts(&root, &version, installer).expect_err("清单多项应报错");
+    assert_eq!(err.code(), Some("release.artifact-mismatch"));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn installer_setup_over_size_limit_is_check_failed() {
+    let version = Version::parse("1.2.3").expect("版本");
+    let tiny = InstallerDef {
+        dir: "release",
+        manifest: "SHA256SUMS.txt",
+        max_size: 4,
+        max_size_contains: "-setup",
+        files: WSLMAN.installer.as_ref().expect("installer").files,
+        package: &["pwsh"],
+        artifacts: &[],
+    };
+    let root = temp("installer-size");
+    write_installer_fixture(&root, &version, &tiny);
+    let err = validate_installer_artifacts(&root, &version, &tiny).expect_err("setup 超限应报错");
+    assert_eq!(err.code(), Some("release.artifact-mismatch"));
+    assert!(err.to_string().contains("体积超限"), "{err}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn wslman_publish_plan_waits_for_tag_gate_then_uploads_and_verifies() {
+    let steps = publish_steps_planned(&WSLMAN);
+    let ids = steps.iter().map(|step| step.id).collect::<Vec<_>>();
+    assert_eq!(ids, vec!["release-ci", "upload", "verify-assets"]);
+    let ci = &steps[0];
+    assert!(ci.detail.contains("release-check · 只读"), "{}", ci.detail);
+    let upload = &steps[1];
+    assert!(upload.detail.contains("3 个"), "{}", upload.detail);
+    assert!(upload.detail.contains("SHA256SUMS.txt"), "{}", upload.detail);
 }

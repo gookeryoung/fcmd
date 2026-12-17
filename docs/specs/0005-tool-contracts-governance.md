@@ -3,7 +3,7 @@
 规格编号：S0005
 来源代码：`crates/fcmd-cli/src/tools/{builtin,repo}`（doctor/config/completions/list/info/schema；adr/check/bump/release/toolchain）
 最后核对：2026-12-16
-相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0021](../adr/0021-pypi-single-writer.md)、[ADR 0022](../adr/0022-windows-cross-compile.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0037](../adr/0037-release-end-to-end-gates.md)
+相关 ADR：[ADR 0004](../adr/0004-config-file-toml-schema.md)、[ADR 0015](../adr/0015-adr-command-and-check.md)、[ADR 0016](../adr/0016-release-command.md)、[ADR 0019](../adr/0019-dry-run-apply-convention.md)、[ADR 0018](../adr/0018-check-failed-exit-code.md)、[ADR 0020](../adr/0020-check-command.md)、[ADR 0021](../adr/0021-pypi-single-writer.md)、[ADR 0022](../adr/0022-windows-cross-compile.md)、[ADR 0027](../adr/0027-portable-machine-output.md)、[ADR 0028](../adr/0028-error-self-correction.md)、[ADR 0030](../adr/0030-env-tool-and-wsl-config-writes.md)、[ADR 0037](../adr/0037-release-end-to-end-gates.md)、[ADR 0038](../adr/0038-release-installer-assets-and-wslman.md)
 相关约束：H5、H6、H7
 
 > 本规格是 [S0001](0001-cli-contract.md) 的工具级 `data` 契约拆分。
@@ -81,7 +81,7 @@ fcmd check [--root DIR] [docs|constraints|version|adr|commands]
 
 ### `bump`
 
-`bump` 只同步版本落点，不进入发版流程：默认 workspace 版本 +1 patch；`--dry-run` 只报告将改写的文件；`--force` 允许同版本重写或降级。仓库识别与 `release` 同一口径（fcmd / speeda），不要求当前目录是 git 仓库。
+`bump` 只同步版本落点，不进入发版流程：默认 workspace 版本 +1 patch；`--dry-run` 只报告将改写的文件；`--force` 允许同版本重写或降级。仓库识别与 `release` 同一口径（fcmd / speeda / wslman），不要求当前目录是 git 仓库。
 
 ```text
 fcmd bump [X.Y.Z] [--root DIR] [--dry-run] [--force]
@@ -93,46 +93,46 @@ fcmd bump [X.Y.Z] [--root DIR] [--dry-run] [--force]
 
 - `--root` 默认 `.`；不给 `X.Y.Z` 时按 `[workspace.package].version` 升 patch；
 - `data.from` / `data.to` 是同步前后的版本，`data.files` 是实际改写（或 `--dry-run` 下将改写）的路径；
-- 同版本或降级且没有 `--force` 时退出 4、`error.kind="data"`；目录不是 fcmd / speeda 布局时退出 3；
+- 同版本或降级且没有 `--force` 时退出 4、`error.kind="data"`；目录不是 fcmd / speeda / wslman 布局时退出 3；
 - 写入后复核全部版本落点，任一落点不一致即失败；`--dry-run` 不写文件；
 - 文本模式：打印版本变化、改写的文件；fcmd 仓库在末尾提示补 `docs/releases/vX.Y.Z.md`。
 
 ### `release`
 
-`release` 是发版工具：默认只读预演。`--apply` 端到端：版本同步 → 说明草稿 → 本地门禁 → 提交 → 推分支并等 CNB 4 条 push 门禁全绿（失败不建也不推 tag）→ 打并推 tag → 等 4 条 tag 流水线全绿 → 等 15 个 Release 附件齐并取回校验 → 一次性发 PyPI → 回查（[ADR 0037](../adr/0037-release-end-to-end-gates.md)）。`--no-publish` 与 `--apply` 搭配只做到本地 tag 与推送，并与 `--publish` 互斥。`--check` 只跑预检（不列步骤、不写文件、不联网，[ADR 0016](../adr/0016-release-command.md)）。`--status` 联网按「本地 `dist/` / Release / PyPI」列出 15 个 Release 附件；三处齐全退 0，缺件退 5 并带 `error.details.missing`。`--publish` 只补后半场：等 4 条 tag 流水线全绿 → 等附件齐 → 取回 11 个文件按四份 `SHA256SUMS*.txt` 校验（清单每次重取）→ 一次 `uv publish` 5 个文件 → 回查；不构建、不签名、不上传附件，缺 PyPI 凭据直接报错（[ADR 0021](../adr/0021-pypi-single-writer.md)、[ADR 0022](../adr/0022-windows-cross-compile.md)）。识别 fcmd / speeda，开关口径同 [S0001](0001-cli-contract.md)（[ADR 0019](../adr/0019-dry-run-apply-convention.md)）。
+`release` 是发版工具：默认只读预演，识别 fcmd/speeda/wslman 三种画像。fcmd 的 `--apply`：版本→说明→门禁→提交→push 门禁→tag→4 条 tag 流水线→15 个 Release 附件取回校验→PyPI→回查（[ADR 0037](../adr/0037-release-end-to-end-gates.md)）。wslman 画像（ADR 0038）：提交后 `package` / `artifacts`（仅 Windows，无 PyPI），tag 后幂等上传 `release/` 附件（缺传/同哈希跳过/异哈希 `release.asset-conflict` 退 5，仅 `--replace-assets` 替换，清单最后，回查）。`--no-publish` 只到本地 tag 与推送，与 `--publish` 互斥；`--check` 只预检、不联网；`--status` 列本地目录/Release/PyPI（fcmd 15 项；wslman 3 项、无 PyPI），缺件退 5 带 `details.missing`；`--publish` 只补后半场：fcmd 等 tag 流水线→取回校验→PyPI→回查，缺 PyPI 凭据报错（ADR 0021 / 0022）；wslman 等 tag 校验→补发并回查。开关口径同 [S0001](0001-cli-contract.md)（[ADR 0019](../adr/0019-dry-run-apply-convention.md)）。
 
 ```text
-fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--publish] [--no-publish] [--check] [--status] [--remote NAME] [--no-gates] [--notes-refresh] [--dry-run]
+fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--publish] [--no-publish] [--check] [--status] [--remote NAME] [--no-gates] [--notes-refresh] [--dry-run] [--replace-assets]
 ```
 
 ```json
 {"ok":true,"tool":"release","version":"0.4.2","data":{"project":"fcmd","root":".","stage":"plan","version":{"from":"0.4.2","to":"0.4.3","tag":"v0.4.3"},"checks":[{"id":"version","level":"ok","message":"版本落点一致：0.4.2 → 0.4.3"}],"steps":[{"id":"bump","status":"planned","detail":"Cargo.toml、Cargo.lock"}],"files":[],"next":["fcmd release --apply"]}}
 ```
 
-- `--root` 默认 `.`；`--version` 默认 patch+1（`--apply` 后沿用 `.git/fcmd-release`）；`--remote` 默认 `cnb` > `origin` > 唯一远端；`data.stage` 取 `plan` / `check` / `publish` / `apply`，`step.status` 取 `planned` / `done` / `skipped` / `failed`；`data.version` 为 `{from,to,tag}`，`data.files` 为写过的路径，`data.next` 为下一步命令；
+- `--root` 默认 `.`；`--version` 默认 patch+1（`--apply` 后沿用 `.git/fcmd-release`）；`--remote` 默认 `cnb` > `origin` > 唯一远端；`data.stage` 取 `plan`/`check`/`publish`/`apply`，`step.status` 取 `planned`/`done`/`skipped`/`failed`；`data.version` 为 `{from,to,tag}`，`data.files` 为写过的路径，`data.next` 为下一步命令；
 - `--check` 下 `data.steps` / `data.next` 为空数组；与 `--apply` / `--publish` / `--dry-run` / `--ci` 互斥；
-- `checks[].id`：`project` / `branch` / `worktree` / `version` / `tag` / `notes` / `readme` / `tag-flow` / `remote` / `gates`，端到端发版（`--apply` / `--publish`，非 `--no-publish`、非 `--dry-run`）另查 `cnb` / `pypi`；`level` 取 `ok` / `warn` / `error`；有 error 退出 3 且 `error.kind="precondition"`、`error.details[]` 每项 `{"id","level","message"}`；
-- `steps[].id`：`bump` / `notes` / `gates` / `commit` / `tag` / `push`；端到端 `--apply` 在 `push` 与 `tag` 间插入 `push-ci`，之后为 `release-ci` / `collect` / `pypi` / `verify`；`--publish` 只用后四项；
-- 降级退出 4；`--no-gates` 跳过本地门禁；端到端 `--apply` 要求 `main`（`--no-publish` 只 warn），未审阅草稿只 warn；`--publish` 与 `--no-publish` 互斥；端到端缺 `CNB_TOKEN` / `curl` / PyPI 凭据 / `uv` 或 `uvx` 在预检直接报错；本机 `cnb` 按 git 远端校验，`CNB_REPO_SLUG*` 不一致报错；远端已有同名 tag 且指向当前提交可续发，否则报错；`.git/fcmd-release` 只在 `--apply` / `--publish` 成功后清除；
-- `notes` 缺失时按 `git log <上一个 tag>..HEAD` 生成草稿：`feat`→包含，`fix`/`perf`/`refactor`/`revert`→这一版改了什么，其余（`docs`/`test`/`style`/`build`/`ci`/`chore`）→维护（折叠成一行），`!` 或 `BREAKING CHANGE:`→升级说明；草稿带 `fcmd:release-draft` 标记，已有草稿不覆盖，`--notes-refresh` 才重生成，已填写内容不覆盖；
-- `--apply` 会先 `git fetch` 判远端落后；预演不联网；speeda 的 `tag` / `push` 固定 `skipped`（只到提交，tag 由 `make release` 打）；
-- 隐藏 `--ci <阶段>` 供流水线使用（`wheel`/`sdist`/`binary`/`checksum`/`sign`/`notes`/`wait`/`verify-release`/`verify-windows`/`collect`/`publish-pypi`），依赖 `dist/` 与环境变量。`wheel`/`binary` 接受 `--target TRIPLE`（缺省 host；`release-windows` 用 `x86_64-pc-windows-msvc` 交叉编译，[ADR 0022](../adr/0022-windows-cross-compile.md)）。`slug`/令牌取 `CNB_REPO_SLUG*`/`CNB_TOKEN`（齐备时不调 git）；`wait`/`verify-release`/`collect` 用 `curl` 访问 `$CNB_API_ENDPOINT`（缺失由 `scripts/ci/ensure-curl.sh` 补）；`collect` 取回其余平台产物并按 `SHA256SUMS*.txt` 校验，`publish-pypi` 只上传 `dist/` 已有文件（日常由本机 `--apply`/`--publish` 一次写完，[ADR 0021](../adr/0021-pypi-single-writer.md)）；
+- `checks[].id`：`project`/`branch`/`worktree`/`version`/`tag`/`notes`/`readme`/`tag-flow`/`remote`/`gates`，端到端另查 `cnb`，有 PyPI / 安装包的画像另查 `pypi`/`package`（`--apply` 非 `--dry-run` 要求 Windows 与 `pwsh`）；`level` 取 `ok`/`warn`/`error`；有 error 退出 3 且 `error.kind="precondition"`、`error.details[]` 每项 `{"id","level","message"}`；
+- `steps[].id`：`bump`/`notes`/`gates`/`commit`/`tag`/`push`；端到端 `--apply` 在 `push` 与 `tag` 间插入 `push-ci`，之后 fcmd 为 `release-ci`/`collect`/`pypi`/`verify`；安装包画像在 `commit` 与 `push` 间插入 `package`/`artifacts`，`tag` 后为 `release-ci`/`upload`/`verify-assets`（`--publish` 只用后三项）；
+- 降级退 4；`--no-gates` 跳门禁；端到端 `--apply` 要求 `main`（`--no-publish` 只 warn），未审阅草稿只 warn；`--publish` 与 `--no-publish` 互斥；端到端缺 `CNB_TOKEN` / `curl` / PyPI 凭据 / `uv` 或 `uvx` 预检报错；本机 `cnb` 按 git 远端校验（`CNB_REPO_SLUG*` 不一致报错）；远端同名 tag 指向当前提交可续发，否则报错；`.git/fcmd-release` 仅 `--apply` / `--publish` 成功后清除；
+- `notes` 缺失时按 `git log <上一 tag>..HEAD` 生成草稿：`feat`→包含，`fix`/`perf`/`refactor`/`revert`→改动，其余→维护（折叠一行），`!` 或 `BREAKING CHANGE:`→升级说明；带 `fcmd:release-draft` 标记，已有草稿不覆盖，`--notes-refresh` 才重生成（已填写不覆盖）；
+- `--apply` 先 `git fetch` 判远端落后；预演不联网；speeda 的 `tag` / `push` 固定 `skipped`（只到提交，tag 由 `make release` 打）；
+- 隐藏 `--ci <阶段>` 供流水线使用（`wheel`/`sdist`/`binary`/`checksum`/`sign`/`notes`/`wait`/`verify-release`/`verify-windows`/`collect`/`publish-pypi`），依赖 `dist/` 与环境变量；`wheel`/`binary` 接受 `--target TRIPLE`（缺省 host，`release-windows` 交叉编译见 [ADR 0022](../adr/0022-windows-cross-compile.md)）；`slug`/令牌取 `CNB_REPO_SLUG*`/`CNB_TOKEN`（齐备时不调 git）；`wait`/`verify-release`/`collect` 用 `curl` 访问 `$CNB_API_ENDPOINT`（缺失由 `scripts/ci/ensure-curl.sh` 补）；`collect` 取回其余平台产物并按 `SHA256SUMS*.txt` 校验，`publish-pypi` 只传 `dist/` 已有文件（[ADR 0021](../adr/0021-pypi-single-writer.md)）；
 - 文本模式用 `✓` / `!` 标记预检；
-- 错误码：`release.invalid-version`、`release.root-not-directory`、`release.version-downgrade`、`release.precondition-failed`（带 `details`）、`release.token-missing`、`release.pypi-credentials-missing`、`release.remote-gate-failed`、`release.remote-gate-timeout`、`release.assets-missing`。
+- 错误码：`release.invalid-version`、`release.root-not-directory`、`release.version-downgrade`、`release.precondition-failed`（带 `details`）、`release.token-missing`、`release.pypi-credentials-missing`、`release.remote-gate-failed`、`release.remote-gate-timeout`、`release.assets-missing`、`release.artifact-missing` / `release.artifact-mismatch` / `release.asset-conflict` / `release.upload-failed`（分别退 3 / 5 / 5 / 1）。
 
 ### `toolchain`
 
-`toolchain` 体检「这台机器能不能跑这个仓库的 make 目标」：默认只读、不装任何东西、不执行项目脚本。内置 fcmd 与 speeda 两种画像，其它项目用仓库根目录的 `toolchain.toml` 自己声明。
+`toolchain` 体检「这台机器能不能跑这个仓库的 make 目标」：默认只读、不装任何东西、不执行项目脚本。内置 fcmd、speeda 与 wslman 三种画像，其它项目用仓库根目录的 `toolchain.toml` 自己声明。
 
 ```text
-fcmd toolchain [--root DIR] [--profile auto|fcmd|speeda] [--manifest FILE] [--scope core|build|release|all] [--advisory]
+fcmd toolchain [--root DIR] [--profile auto|fcmd|speeda|wslman] [--manifest FILE] [--scope core|build|release|all] [--advisory]
 ```
 
 ```json
 {"ok":true,"tool":"toolchain","version":"0.4.2","data":{"profile":"speeda","title":"Tauri 桌面 + OCI Windows 制品","root":"F:/Dev/speeda","scope":"all","os":"windows","checks":[{"id":"bash","status":"ok","version":"5.2.37","detail":"C:\\Program Files\\Git\\bin\\bash.exe","why":"Makefile 的入口（Git Bash）"}],"summary":{"ok":18,"warn":0,"fail":0,"skipped":2}}}
 ```
 
-- `--root` 默认 `.`；`--profile` 默认 `auto`，按目录识别：有 `apps/desktop/src-tauri/tauri.conf.json` + `crates/core` 是 speeda，有 `crates/fcmd-core` + `pyproject.toml` 是 fcmd（与 `release` 同一口径）；
+- `--root` 默认 `.`；`--profile` 默认 `auto`，按目录识别：`apps/desktop/src-tauri/tauri.conf.json` + `crates/core` 按 core 包名区分 wslman（`wslman-*`）与 speeda，`crates/fcmd-core` + `pyproject.toml` 是 fcmd（与 `release` 同一口径）；
 - 清单来源的优先级：`--manifest FILE` > `--profile` > 已知仓库布局 > `<root>/toolchain.toml`；四者都没有则退出 3，提示用 `--profile` 或 `--manifest`；
 - 走清单时 `profile` 为 `"manifest"`，并多一个 `manifest` 字段给清单绝对路径；内置画像不带这个字段；
 - `--scope` 默认 `all`，`core` ⊂ `build` ⊂ `release`：`core` 是内环门禁（fmt / clippy / test），`build` 加打包工具，`release` 加发版工具；

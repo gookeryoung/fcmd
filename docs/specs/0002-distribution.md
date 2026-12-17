@@ -3,7 +3,7 @@
 规格编号：S0002
 来源代码：`pyproject.toml`、`Cargo.toml`、`crates/fcmd-py/src/lib.rs`、`python/fcmd/`
 最后核对：2026-12-16
-相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)、[ADR 0009](../adr/0009-cnb-pypi-publishing.md)、[ADR 0011](../adr/0011-release-only-on-cnb.md)、[ADR 0013](../adr/0013-version-and-build-consistency.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0021](../adr/0021-pypi-single-writer.md)、[ADR 0022](../adr/0022-windows-cross-compile.md)
+相关 ADR：[ADR 0001](../adr/0001-toolkit-architecture-and-distribution.md) D2 / D3、[ADR 0003](../adr/0003-license-platform-and-pypi-timing.md)、[ADR 0006](../adr/0006-distribution-artifacts-sdist-and-cross-wheels.md)、[ADR 0007](../adr/0007-dependency-audit-cargo-audit.md)、[ADR 0008](../adr/0008-rename-project-to-fcmd.md)、[ADR 0009](../adr/0009-cnb-pypi-publishing.md)、[ADR 0011](../adr/0011-release-only-on-cnb.md)、[ADR 0013](../adr/0013-version-and-build-consistency.md)、[ADR 0014](../adr/0014-binary-installer-feature-switches-and-sdk.md)、[ADR 0021](../adr/0021-pypi-single-writer.md)、[ADR 0022](../adr/0022-windows-cross-compile.md)、[ADR 0038](../adr/0038-release-installer-assets-and-wslman.md)
 相关约束：H1、H2、H3、H10
 
 > 这份规格描述「用户怎么装到 fcmd、装到的是什么」。发布步骤是操作指南，见 `docs/releasing.md`。
@@ -188,3 +188,6 @@ CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Wind
 按四份 `SHA256SUMS*.txt` 逐条校验后，用一次 `uv publish --check-url` 上传 5 个文件（本机不再编译或上传 Windows 产物）。
 `--apply` 在推分支后先等 CNB 4 条 push 门禁全绿才打 tag，任一门禁失败不会创建 tag。这样任何一条流水线没跑完或失败，
 PyPI 上都不会出现「半个版本」。
+
+**安装包类产物画像（wslman，[ADR 0038](../adr/0038-release-installer-assets-and-wslman.md)）**：fcmd 自身的分发链路不变（CNB 构建并上传，本机 `--publish` 仍不上传 Release 附件）。`release` 的 `wslman` 画像因 CNB 无 Windows 节点，由 Windows 本机在已提交的干净树上调用 `scripts/package.ps1` / `scripts/verify-artifacts.ps1` 产出
+`WSLMan_<ver>_<arch>-setup.exe`（≤ 10 MiB）、`-portable.zip` 与 `release/SHA256SUMS.txt`，再由 `fcmd release` 走 CNB Release API 幂等上传（缺失上传 / 同哈希跳过 / 异哈希默认冲突，只有 `--replace-assets` 才替换）并下载回算 SHA256 回查。

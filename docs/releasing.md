@@ -66,7 +66,8 @@ fcmd release --apply --no-publish  # 只做到本地 tag 与推送（本地 fixt
 `--status` 联网查 CNB Release 与 PyPI（要 `CNB_TOKEN`），把 15 个 Release 附件列成一张表，
 本地 / Release / PyPI 三列各算各的（`·` 表示这一处没有，`—` 表示这个文件本来就不上 PyPI）。
 三处齐全退 0；缺件退 5，缺口在表下面点名，明细在 `--json` 的 `error.details.rows[]`。
-发版卡住时先跑它，比翻流水线日志快。
+发版卡住时先跑它，比翻流水线日志快。wslman 画像同样支持 `--status`（本地 `release/` 与 Release 两列，
+PyPI 显示 `—`，期望 3 个附件）。
 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
 非 `main` 分支在端到端 `--apply` 下直接阻断（必须从 main 推送并等待 CNB 门禁）；草稿或骨架说明只提示不阻断。
@@ -244,6 +245,26 @@ fcmd release --ci verify-windows
 `--target` 缺省取本机 host triple，不影响既有 Linux/Windows 本机构建。`--ci collect` 会把 Release 上的
 产物取回 `dist/` 并逐条核对校验和，适合发版卡住时先确认「字节对不对」。本机的 `make wheel` / `make binary`
 仍可用于开发自测，但不参与发版流水线。
+
+### 4.2 安装包类画像（wslman）
+
+`fcmd release` 也能处理同级仓库 `wslman`（[ADR 0038](adr/0038-release-installer-assets-and-wslman.md)）：
+该画像跳过 PyPI，安装包只能在 Windows 本机构建与上传（CNB 没有 Windows 节点，tag 校验保持只读）。
+
+```bash
+fcmd release --root F:\Dev\wslman             # 预演：预检 + 计划，不写文件、不联网
+fcmd release --root F:\Dev\wslman --check     # 只跑预检
+fcmd release --root F:\Dev\wslman --apply     # Windows：版本同步 → 说明 → 门禁 → 提交 → 打包 → 自检 → 推分支 → 等 push 门禁 → tag → 等 release-check → 上传 → 回查
+fcmd release --root F:\Dev\wslman --publish   # 只补后半场：等 release-check 全绿 → 从 release/ 幂等补发附件 → 回查
+fcmd release --root F:\Dev\wslman --status    # 本地 release/ 与 CNB Release 对照
+```
+
+- **顺序与同源**：4 个版本落点（`Cargo.toml`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/package.json`、`apps/desktop/src-tauri/tauri.conf.json`）与两份 `Cargo.lock` 同步后提交；`package` / `artifacts` 在已提交的干净树上调用 `scripts/package.ps1` 与 `scripts/verify-artifacts.ps1`（构建 / 自检规则的唯一真源），构建窗口内 HEAD 或工作树变化就拒绝打 tag；`release/` 必须在 `.gitignore` 里。
+- **产物校验**：上传前校验 `release/` 里 `WSLMan_<ver>_<arch>-setup.exe`（≤ 10 MiB）、`WSLMan_<ver>_<arch>-portable.zip` 与 `SHA256SUMS.txt` 齐全、清单恰好覆盖期望文件且哈希与字节一致；缺失退 3（`release.artifact-missing`），不符退 5（`release.artifact-mismatch`）。
+- **幂等上传（冗余发布）**：与 Release 已有附件的 SHA256 比对——缺失 → 上传；同名同哈希 → 跳过（重跑 no-op）；同名异哈希 → 默认 `release.asset-conflict` 退 5，只有显式 `--replace-assets` 才替换；`SHA256SUMS.txt` 最后上传；上传后重列附件并下载回算 SHA256 回查。Release 不存在时自动创建（草稿上传完再发布）。需要 `CNB_TOKEN` 具备 Release 写权限与 `curl`。
+- **门禁 context**：push 门禁为 `governance · 文档 / ADR / 约束`、`rust · fmt / clippy / test`、`ui · svelte-check / build / 体积`、`audit · 依赖漏洞（OSV）`，tag 门禁为 `release-check · 只读`。
+- **人工卡点**：打 tag、建 Release 仍须当轮授权；安装 / 卸载冒烟仍由人工在真实 Windows 上完成。
+- **已知风险**：CNB 写接口与上述中文 context 首次真跑需实测；接口集中在 `release/cnb.rs`，失败会带 HTTP 状态与 context 名；非 Windows 上 `--apply` 在预检直接退 3。
 
 ## 5. 发布后核对
 

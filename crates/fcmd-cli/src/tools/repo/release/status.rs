@@ -30,13 +30,13 @@ pub(super) fn build_status_rows(
         .collect()
 }
 
-pub(super) fn render_status(tag: &str, rows: &[StatusRow]) -> String {
+pub(super) fn render_status(tag: &str, local_label: &str, rows: &[StatusRow]) -> String {
     let width = rows
         .iter()
         .map(|row| row.name.chars().count())
         .max()
         .unwrap_or(0);
-    let mut out = format!("{tag}：本地 dist / CNB Release / PyPI\n\n");
+    let mut out = format!("{tag}：本地 {local_label} / CNB Release / PyPI\n\n");
     for row in rows {
         let mark = |present: bool| if present { "✓" } else { "·" };
         let pypi = match row.pypi {
@@ -58,6 +58,7 @@ pub(super) fn render_status(tag: &str, rows: &[StatusRow]) -> String {
 pub(super) fn run_status(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     let printer = Printer::new(ctx, NAME);
     let root = args.root.as_path();
+    let profile = detect_profile(root)?;
     let version = match args.version.as_deref() {
         Some(raw) => Version::parse(raw).ok_or_else(|| {
             FcmdError::data(format!("版本号不合法：{raw}（要 x.y.z）"))
@@ -91,11 +92,25 @@ pub(super) fn run_status(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             )));
         }
     };
-    let pypi_names = pypi_names(root, &version)?.unwrap_or_default();
-    let local_names = local_dist_names(root);
+    let pypi_names = if profile.publishes_pypi {
+        pypi_names(root, &version)?.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let (local_label, local_names) = if let Some(installer) = &profile.installer {
+        (installer.dir, local_dir_names(&root.join(installer.dir)))
+    } else {
+        ("dist", local_dist_names(root))
+    };
 
-    let expected = expected_release_assets(&version);
-    let pypi_expected = expected_pypi_files(&version);
+    let (expected, pypi_expected) = if let Some(installer) = &profile.installer {
+        (expected_installer_assets(&version, installer), Vec::new())
+    } else {
+        (
+            expected_release_assets(&version),
+            expected_pypi_files(&version),
+        )
+    };
     let rows = build_status_rows(
         &expected,
         &pypi_expected,
@@ -129,7 +144,7 @@ pub(super) fn run_status(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     // 先出表再决定成败：缺口在非 JSON 模式下要人眼能看见，JSON 模式下只留一个信封
     // （成功是 data，失败是 error.details）——两个信封叠着打会破坏 H5 的契约。
     if !printer.is_json() {
-        let mut text = render_status(&tag, &rows);
+        let mut text = render_status(&tag, local_label, &rows);
         if !missing_release.is_empty() {
             text.push_str(&format!(
                 "\nRelease 缺 {} 项：{}\n",
@@ -151,19 +166,30 @@ pub(super) fn run_status(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         if printer.is_json() {
             printer.data(&value);
         }
-        printer.ok(format!("{tag} 已发全：Release 与 PyPI 都齐"));
+        if profile.publishes_pypi {
+            printer.ok(format!("{tag} 已发全：Release 与 PyPI 都齐"));
+        } else {
+            printer.ok(format!(
+                "{tag} 已发全：Release 附件与本地 {local_label}/ 都齐"
+            ));
+        }
         return Ok(());
     }
-    Err(FcmdError::check_failed_with_details(
+    let message = if profile.publishes_pypi {
         format!(
             "{tag} 还没发完：Release 缺 {} 项、PyPI 缺 {} 项",
             missing_release.len(),
             missing_pypi.len()
-        ),
-        value,
-    )
-    .with_code("release.assets-missing")
-    .with_hint("等待 Release 与 PyPI 附件补齐后重试 fcmd release --status"))
+        )
+    } else {
+        format!(
+            "{tag} 还没发完：Release 缺 {} 项",
+            missing_release.len()
+        )
+    };
+    Err(FcmdError::check_failed_with_details(message, value)
+        .with_code("release.assets-missing")
+        .with_hint("等待 Release 与 PyPI 附件补齐后重试 fcmd release --status"))
 }
 
 pub(super) fn asset_names(release: &serde_json::Value) -> Vec<String> {
@@ -202,7 +228,11 @@ pub(super) fn pypi_names(root: &Path, version: &Version) -> Result<Option<Vec<St
 /// 本机 `dist/` 里的文件名。不按版本过滤：校验和、签名没有版本前缀，
 /// 按前缀筛会把它们一起筛掉；调用方只拿它做「这个期望文件名在不在」的查表。
 pub(super) fn local_dist_names(root: &Path) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(root.join("dist")) else {
+    local_dir_names(&root.join("dist"))
+}
+
+pub(super) fn local_dir_names(dir: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
     entries

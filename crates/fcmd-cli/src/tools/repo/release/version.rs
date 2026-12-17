@@ -9,6 +9,39 @@ pub(super) struct ProfileDef {
     pub(super) gates: &'static [&'static [&'static str]],
     pub(super) readme: Option<&'static str>,
     pub(super) tag_supported: bool,
+    /// 是否有 PyPI 分发阶段；wslman 只发 Release 附件。
+    pub(super) publishes_pypi: bool,
+    /// 安装包类产物（`release/` 目录 + 清单 + 构建 / 自检钩子）；没有则为 `None`。
+    pub(super) installer: Option<InstallerDef>,
+    /// CNB push 门禁的 context 括号名（按画像配置，wslman 的 job 名带中文与 `·`）。
+    pub(super) push_gates: &'static [&'static str],
+    /// CNB tag 流水线的 context 括号名。
+    pub(super) tag_gates: &'static [&'static str],
+}
+
+pub(super) struct InstallerDef {
+    /// 本地产物目录（相对仓库根）。
+    pub(super) dir: &'static str,
+    /// 校验清单文件名（`<sha256>  <文件名>`）。
+    pub(super) manifest: &'static str,
+    /// 单个安装器产物的体积上限（只作用于文件名含 `max_size_contains` 的产物）。
+    pub(super) max_size: u64,
+    pub(super) max_size_contains: &'static str,
+    /// 期望的安装器产物名模板，支持 `{version}` 与 `{arch}` 占位。
+    pub(super) files: &'static [&'static str],
+    /// 打包钩子命令（相对仓库根执行）。
+    pub(super) package: &'static [&'static str],
+    /// 制品自检钩子命令（相对仓库根执行）。
+    pub(super) artifacts: &'static [&'static str],
+}
+
+impl ProfileDef {
+    pub(super) fn gate_names(&self, kind: PipelineKind) -> &'static [&'static str] {
+        match kind {
+            PipelineKind::Push => self.push_gates,
+            PipelineKind::Tag => self.tag_gates,
+        }
+    }
 }
 
 pub(super) enum TargetDef {
@@ -67,6 +100,15 @@ pub(super) const FCMD: ProfileDef = ProfileDef {
     ],
     readme: None,
     tag_supported: true,
+    publishes_pypi: true,
+    installer: None,
+    push_gates: &["ci-governance", "ci-static", "ci-test", "ci-python"],
+    tag_gates: &[
+        "release-linux",
+        "release-aarch64",
+        "release-musllinux",
+        "release-windows",
+    ],
 };
 
 pub(super) const SPEEDA: ProfileDef = ProfileDef {
@@ -109,14 +151,77 @@ pub(super) const SPEEDA: ProfileDef = ProfileDef {
     ],
     readme: Some("README.md"),
     tag_supported: false,
+    publishes_pypi: false,
+    installer: None,
+    push_gates: &[],
+    tag_gates: &[],
+};
+
+pub(super) const WSLMAN: ProfileDef = ProfileDef {
+    id: RepoProfile::Wslman.id(),
+    title: RepoProfile::Wslman.title(),
+    targets: &[
+        TargetDef::WorkspaceVersion("Cargo.toml"),
+        TargetDef::PackageVersion("apps/desktop/src-tauri/Cargo.toml"),
+        TargetDef::JsonVersion("apps/desktop/package.json"),
+        TargetDef::JsonVersion("apps/desktop/src-tauri/tauri.conf.json"),
+        TargetDef::LockPackages {
+            path: "Cargo.lock",
+            names: &["wslman-cli", "wslman-core"],
+            optional: false,
+        },
+        TargetDef::LockPackages {
+            path: "apps/desktop/src-tauri/Cargo.lock",
+            names: &["wslman-core", "wslman-desktop"],
+            optional: false,
+        },
+    ],
+    gates: &[
+        &["cargo", "fmt", "--all", "--", "--check"],
+        &[
+            "cargo",
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+        &["cargo", "test", "--workspace"],
+    ],
+    // README 的下载链接不是 Release URL 形式，不做自动链接检查。
+    readme: None,
+    tag_supported: true,
+    publishes_pypi: false,
+    installer: Some(InstallerDef {
+        dir: "release",
+        manifest: "SHA256SUMS.txt",
+        max_size: 10 * 1024 * 1024,
+        max_size_contains: "-setup",
+        files: &[
+            "WSLMan_{version}_{arch}-setup.exe",
+            "WSLMan_{version}_{arch}-portable.zip",
+        ],
+        package: &["pwsh", "-NoProfile", "-File", "scripts/package.ps1"],
+        artifacts: &["pwsh", "-NoProfile", "-File", "scripts/verify-artifacts.ps1"],
+    }),
+    // wslman 的 CNB job 名带中文与 `·`，与 fcmd 的四条固定流水线名不同。
+    push_gates: &[
+        "governance · 文档 / ADR / 约束",
+        "rust · fmt / clippy / test",
+        "ui · svelte-check / build / 体积",
+        "audit · 依赖漏洞（OSV）",
+    ],
+    tag_gates: &["release-check · 只读"],
 };
 
 pub(super) fn detect_profile(root: &Path) -> Result<&'static ProfileDef, FcmdError> {
     match RepoProfile::detect(root) {
         Some(RepoProfile::Speeda) => Ok(&SPEEDA),
         Some(RepoProfile::Fcmd) => Ok(&FCMD),
+        Some(RepoProfile::Wslman) => Ok(&WSLMAN),
         None => Err(FcmdError::precondition(format!(
-            "{} 既不是 fcmd 也不是 speeda 仓库：找不到 crates/fcmd-core 或 apps/desktop/src-tauri/tauri.conf.json",
+            "{} 既不是 fcmd、speeda 也不是 wslman 仓库：找不到 crates/fcmd-core 或 apps/desktop/src-tauri/tauri.conf.json",
             root.display()
         ))),
     }

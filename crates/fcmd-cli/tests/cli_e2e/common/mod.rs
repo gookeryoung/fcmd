@@ -280,6 +280,96 @@ pub fn speeda_fixture(name: &str) -> PathBuf {
     root
 }
 
+/// wslman 布局：4 个版本落点 + 两份 lock + 打包 / 自检钩子脚本；`release/` 被忽略。
+pub fn wslman_fixture(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("fcmd-e2e-wslman-{}-{name}", fixture_suffix()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("apps/desktop/src-tauri")).expect("建 desktop 目录");
+    std::fs::create_dir_all(root.join("crates/core")).expect("建 core 目录");
+    std::fs::create_dir_all(root.join("crates/cli")).expect("建 cli 目录");
+    std::fs::create_dir_all(root.join("scripts")).expect("建脚本目录");
+
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = []\n\n[workspace.package]\nversion = \"0.1.0\"\n",
+    )
+    .expect("写 Cargo.toml");
+    std::fs::write(
+        root.join("Cargo.lock"),
+        "[[package]]\nname = \"wslman-cli\"\nversion = \"0.1.0\"\n\n\
+         [[package]]\nname = \"wslman-core\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("写 Cargo.lock");
+    std::fs::write(
+        root.join("crates/core/Cargo.toml"),
+        "[package]\nname = \"wslman-core\"\nversion.workspace = true\n",
+    )
+    .expect("写 core");
+    std::fs::write(
+        root.join("crates/cli/Cargo.toml"),
+        "[package]\nname = \"wslman-cli\"\nversion.workspace = true\n",
+    )
+    .expect("写 cli");
+    std::fs::write(
+        root.join("apps/desktop/src-tauri/Cargo.toml"),
+        "[package]\nname = \"wslman-desktop\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("写桌面 Cargo.toml");
+    std::fs::write(
+        root.join("apps/desktop/src-tauri/Cargo.lock"),
+        "[[package]]\nname = \"wslman-core\"\nversion = \"0.1.0\"\n\n\
+         [[package]]\nname = \"wslman-desktop\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("写桌面锁");
+    std::fs::write(
+        root.join("apps/desktop/package.json"),
+        "{\n  \"name\": \"wslman-desktop\",\n  \"version\": \"0.1.0\"\n}\n",
+    )
+    .expect("写 package.json");
+    std::fs::write(
+        root.join("apps/desktop/src-tauri/tauri.conf.json"),
+        "{\n  \"productName\": \"WSLMan\",\n  \"version\": \"0.1.0\"\n}\n",
+    )
+    .expect("写 tauri.conf.json");
+    std::fs::write(root.join(".gitignore"), "release/\n").expect("写 .gitignore");
+
+    // 离线替身：只读取版本号，按真实 package.ps1 的命名产出占位安装包与清单。
+    std::fs::write(
+        root.join("scripts/package.ps1"),
+        r#"$ErrorActionPreference = 'Stop'
+$conf = Get-Content -Raw 'apps/desktop/src-tauri/tauri.conf.json' | ConvertFrom-Json
+$ver = $conf.version
+$arch = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()) {
+    'Arm64' { 'arm64' }
+    'X86' { 'x86' }
+    default { 'x64' }
+}
+New-Item -ItemType Directory -Force release | Out-Null
+$names = @("WSLMan_${ver}_${arch}-setup.exe", "WSLMan_${ver}_${arch}-portable.zip")
+foreach ($name in $names) {
+    Set-Content -Path (Join-Path release $name) -Value "wslman fixture $ver $name" -Encoding ascii
+}
+$lines = foreach ($name in ($names | Sort-Object)) {
+    $hash = (Get-FileHash -Algorithm SHA256 (Join-Path release $name)).Hash.ToLower()
+    "$hash  $name"
+}
+Set-Content -Path release/SHA256SUMS.txt -Value $lines -Encoding ascii
+"#,
+    )
+    .expect("写 package.ps1");
+    std::fs::write(
+        root.join("scripts/verify-artifacts.ps1"),
+        r#"$ErrorActionPreference = 'Stop'
+if (-not (Test-Path 'release/SHA256SUMS.txt')) { throw 'missing release/SHA256SUMS.txt' }
+if (-not (Get-ChildItem release -Filter '*-setup.exe')) { throw 'missing setup' }
+if (-not (Get-ChildItem release -Filter '*-portable.zip')) { throw 'missing portable zip' }
+"#,
+    )
+    .expect("写 verify-artifacts.ps1");
+    init_git(&root);
+    root
+}
+
 /// 仓库根：`crates/fcmd-cli` 往上两级。
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

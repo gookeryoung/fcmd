@@ -1,8 +1,26 @@
-//! 发版后发布：等待产物齐全、收集校验并发布到 PyPI。
+//! 发版后发布：等待产物齐全、收集校验并发布到 PyPI；
+//! 安装包画像（wslman）则在等 tag 校验后幂等上传附件并回查。
 
 use super::*;
 
-pub(super) fn publish_steps_planned() -> Vec<Step> {
+pub(super) fn publish_steps_planned(profile: &ProfileDef) -> Vec<Step> {
+    if let Some(installer) = &profile.installer {
+        let count = installer.files.len() + 1;
+        return vec![
+            Step::planned(
+                "release-ci",
+                format!("等 CNB tag 校验全绿（{}）", profile.tag_gates.join(" / ")),
+            ),
+            Step::planned(
+                "upload",
+                format!(
+                    "比对 Release 附件（{count} 个）：缺失上传 / 同哈希跳过 / 异哈希冲突；{} 最后上传",
+                    installer.manifest
+                ),
+            ),
+            Step::planned("verify-assets", "重列 Release 附件并下载回算 SHA256"),
+        ];
+    }
     vec![
         Step::planned(
             "release-ci",
@@ -22,17 +40,19 @@ pub(super) fn publish(
     _ctx: &Ctx,
     printer: &Printer,
     root: &Path,
+    profile: &ProfileDef,
     tag: &str,
     version: &Version,
     remote: &str,
     args: &ReleaseArgs,
     report: &mut Report,
 ) -> ToolResult {
+    let planned = publish_steps_planned(profile);
     if report.stage == Stage::Publish {
-        report.steps = publish_steps_planned();
+        report.steps = planned;
     } else {
-        // `--apply` 的计划步骤里已经排好 release-ci / collect / pypi / verify，这里不重复追加。
-        for step in publish_steps_planned() {
+        // `--apply` 的计划步骤里已经排好后续步骤，这里不重复追加。
+        for step in planned {
             if !report.steps.iter().any(|existing| existing.id == step.id) {
                 report.steps.push(step);
             }
@@ -58,6 +78,9 @@ pub(super) fn publish(
             "Cargo.toml 版本不是 {version}，先同步版本"
         )));
     }
+    if let Some(installer) = &profile.installer {
+        return publish_installer(printer, root, profile, installer, tag, version, remote, args, report);
+    }
     let pypi_token = std::env::var("PYPI_TOKEN")
         .ok()
         .filter(|value| !value.trim().is_empty());
@@ -82,12 +105,13 @@ pub(super) fn publish(
     // 先看四条 tag 流水线的提交状态：任一失败立刻报错并给出日志链接，
     // 不再对着缺附件的 Release 盲等 30 分钟。
     let sha = git_head_sha(root)?;
-    wait_pipeline_gate(root, &cnb, &sha, PipelineKind::Tag, 1800, printer)?;
+    let tag_gates = profile.gate_names(PipelineKind::Tag);
+    wait_pipeline_gate(root, &cnb, &sha, PipelineKind::Tag, tag_gates, 1800, printer)?;
     set_step(
         &mut report.steps,
         "release-ci",
         StepStatus::Done,
-        "release-linux / release-aarch64 / release-musllinux / release-windows 全绿".to_string(),
+        format!("{} 全绿", tag_gates.join(" / ")),
     );
 
     // PyPI 只在这里写一次：四条 tag 流水线只把产物挂到 Release，本机等它们齐了再
@@ -114,6 +138,159 @@ pub(super) fn publish(
         "verify",
         StepStatus::Done,
         "PyPI 5 个文件".to_string(),
+    );
+    Ok(())
+}
+
+/// 安装包画像的后半场：等 tag 校验 → 幂等上传 `release/` 附件 → 下载回算回查。
+#[allow(clippy::too_many_arguments)]
+fn publish_installer(
+    printer: &Printer,
+    root: &Path,
+    profile: &ProfileDef,
+    installer: &InstallerDef,
+    tag: &str,
+    version: &Version,
+    remote: &str,
+    args: &ReleaseArgs,
+    report: &mut Report,
+) -> ToolResult {
+    let cnb = cnb_context(root, remote)?;
+    if cnb.token.is_none() {
+        return Err(FcmdError::precondition(
+            "缺少 CNB 令牌：设置 CNB_TOKEN（需要 Release 写权限），或先登录 git 凭据",
+        )
+        .with_code("release.token-missing")
+        .with_hint("设置 CNB_TOKEN 后重试"));
+    }
+    if !curl_ready() {
+        return Err(FcmdError::precondition(format!(
+            "找不到 curl（{}）：上传 Release 附件需要它",
+            curl_program()
+        )));
+    }
+
+    let sha = git_head_sha(root)?;
+    let tag_gates = profile.gate_names(PipelineKind::Tag);
+    wait_pipeline_gate(root, &cnb, &sha, PipelineKind::Tag, tag_gates, 1800, printer)?;
+    set_step(
+        &mut report.steps,
+        "release-ci",
+        StepStatus::Done,
+        format!("{} 全绿", tag_gates.join(" / ")),
+    );
+
+    // 上传前先校验本地 release/：缺失 / 清单不符 / 超限都挡住，不上传未验证字节。
+    let verified = validate_installer_artifacts(root, version, installer)?;
+    let dir = root.join(installer.dir);
+    let manifest_path = dir.join(installer.manifest);
+    let mut local_hashes: HashMap<String, String> = verified.iter().cloned().collect();
+    local_hashes.insert(installer.manifest.to_string(), sha256_file(&manifest_path)?);
+    let mut ordered: Vec<String> = verified.iter().map(|(name, _)| name.clone()).collect();
+    ordered.push(installer.manifest.to_string());
+
+    let notes_path = root.join(format!("docs/releases/{tag}.md"));
+    let notes = fs::read_to_string(&notes_path)
+        .map(|text| text.trim().to_string())
+        .unwrap_or_else(|_| tag.to_string());
+    let app_name = ordered
+        .first()
+        .map(|name| name.split('_').next().unwrap_or_default())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(profile.id);
+    let release_name = format!("{app_name} {tag}");
+
+    let (release, created) = ensure_release(root, &cnb, tag, &release_name, &notes)?;
+    let remote_hashes = release_asset_hashes(&release);
+
+    let mut upload_names: Vec<String> = Vec::new();
+    let mut skipped = 0usize;
+    let mut conflicts: Vec<String> = Vec::new();
+    for name in &ordered {
+        let local_hash = local_hashes.get(name).map(String::as_str).unwrap_or_default();
+        let remote_hash = remote_hashes.get(name).map(String::as_str);
+        match decide_asset_action(local_hash, remote_hash, args.replace_assets) {
+            AssetAction::Upload => upload_names.push(name.clone()),
+            AssetAction::Skip => skipped += 1,
+            AssetAction::Conflict => conflicts.push(name.clone()),
+        }
+    }
+    if !conflicts.is_empty() {
+        return Err(FcmdError::check_failed(format!(
+            "Release {tag} 已有同名附件但哈希不同：{}；确认替换请加 --replace-assets",
+            conflicts.join("、")
+        ))
+        .with_code("release.asset-conflict")
+        .with_hint("默认不覆盖已发布字节；确需换包时显式传 --replace-assets，并确认清单同步更新"));
+    }
+
+    let uploaded = upload_names.len();
+    for name in &upload_names {
+        upload_release_asset(root, &cnb, &release, &dir.join(name))?;
+    }
+    if created {
+        publish_release(root, &cnb, &release, &release_name, &notes)?;
+    }
+    let upload_detail = if uploaded == 0 {
+        format!("全部跳过：{skipped} 个附件哈希一致")
+    } else {
+        format!(
+            "上传 {uploaded} 个（{}）、跳过 {skipped} 个",
+            upload_names.join("、")
+        )
+    };
+    set_step(&mut report.steps, "upload", StepStatus::Done, upload_detail);
+
+    // 上传后回查：重列附件 + 下载回算 SHA256。
+    let release_after = fetch_release(root, &cnb, tag)?.ok_or_else(|| {
+        FcmdError::failure(format!("回查失败：Release {tag} 不存在")).with_code("release.upload-failed")
+    })?;
+    let remote_names = asset_names(&release_after);
+    let missing = ordered
+        .iter()
+        .filter(|name| !remote_names.contains(name))
+        .cloned()
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
+        return Err(FcmdError::failure(format!(
+            "上传后 Release {tag} 仍缺附件：{}",
+            missing.join("、")
+        ))
+        .with_code("release.upload-failed"));
+    }
+
+    let sequence = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!(
+        "fcmd-release-verify-{}-{sequence}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&tmp)
+        .map_err(|err| FcmdError::failure(format!("创建回查临时目录失败：{err}")))?;
+    let outcome = (|| -> Result<(), FcmdError> {
+        for name in &ordered {
+            let dest = tmp.join(name);
+            download_asset(root, &cnb, tag, name, &dest)?;
+            let actual = sha256_file(&dest)?;
+            let expected = local_hashes.get(name).map(String::as_str).unwrap_or_default();
+            if !actual.eq_ignore_ascii_case(expected) {
+                return Err(FcmdError::failure(format!(
+                    "回查失败：{name} 远端字节与本地不一致（远端 {actual}，本地 {expected}）"
+                ))
+                .with_code("release.upload-failed"));
+            }
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&tmp);
+    outcome?;
+    set_step(
+        &mut report.steps,
+        "verify-assets",
+        StepStatus::Done,
+        format!("{} 个附件回查哈希一致", ordered.len()),
     );
     Ok(())
 }

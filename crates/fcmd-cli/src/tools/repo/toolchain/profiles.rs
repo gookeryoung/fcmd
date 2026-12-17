@@ -337,6 +337,155 @@ pub(super) const FCMD_SPECS: &[SpecDef] = &[
     },
 ];
 
+pub(super) const WSLMAN_SPECS: &[SpecDef] = &[
+    SpecDef {
+        id: "git",
+        scope: Scope::Core,
+        optional: false,
+        os: None,
+        why: "提交、打 tag 与 release 流程",
+        check: Check::Cmd {
+            min: Some("2.20"),
+            pin: None,
+        },
+        fix: "winget install --id Git.Git -e / apt-get install -y git",
+    },
+    SpecDef {
+        id: "node",
+        scope: Scope::Core,
+        optional: false,
+        os: None,
+        why: "前端构建与 Tauri CLI",
+        check: Check::Cmd {
+            min: Some("22.19"),
+            pin: None,
+        },
+        fix: "winget install --id OpenJS.NodeJS.LTS -e / nvm install 22",
+    },
+    SpecDef {
+        id: "npm",
+        scope: Scope::Core,
+        optional: false,
+        os: None,
+        why: "前端依赖安装与 tauri build",
+        check: Check::Cmd {
+            min: Some("9"),
+            pin: None,
+        },
+        fix: "随 Node 安装",
+    },
+    SpecDef {
+        id: "cargo",
+        scope: Scope::Core,
+        optional: false,
+        os: None,
+        why: "workspace 构建 / fmt / clippy / test",
+        check: Check::Cmd {
+            min: Some("1.90"),
+            pin: None,
+        },
+        fix: "rustup（MSRV 1.90）",
+    },
+    SpecDef {
+        id: "rustc",
+        scope: Scope::Core,
+        optional: false,
+        os: None,
+        why: "编译器，与 rust-toolchain.toml 同步",
+        check: Check::Cmd {
+            min: Some("1.90"),
+            pin: None,
+        },
+        fix: "rustup（MSRV 1.90）",
+    },
+    SpecDef {
+        id: "rustfmt",
+        scope: Scope::Core,
+        optional: false,
+        os: None,
+        why: "门禁的 fmt 步",
+        check: Check::Cmd {
+            min: None,
+            pin: None,
+        },
+        fix: "rustup component add rustfmt",
+    },
+    SpecDef {
+        id: "clippy",
+        scope: Scope::Core,
+        optional: false,
+        os: None,
+        why: "门禁的 clippy 步",
+        check: Check::CargoClippy,
+        fix: "rustup component add clippy",
+    },
+    SpecDef {
+        id: "webview2",
+        scope: Scope::Build,
+        optional: true,
+        os: Some(Os::Windows),
+        why: "运行与安装冒烟要它",
+        check: Check::WebView2,
+        fix: "winget install --id Microsoft.EdgeWebView2Runtime -e",
+    },
+    SpecDef {
+        id: "git-remote",
+        scope: Scope::Core,
+        optional: true,
+        os: None,
+        why: "push / tag / release",
+        check: Check::GitRemote,
+        fix: "git remote add origin <url>",
+    },
+    SpecDef {
+        id: "powershell",
+        scope: Scope::Build,
+        optional: false,
+        os: Some(Os::Windows),
+        why: "打包与制品自检脚本是 .ps1",
+        check: Check::PowerShell,
+        fix: "装 Windows PowerShell 5.1 或 pwsh 7（winget install --id Microsoft.PowerShell -e）",
+    },
+    SpecDef {
+        id: "msvc",
+        scope: Scope::Build,
+        optional: false,
+        os: Some(Os::Windows),
+        why: "Rust msvc target 的链接器",
+        check: Check::Msvc,
+        fix: "winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override \"--add Microsoft.VisualStudio.Workload.VCTools\"",
+    },
+    SpecDef {
+        id: "nsis",
+        scope: Scope::Build,
+        optional: true,
+        os: Some(Os::Windows),
+        why: "安装包由 tauri build 的 NSIS 产出",
+        check: Check::NsisCache,
+        fix: "联网跑一次 tauri build（缓存到 %LOCALAPPDATA%\\tauri\\NSIS）",
+    },
+    SpecDef {
+        id: "ui-deps",
+        scope: Scope::Build,
+        optional: true,
+        os: None,
+        why: "前端构建与 svelte-check 依赖",
+        check: Check::Dir {
+            rel: "apps/desktop/node_modules",
+        },
+        fix: "npm --prefix apps/desktop ci",
+    },
+    SpecDef {
+        id: "CNB_TOKEN",
+        scope: Scope::Release,
+        optional: true,
+        os: None,
+        why: "fcmd release 上传 Release 附件与等门禁",
+        check: Check::Env,
+        fix: "CNB 个人设置里建 repo-release 读写令牌，再设为环境变量",
+    },
+];
+
 pub(super) struct ProfileDef {
     pub(super) id: &'static str,
     pub(super) title: &'static str,
@@ -353,4 +502,10 @@ pub(super) const SPEEDA_PROFILE: ProfileDef = ProfileDef {
     id: RepoProfile::Speeda.id(),
     title: RepoProfile::Speeda.title(),
     specs: SPEEDA_SPECS,
+};
+
+pub(super) const WSLMAN_PROFILE: ProfileDef = ProfileDef {
+    id: RepoProfile::Wslman.id(),
+    title: RepoProfile::Wslman.title(),
+    specs: WSLMAN_SPECS,
 };

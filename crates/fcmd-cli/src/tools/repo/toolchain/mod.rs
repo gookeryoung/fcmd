@@ -4,7 +4,8 @@
 //! 「这台机器现在能不能跑这个仓库的 make 目标」，不修环境、不写盘。
 //!
 //! 画像（profile）按目录自动识别，也可以用 `--profile` 指定：
-//! `fcmd` 是本仓库，`speeda` 是 Tauri 桌面 + OCI 制品仓库。
+//! `fcmd` 是本仓库，`speeda` 是 Tauri 桌面 + OCI 制品仓库，
+//! `wslman` 是 Tauri 桌面 + Windows 安装包（NSIS / 便携 zip）仓库。
 //! 与 `fcmd release` 共用同一套识别口径，避免两个工具对「这是什么仓库」各说一套。
 
 use fcmd_core::paths::machine_path;
@@ -67,6 +68,8 @@ pub enum Profile {
     Fcmd,
     /// Tauri 桌面 + OCI Windows 制品
     Speeda,
+    /// Tauri 桌面 + Windows 安装包（NSIS / 便携 zip）
+    Wslman,
 }
 
 impl Profile {
@@ -75,6 +78,7 @@ impl Profile {
             Self::Auto => "auto",
             Self::Fcmd => RepoProfile::Fcmd.id(),
             Self::Speeda => RepoProfile::Speeda.id(),
+            Self::Wslman => RepoProfile::Wslman.id(),
         }
     }
 }
@@ -538,12 +542,14 @@ fn resolve(root: &Path, args: &ToolchainArgs) -> Result<Resolved, FcmdError> {
     match args.profile {
         Profile::Fcmd => return Ok(Resolved::Builtin(&FCMD_PROFILE)),
         Profile::Speeda => return Ok(Resolved::Builtin(&SPEEDA_PROFILE)),
+        Profile::Wslman => return Ok(Resolved::Builtin(&WSLMAN_PROFILE)),
         Profile::Auto => {}
     }
 
     if let Some(profile) = RepoProfile::detect(root) {
         return Ok(Resolved::Builtin(match profile {
             RepoProfile::Speeda => &SPEEDA_PROFILE,
+            RepoProfile::Wslman => &WSLMAN_PROFILE,
             RepoProfile::Fcmd => &FCMD_PROFILE,
         }));
     }
@@ -558,7 +564,7 @@ fn resolve(root: &Path, args: &ToolchainArgs) -> Result<Resolved, FcmdError> {
     }
 
     Err(FcmdError::precondition(format!(
-        "{} 既不是 fcmd 也不是 speeda 仓库，也没有 toolchain.toml；\
+        "{} 既不是 fcmd、speeda 也不是 wslman 仓库，也没有 toolchain.toml；\
          用 `--profile` 指定内置画像，或用 `--manifest` 指定清单",
         root.display()
     )))

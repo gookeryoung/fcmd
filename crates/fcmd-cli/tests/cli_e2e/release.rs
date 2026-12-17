@@ -458,7 +458,7 @@ fn release_unknown_project_is_precondition() {
     assert_eq!(value["error"]["kind"], "precondition");
     let message = value["error"]["message"].as_str().expect("缺少 message");
     assert!(
-        message.contains("既不是 fcmd 也不是 speeda"),
+        message.contains("既不是 fcmd、speeda 也不是 wslman"),
         "实际：{message}"
     );
 }
@@ -566,4 +566,196 @@ fn release_speeda_apply_stops_at_commit() {
         "speeda 不应有本地 tag：{}",
         String::from_utf8_lossy(&tags.stdout)
     );
+}
+
+#[test]
+fn release_wslman_dry_run_plans_installer_upload_flow() {
+    let root = wslman_fixture("plan");
+    commit_all(&root, "chore: init");
+    add_bare_remote(&root, "wslman-plan");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        root_text,
+        "--apply",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["project"], "wslman");
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    let ids = steps
+        .iter()
+        .map(|step| step["id"].as_str().unwrap_or(""))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ids,
+        vec![
+            "bump",
+            "notes",
+            "gates",
+            "commit",
+            "package",
+            "artifacts",
+            "push",
+            "push-ci",
+            "tag",
+            "release-ci",
+            "upload",
+            "verify-assets"
+        ],
+        "wslman 端到端计划应是打包 → 自检 → 门禁 → 幂等上传 → 回查，不含 PyPI"
+    );
+    assert!(steps.iter().all(|step| step["status"] == "planned"));
+    let checks = value["data"]["checks"].as_array().expect("checks 不是数组");
+    assert!(
+        checks
+            .iter()
+            .any(|check| check["id"] == "package" && check["level"] == "ok"),
+        "应有 package 预检：{checks:?}"
+    );
+    assert!(
+        !checks.iter().any(|check| check["id"] == "pypi"),
+        "wslman 不发 PyPI，不应有 pypi 预检：{checks:?}"
+    );
+    assert!(!root.join("release").exists(), "dry-run 不能产生产物目录");
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(cargo.contains("version = \"0.1.0\""), "dry-run 不能改版本");
+}
+
+#[cfg(windows)]
+#[test]
+fn release_wslman_apply_builds_installers_and_tags_without_pypi() {
+    let root = wslman_fixture("apply");
+    commit_all(&root, "chore: init");
+    let bare = add_bare_remote(&root, "wslman-apply");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        root_text,
+        "--apply",
+        "--no-publish",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["project"], "wslman");
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    for id in [
+        "bump",
+        "notes",
+        "commit",
+        "package",
+        "artifacts",
+        "tag",
+        "push",
+    ] {
+        let step = steps
+            .iter()
+            .find(|step| step["id"] == id)
+            .unwrap_or_else(|| panic!("缺少 {id} 步骤"));
+        assert_eq!(step["status"], "done", "{id} 未执行：{step:?}");
+    }
+    assert!(
+        !steps.iter().any(|step| step["id"] == "pypi"),
+        "wslman 不应出现 PyPI 步骤：{steps:?}"
+    );
+    for rel in [
+        "Cargo.toml",
+        "apps/desktop/src-tauri/Cargo.toml",
+        "apps/desktop/package.json",
+        "apps/desktop/src-tauri/tauri.conf.json",
+    ] {
+        let text = std::fs::read_to_string(root.join(rel)).expect("读版本文件");
+        assert!(text.contains("0.1.1"), "{rel} 未升级：{text}");
+    }
+    let release_dir = root.join("release");
+    let names = std::fs::read_dir(&release_dir)
+        .expect("读 release 目录")
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect::<Vec<_>>();
+    assert!(
+        names
+            .iter()
+            .any(|name| name.starts_with("WSLMan_0.1.1_") && name.ends_with("-setup.exe")),
+        "缺少 setup：{names:?}"
+    );
+    assert!(
+        names
+            .iter()
+            .any(|name| name.starts_with("WSLMan_0.1.1_") && name.ends_with("-portable.zip")),
+        "缺少 portable zip：{names:?}"
+    );
+    assert!(
+        names.iter().any(|name| name == "SHA256SUMS.txt"),
+        "缺少清单：{names:?}"
+    );
+
+    let status = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(&root)
+        .output()
+        .expect("读工作区状态");
+    assert!(
+        String::from_utf8_lossy(&status.stdout).trim().is_empty(),
+        "release/ 应被忽略，提交后工作区保持干净：{}",
+        String::from_utf8_lossy(&status.stdout)
+    );
+    let tracked = Command::new("git")
+        .args(["ls-files", "release"])
+        .current_dir(&root)
+        .output()
+        .expect("读已跟踪文件");
+    assert!(
+        String::from_utf8_lossy(&tracked.stdout).trim().is_empty(),
+        "安装包产物不能进 git：{}",
+        String::from_utf8_lossy(&tracked.stdout)
+    );
+    let remote_tags = Command::new("git")
+        .arg(format!("--git-dir={}", bare.display()))
+        .args(["tag", "-l"])
+        .output()
+        .expect("读远端 tag");
+    assert!(
+        String::from_utf8_lossy(&remote_tags.stdout).contains("v0.1.1"),
+        "远端没有收到 tag：{}",
+        String::from_utf8_lossy(&remote_tags.stdout)
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn release_wslman_apply_non_windows_fails_preflight_before_writing() {
+    let root = wslman_fixture("apply-non-windows");
+    commit_all(&root, "chore: init");
+    add_bare_remote(&root, "wslman-non-windows");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        root_text,
+        "--apply",
+        "--no-publish",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 3, "stderr：{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["error"]["kind"], "precondition");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert!(
+        details.iter().any(|detail| detail["id"] == "package"),
+        "应点名 package 只能在 Windows 构建：{details:?}"
+    );
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(cargo.contains("version = \"0.1.0\""), "预检失败不能改版本");
 }

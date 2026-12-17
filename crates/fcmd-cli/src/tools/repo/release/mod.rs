@@ -32,6 +32,7 @@ mod build;
 mod ci;
 mod cnb;
 mod git;
+mod installer;
 mod marker;
 mod notes;
 mod publish;
@@ -43,6 +44,7 @@ use build::*;
 use ci::*;
 use cnb::*;
 use git::*;
+use installer::*;
 use marker::*;
 use notes::*;
 use publish::*;
@@ -111,6 +113,10 @@ pub struct ReleaseArgs {
     /// `--apply` 只做到本地 tag 与推送（跳过远端门禁等待、发版流水线与 PyPI；本地 fixture / 离线预发用）
     #[arg(long, conflicts_with = "publish")]
     pub no_publish: bool,
+
+    /// 允许替换 Release 上同名但哈希不同的已发布附件（默认报 release.asset-conflict）
+    #[arg(long)]
+    pub replace_assets: bool,
 
     /// 只打印发布步骤，不取回、不联网、不写文件
     #[arg(long)]
@@ -244,11 +250,15 @@ impl Step {
             "notes" => "发布说明",
             "gates" => "门禁",
             "commit" => "提交",
+            "package" => "安装包构建",
+            "artifacts" => "制品自检",
             "tag" => "tag",
             "push" => "推送",
             "push-ci" => "远端门禁",
             "release-ci" => "发版流水线",
             "collect" => "取回校验",
+            "upload" => "上传附件",
+            "verify-assets" => "回查附件",
             "pypi" => "PyPI",
             "verify" => "回查",
             other => other,
@@ -573,14 +583,16 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     }
 
     if stage == Stage::Publish {
-        push_check(
-            &mut checks,
-            &mut errors,
-            Check::ok(
-                "tag-flow",
-                format!("使用已有 tag {tag}：等 4 条 tag 流水线全绿后取回校验并发布 PyPI"),
-            ),
-        );
+        let message = if let Some(installer) = &profile.installer {
+            format!(
+                "使用已有 tag {tag}：等 CNB tag 校验（{}）全绿后，从 {}/ 幂等补发安装包并回查",
+                profile.tag_gates.join(" / "),
+                installer.dir
+            )
+        } else {
+            format!("使用已有 tag {tag}：等 4 条 tag 流水线全绿后取回校验并发布 PyPI")
+        };
+        push_check(&mut checks, &mut errors, Check::ok("tag-flow", message));
     } else if !profile.tag_supported {
         push_check(
             &mut checks,
@@ -591,14 +603,14 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             ),
         );
     } else if end_to_end {
-        push_check(
-            &mut checks,
-            &mut errors,
-            Check::ok(
-                "tag-flow",
-                "先推分支等 CNB push 门禁全绿才打 tag；tag 后等 4 条发版流水线并自动发 PyPI",
-            ),
-        );
+        let message = if profile.installer.is_some() {
+            "先推分支等 CNB push 门禁全绿才打 tag；tag 后等 CNB tag 校验全绿，再幂等上传安装包并回查"
+                .to_string()
+        } else {
+            "先推分支等 CNB push 门禁全绿才打 tag；tag 后等 4 条发版流水线并自动发 PyPI"
+                .to_string()
+        };
+        push_check(&mut checks, &mut errors, Check::ok("tag-flow", message));
     } else {
         push_check(
             &mut checks,
@@ -672,15 +684,25 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     if full_publish && !args.dry_run {
         let cnb_check = match cnb_context(root, &remote) {
             Ok(cnb) => {
+                let need = if profile.installer.is_some() {
+                    "需要 Release 写权限，用于上传附件"
+                } else {
+                    "需要 Release 与提交状态读取权限"
+                };
                 if cnb.token.is_none() {
                     Check::error(
                         "cnb",
-                        "缺少 CNB 令牌：设置 CNB_TOKEN（需要 Release 与提交状态读取权限）",
+                        format!("缺少 CNB 令牌：设置 CNB_TOKEN（{need}）"),
                     )
                 } else if !curl_ready() {
                     Check::error(
                         "cnb",
                         format!("找不到 curl（{}）：发布链路需要它调用 CNB API", curl_program()),
+                    )
+                } else if profile.installer.is_some() {
+                    Check::ok(
+                        "cnb",
+                        format!("CNB {}：令牌与 curl 就绪（{need}，会校验门禁并上传安装包）", cnb.slug),
                     )
                 } else {
                     Check::ok(
@@ -693,37 +715,77 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         };
         push_check(&mut checks, &mut errors, cnb_check);
 
-        let token_present = std::env::var("PYPI_TOKEN")
-            .ok()
-            .map(|value| !value.trim().is_empty())
-            .unwrap_or(false);
-        let uploader = if token_present && command_available("uv") {
-            Some("uv publish")
-        } else if command_available("uvx") {
-            Some("uvx twine")
-        } else {
-            None
-        };
-        let pypi_check = if !token_present && !pypirc_exists() {
-            Check::error(
-                "pypi",
-                "缺少 PyPI 凭据：设置 PYPI_TOKEN 或配置 ~/.pypirc（缺凭据会直接失败，不再静默跳过）",
-            )
-        } else if uploader.is_none() {
-            Check::error(
-                "pypi",
-                "缺少上传工具：安装 uv（提供 uv/uvx），或设置 PYPI_TOKEN 后确保 uv 在 PATH",
-            )
+        if profile.publishes_pypi {
+            let token_present = std::env::var("PYPI_TOKEN")
+                .ok()
+                .map(|value| !value.trim().is_empty())
+                .unwrap_or(false);
+            let uploader = if token_present && command_available("uv") {
+                Some("uv publish")
+            } else if command_available("uvx") {
+                Some("uvx twine")
+            } else {
+                None
+            };
+            let pypi_check = if !token_present && !pypirc_exists() {
+                Check::error(
+                    "pypi",
+                    "缺少 PyPI 凭据：设置 PYPI_TOKEN 或配置 ~/.pypirc（缺凭据会直接失败，不再静默跳过）",
+                )
+            } else if uploader.is_none() {
+                Check::error(
+                    "pypi",
+                    "缺少上传工具：安装 uv（提供 uv/uvx），或设置 PYPI_TOKEN 后确保 uv 在 PATH",
+                )
+            } else {
+                Check::ok(
+                    "pypi",
+                    format!(
+                        "PyPI 凭据就绪，上传方式：{}",
+                        uploader.unwrap_or("uvx twine")
+                    ),
+                )
+            };
+            push_check(&mut checks, &mut errors, pypi_check);
+        }
+    }
+
+    if let Some(installer) = &profile.installer {
+        let package_check = if stage == Stage::Apply && !args.dry_run {
+            if !cfg!(windows) {
+                Check::error(
+                    "package",
+                    format!(
+                        "{} 的安装包只能在 Windows 上构建（{}）",
+                        profile.id,
+                        installer.package.join(" ")
+                    ),
+                )
+            } else if !command_available("pwsh") {
+                Check::error(
+                    "package",
+                    "找不到 pwsh：安装包构建 / 自检钩子需要 PowerShell 7（pwsh）",
+                )
+            } else {
+                Check::ok(
+                    "package",
+                    format!(
+                        "安装包钩子就绪：{}；{}",
+                        installer.package.join(" "),
+                        installer.artifacts.join(" ")
+                    ),
+                )
+            }
         } else {
             Check::ok(
-                "pypi",
+                "package",
                 format!(
-                    "PyPI 凭据就绪，上传方式：{}",
-                    uploader.unwrap_or("uvx twine")
+                    "安装包产物目录 {}/（--apply 时运行 package / artifacts）",
+                    installer.dir
                 ),
             )
         };
-        push_check(&mut checks, &mut errors, pypi_check);
+        push_check(&mut checks, &mut errors, package_check);
     }
 
     let notes_detail = if draft.items.is_empty() {
@@ -792,6 +854,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             ctx,
             &printer,
             root,
+            profile,
             &tag,
             &target,
             &remote,
@@ -977,6 +1040,66 @@ fn execute(
         );
     }
 
+    // 4.5 安装包产物：必须在已提交的干净树上构建；构建窗口内 HEAD / 工作树变化就拒绝打 tag。
+    if let Some(installer) = &profile.installer {
+        if git_dirty(root)? != 0 {
+            return Err(FcmdError::precondition(
+                "工作区有未提交改动：安装包必须在已提交的干净树上构建",
+            )
+            .with_code("release.precondition-failed"));
+        }
+        let head_before = git_head_sha(root)?;
+        let started = Instant::now();
+        let mut command = Command::new(installer.package[0]);
+        command.args(&installer.package[1..]);
+        run_checked_with_timeout(
+            root,
+            &mut command,
+            &installer.package.join(" "),
+            BUILD_TIMEOUT,
+        )?;
+        set_step(
+            &mut report.steps,
+            "package",
+            StepStatus::Done,
+            format!(
+                "{}（{:.1}s）",
+                installer.package.join(" "),
+                started.elapsed().as_secs_f64()
+            ),
+        );
+
+        let started = Instant::now();
+        if !installer.artifacts.is_empty() {
+            let mut command = Command::new(installer.artifacts[0]);
+            command.args(&installer.artifacts[1..]);
+            run_checked_with_timeout(
+                root,
+                &mut command,
+                &installer.artifacts.join(" "),
+                BUILD_TIMEOUT,
+            )?;
+        }
+        let checked = validate_installer_artifacts(root, target, installer)?;
+        set_step(
+            &mut report.steps,
+            "artifacts",
+            StepStatus::Done,
+            format!(
+                "{} 个产物哈希一致（{:.1}s）",
+                checked.len(),
+                started.elapsed().as_secs_f64()
+            ),
+        );
+
+        if git_head_sha(root)? != head_before || git_dirty(root)? != 0 {
+            return Err(FcmdError::precondition(
+                "打包 / 自检期间 HEAD 或工作树发生变化：拒绝继续打 tag（产物与提交不同源）",
+            )
+            .with_code("release.precondition-failed"));
+        }
+    }
+
     // 5. 推送 / tag：默认端到端路径先推分支，等 CNB push 门禁全绿后才打 tag；
     //    `--no-publish` 走本地路径，tag 与分支一起推，不等远端流水线。
     if profile.tag_supported {
@@ -1013,12 +1136,21 @@ fn execute(
             // 5.2 等 CNB push 门禁全绿：测试不过就停在这里，绝不创建/推送 tag。
             let cnb = cnb_context(root, remote)?;
             let sha = git_head_sha(root)?;
-            wait_pipeline_gate(root, &cnb, &sha, PipelineKind::Push, 1800, printer)?;
+            let push_gates = profile.gate_names(PipelineKind::Push);
+            wait_pipeline_gate(
+                root,
+                &cnb,
+                &sha,
+                PipelineKind::Push,
+                push_gates,
+                1800,
+                printer,
+            )?;
             set_step(
                 &mut report.steps,
                 "push-ci",
                 StepStatus::Done,
-                "ci-governance / ci-static / ci-test / ci-python 全绿".to_string(),
+                format!("{} 全绿", push_gates.join(" / ")),
             );
             // 5.3 门禁通过后才打 tag 并推送。
             let short = &sha[..sha.len().min(8)];
@@ -1121,7 +1253,7 @@ fn planned_steps(
         return Vec::new();
     }
     if stage == Stage::Publish {
-        return publish_steps_planned();
+        return publish_steps_planned(profile);
     }
     let paths = profile
         .targets
@@ -1141,6 +1273,18 @@ fn planned_steps(
         Step::planned("gates", gate_names),
         Step::planned("commit", format!("chore(release): {tag}")),
     ];
+    if let Some(installer) = &profile.installer {
+        steps.push(Step::planned("package", installer.package.join(" ")));
+        steps.push(Step::planned(
+            "artifacts",
+            format!(
+                "{}；校验 {}/{} 与产物哈希",
+                installer.artifacts.join(" "),
+                installer.dir,
+                installer.manifest
+            ),
+        ));
+    }
     if profile.tag_supported && end_to_end {
         steps.push(Step::planned(
             "push",
@@ -1148,10 +1292,10 @@ fn planned_steps(
         ));
         steps.push(Step::planned(
             "push-ci",
-            "等 CNB push 门禁：ci-governance / ci-static / ci-test / ci-python",
+            format!("等 CNB push 门禁：{}", profile.push_gates.join(" / ")),
         ));
         steps.push(Step::planned("tag", format!("{tag}（门禁通过后打 tag 并推送）")));
-        steps.extend(publish_steps_planned());
+        steps.extend(publish_steps_planned(profile));
     } else if profile.tag_supported {
         steps.push(Step::planned("tag", tag.to_string()));
         steps.push(Step::planned(
@@ -1175,6 +1319,16 @@ fn next_steps(profile: &ProfileDef, stage: Stage, notes_rel: &str) -> Vec<String
         ("speeda", Stage::Apply) => vec![
             "make push（推 main）".to_string(),
             "make release（构建 Windows 包 → OCI → 校验 → tag）".to_string(),
+        ],
+        ("wslman", Stage::Plan) => vec!["fcmd release --root <wslman> --apply".to_string()],
+        ("wslman", Stage::Publish) => vec![
+            format!("若 {notes_rel} 有改动，按发布说明补一次提交"),
+            "fcmd release --root <wslman> --status 复核 Release 安装包附件".to_string(),
+        ],
+        ("wslman", Stage::Apply) => vec![
+            format!("若 {notes_rel} 还是草稿或骨架，按需补写后再提交"),
+            "安装 / 卸载冒烟仍是人工卡点（docs/releasing.md §5）".to_string(),
+            "fcmd release --root <wslman> --status 复核 Release 安装包附件".to_string(),
         ],
         (_, Stage::Plan) => vec!["fcmd release --apply".to_string()],
         (_, Stage::Publish) => vec![
