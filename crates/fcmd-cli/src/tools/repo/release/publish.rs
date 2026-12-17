@@ -5,6 +5,10 @@ use super::*;
 pub(super) fn publish_steps_planned() -> Vec<Step> {
     vec![
         Step::planned(
+            "release-ci",
+            "等 CNB 4 条 tag 流水线全绿（release-linux / release-aarch64 / release-musllinux / release-windows）",
+        ),
+        Step::planned(
             "collect",
             "等 Release 15 个附件齐 → 取回 → 按四份 SHA256SUMS 自检",
         ),
@@ -27,7 +31,12 @@ pub(super) fn publish(
     if report.stage == Stage::Publish {
         report.steps = publish_steps_planned();
     } else {
-        report.steps.extend(publish_steps_planned());
+        // `--apply` 的计划步骤里已经排好 release-ci / collect / pypi / verify，这里不重复追加。
+        for step in publish_steps_planned() {
+            if !report.steps.iter().any(|existing| existing.id == step.id) {
+                report.steps.push(step);
+            }
+        }
     }
 
     if args.dry_run {
@@ -52,33 +61,38 @@ pub(super) fn publish(
     let pypi_token = std::env::var("PYPI_TOKEN")
         .ok()
         .filter(|value| !value.trim().is_empty());
-    let pypi_ready = pypi_token.is_some() || pypirc_exists();
-    if !pypi_ready {
-        printer.ok("未配置 PyPI 凭据，只核对 Release 附件，跳过取回与 PyPI 上传");
+    if pypi_token.is_none() && !pypirc_exists() {
+        return Err(FcmdError::precondition(
+            "缺少 PyPI 凭据：设置 PYPI_TOKEN，或配置 ~/.pypirc",
+        )
+        .with_code("release.pypi-credentials-missing")
+        .with_hint("配置 PyPI 凭据后重试；缺少凭据不再静默跳过发布"));
     }
     let cnb = cnb_context(root, remote)?;
     if cnb.token.is_none() {
         return Err(FcmdError::precondition(
-            "缺少 CNB 令牌：设置 CNB_TOKEN（需要 repo-release:r），或先登录 git 凭据",
+            "缺少 CNB 令牌：设置 CNB_TOKEN（需要 Release 与提交状态只读权限），或先登录 git 凭据",
         )
         .with_code("release.token-missing")
-        .with_hint("设置 CNB_TOKEN（需要 repo-release:r）后重试"));
+        .with_hint("设置 CNB_TOKEN 后重试"));
     }
 
     printer.ok("发布预检通过");
 
+    // 先看四条 tag 流水线的提交状态：任一失败立刻报错并给出日志链接，
+    // 不再对着缺附件的 Release 盲等 30 分钟。
+    let sha = git_head_sha(root)?;
+    wait_pipeline_gate(root, &cnb, &sha, PipelineKind::Tag, 1800, printer)?;
+    set_step(
+        &mut report.steps,
+        "release-ci",
+        StepStatus::Done,
+        "release-linux / release-aarch64 / release-musllinux / release-windows 全绿".to_string(),
+    );
+
     // PyPI 只在这里写一次：四条 tag 流水线只把产物挂到 Release，本机等它们齐了再
     // 一次性上传。任何一条流水线没跑完，PyPI 上就一个文件都不会有——不会留下
     // 「半个版本」（0.5.0 / 0.5.1 就是这么来的）。
-    if !pypi_ready {
-        // 没有凭据就只核对 Release 附件：不取回、不上传，也不去轮询一个注定不会出现的
-        // PyPI 版本——否则命令会在末尾白等 15 分钟再报错，与「跳过」的承诺相反。
-        let expected = expected_release_assets(version);
-        wait_release_assets(root, &cnb, tag, &expected, 1800, printer)?;
-        skip_pypi_steps(&mut report.steps);
-        return Ok(());
-    }
-
     let files = collect_remote_artifacts(root, &cnb, tag, version, printer)?;
     set_step(
         &mut report.steps,
@@ -102,23 +116,6 @@ pub(super) fn publish(
         "PyPI 5 个文件".to_string(),
     );
     Ok(())
-}
-
-/// 没有 PyPI 凭据时的三步：取回、上传、PyPI 回查一起标 `Skipped`。
-///
-/// `verify` 不能漏：它标着 `Done` 就等于宣称「PyPI 5 个文件齐了」，而这条路根本没上传过
-/// （ADR 0021「边界与例外」：只补 Release 附件，命令仍然成功）。
-pub(super) fn skip_pypi_steps(steps: &mut [Step]) {
-    for (id, detail) in [
-        ("collect", "未配置 PyPI 凭据"),
-        ("pypi", "未配置 PyPI 凭据"),
-        (
-            "verify",
-            "Release 附件已核对；未配置 PyPI 凭据，跳过 PyPI 回查",
-        ),
-    ] {
-        set_step(steps, id, StepStatus::Skipped, detail.to_string());
-    }
 }
 
 pub(super) fn expected_windows_assets(version: &Version) -> Vec<String> {

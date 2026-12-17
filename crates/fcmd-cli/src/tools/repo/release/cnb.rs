@@ -254,6 +254,211 @@ pub(super) fn wait_release_assets(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PipelineKind {
+    Push,
+    Tag,
+}
+
+impl PipelineKind {
+    pub(super) fn prefix(self) -> &'static str {
+        match self {
+            Self::Push => "cnb/push/",
+            Self::Tag => "cnb/tag_push/",
+        }
+    }
+
+    pub(super) fn names(self) -> &'static [&'static str] {
+        match self {
+            Self::Push => &["ci-governance", "ci-static", "ci-test", "ci-python"],
+            Self::Tag => &[
+                "release-linux",
+                "release-aarch64",
+                "release-musllinux",
+                "release-windows",
+            ],
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Push => "push 门禁",
+            Self::Tag => "tag 发版",
+        }
+    }
+
+    fn fail_hint(self) -> &'static str {
+        match self {
+            Self::Push => {
+                "修复失败的检查并提交，再重跑 `fcmd release --apply`（尚未打 tag，会沿用同一版本）"
+            }
+            Self::Tag => {
+                "tag 已推送，修复后提高 patch 版本重新发版（`fcmd release --apply --version X.Y.Z`）"
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FailedGate {
+    pub(super) name: String,
+    pub(super) state: String,
+    pub(super) url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum GateState {
+    Passed,
+    Pending(Vec<String>),
+    Failed(Vec<FailedGate>),
+}
+
+fn status_name(context: &str) -> Option<&str> {
+    let start = context.rfind('(')?;
+    context[start + 1..].strip_suffix(')')
+}
+
+/// 把一次 commit-statuses 返回归类成「全绿 / 还在跑 / 有失败」。
+/// 匹配按 `cnb/push/pipeline-N(ci-test)` 里的括号名做，不依赖流水线序号。
+pub(super) fn gate_state(statuses: &[serde_json::Value], kind: PipelineKind) -> GateState {
+    let mut pending = Vec::new();
+    let mut failed = Vec::new();
+    for name in kind.names() {
+        // 同一 context 若返回多条，取 updated_at 最新的一条。
+        let mut matched: Option<(String, String, String)> = None;
+        for item in statuses {
+            let Some(context) = item["context"].as_str() else {
+                continue;
+            };
+            if !context.starts_with(kind.prefix()) || status_name(context) != Some(name) {
+                continue;
+            }
+            let updated = item["updated_at"].as_str().unwrap_or("").to_string();
+            let newer = matched
+                .as_ref()
+                .map(|(_, _, previous)| updated >= *previous)
+                .unwrap_or(true);
+            if newer {
+                matched = Some((
+                    item["state"].as_str().unwrap_or("").to_string(),
+                    item["target_url"].as_str().unwrap_or("").to_string(),
+                    updated,
+                ));
+            }
+        }
+        match matched {
+            None => pending.push((*name).to_string()),
+            Some((state, _, _)) if state == "success" || state == "skipped" => {}
+            Some((state, url, _))
+                if matches!(
+                    state.as_str(),
+                    "failure" | "error" | "canceled" | "cancelled"
+                ) =>
+            {
+                failed.push(FailedGate {
+                    name: (*name).to_string(),
+                    state,
+                    url,
+                });
+            }
+            Some(_) => pending.push((*name).to_string()),
+        }
+    }
+    if !failed.is_empty() {
+        GateState::Failed(failed)
+    } else if !pending.is_empty() {
+        GateState::Pending(pending)
+    } else {
+        GateState::Passed
+    }
+}
+
+/// 轮询提交状态直到某类流水线全部通过；任一流水线失败立即报错并带日志链接，
+/// 不再盲等 Release 附件超时。
+pub(super) fn wait_pipeline_gate(
+    root: &Path,
+    cnb: &CnbContext,
+    sha: &str,
+    kind: PipelineKind,
+    timeout_secs: u64,
+    printer: &Printer,
+) -> Result<(), FcmdError> {
+    let token = cnb
+        .token
+        .as_deref()
+        .ok_or_else(|| FcmdError::precondition("缺少 CNB 令牌"))?;
+    let url = format!(
+        "{}/{}/-/git/commit-statuses/{}",
+        cnb.api, cnb.slug, sha
+    );
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    let short = &sha[..sha.len().min(8)];
+    printer.ok(format!(
+        "等待 CNB {}：{}（提交 {short}）",
+        kind.label(),
+        kind.names().join(" / ")
+    ));
+    let mut last_pending: Option<Vec<String>> = None;
+    loop {
+        let (status, value) = http_json(root, "GET", &url, Some(token), None)?;
+        if status != 200 {
+            return Err(FcmdError::failure(format!(
+                "查询 CNB 提交状态失败：HTTP {status}"
+            )));
+        }
+        let statuses = value.as_array().cloned().unwrap_or_default();
+        match gate_state(&statuses, kind) {
+            GateState::Passed => {
+                printer.ok(format!("CNB {}全绿", kind.label()));
+                return Ok(());
+            }
+            GateState::Failed(failed) => {
+                let detail = failed
+                    .iter()
+                    .map(|item| {
+                        if item.url.is_empty() {
+                            format!("{} {}", item.name, item.state)
+                        } else {
+                            format!("{} {}（{}）", item.name, item.state, item.url)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("；");
+                return Err(
+                    FcmdError::failure(format!("CNB {}未通过：{detail}", kind.label()))
+                        .with_code("release.remote-gate-failed")
+                        .with_hint(kind.fail_hint()),
+                );
+            }
+            GateState::Pending(pending) => {
+                if last_pending.as_ref() != Some(&pending) {
+                    printer.ok(format!(
+                        "等待 CNB {}：{}",
+                        kind.label(),
+                        pending.join("、")
+                    ));
+                    last_pending = Some(pending.clone());
+                }
+                if Instant::now() >= deadline {
+                    return Err(FcmdError::failure(format!(
+                        "等 CNB {} 超时（{timeout_secs}s）：仍缺 {}",
+                        kind.label(),
+                        pending.join("、")
+                    ))
+                    .with_code("release.remote-gate-timeout")
+                    .with_hint(kind.fail_hint()));
+                }
+                std::thread::sleep(Duration::from_secs(10));
+            }
+        }
+    }
+}
+
+pub(super) fn curl_ready() -> bool {
+    let program = curl_program();
+    Path::new(program).is_file() || command_available(program)
+}
+
 pub(super) fn download_asset(
     root: &Path,
     cnb: &CnbContext,
@@ -327,7 +532,7 @@ pub(super) fn collect_remote_artifacts(
     printer: &Printer,
 ) -> Result<Vec<PathBuf>, FcmdError> {
     let expected = expected_release_assets(version);
-    wait_release_assets(root, cnb, tag, &expected, 1800, printer)?;
+    wait_release_assets(root, cnb, tag, &expected, 600, printer)?;
 
     let dist = root.join("dist");
     fs::create_dir_all(&dist)

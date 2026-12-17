@@ -190,23 +190,48 @@ pub(super) fn git_tag(root: &Path, tag: &str) -> Result<(), FcmdError> {
     Ok(())
 }
 
+pub(super) fn git_head_sha(root: &Path) -> Result<String, FcmdError> {
+    let output = gitops::run_git(root, ["rev-parse", "HEAD"])?;
+    if output.success() {
+        Ok(decode_output(&output.stdout).trim().to_string())
+    } else {
+        Err(FcmdError::failure(format!(
+            "git rev-parse HEAD 失败：{}",
+            gitops::output_summary(&output)
+        )))
+    }
+}
+
+pub(super) fn git_push_branch(root: &Path, remote: &str, branch: &str) -> Result<(), FcmdError> {
+    let output = gitops::run_git(root, ["push", remote, branch])?;
+    if !output.success() {
+        return Err(FcmdError::failure(format!(
+            "git push {remote} {branch} 失败：{}",
+            gitops::output_summary(&output)
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn git_push_tag(root: &Path, remote: &str, tag: &str) -> Result<(), FcmdError> {
+    let output = gitops::run_git(root, ["push", remote, tag])?;
+    if !output.success() {
+        return Err(FcmdError::failure(format!(
+            "git push {remote} {tag} 失败：{}",
+            gitops::output_summary(&output)
+        )));
+    }
+    Ok(())
+}
+
 pub(super) fn git_push(
     root: &Path,
     remote: &str,
     branch: &str,
     tag: &str,
 ) -> Result<(), FcmdError> {
-    for args in [vec!["push", remote, branch], vec!["push", remote, tag]] {
-        let output = gitops::run_git(root, &args)?;
-        if !output.success() {
-            return Err(FcmdError::failure(format!(
-                "git {} 失败：{}",
-                args.join(" "),
-                gitops::output_summary(&output)
-            )));
-        }
-    }
-    Ok(())
+    git_push_branch(root, remote, branch)?;
+    git_push_tag(root, remote, tag)
 }
 
 pub(super) fn run_command(root: &Path, command: &[&str]) -> Result<ProcessOutput, FcmdError> {

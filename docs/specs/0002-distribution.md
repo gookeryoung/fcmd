@@ -183,7 +183,8 @@ CNB 的构建节点只有 `cnb:arch:amd64` 与 `cnb:arch:arm64:v8`，没有 Wind
 四条 CNB 发版流水线并行：Release 由 `release-linux` 创建，另外三条等它就绪后再补附件；
 校验文件按平台各写一份，避免同名附件在 Release 里互相覆盖。
 
-**PyPI 单点写入**（[ADR 0021](../adr/0021-pypi-single-writer.md)）：四条流水线只出 Release 附件，
-本机 `release --publish` 等 15 个附件齐、按四份 `SHA256SUMS*.txt` 逐条校验后，用一次
-`uv publish --check-url` 上传 5 个文件（本机不再编译或上传 Windows 产物）。这样任何一条流水线没跑完，
+**PyPI 单点写入**（[ADR 0021](../adr/0021-pypi-single-writer.md)、[ADR 0037](../adr/0037-release-end-to-end-gates.md)）：四条流水线只出 Release 附件，
+`fcmd release --apply`（以及只补后半场的 `release --publish`）先等 4 条 tag 流水线全绿，再等 Release 15 个附件齐、
+按四份 `SHA256SUMS*.txt` 逐条校验后，用一次 `uv publish --check-url` 上传 5 个文件（本机不再编译或上传 Windows 产物）。
+`--apply` 在推分支后先等 CNB 4 条 push 门禁全绿才打 tag，任一门禁失败不会创建 tag。这样任何一条流水线没跑完或失败，
 PyPI 上都不会出现「半个版本」。

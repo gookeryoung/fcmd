@@ -8,7 +8,7 @@
 | 事项 | 位置 | 说明 |
 | --- | --- | --- |
 | 占用 PyPI 名 `fcmd` | pypi.org | 首个版本上传即占名，之后不可改名 |
-| 本机 PyPI 凭据 | `~/.pypirc` | `[pypi]` 段写 `username = __token__`、`password = pypi-...`；`fcmd release --publish` 优先用 `PYPI_TOKEN` 调 `uv publish`，没有 uv 时回退 `uvx twine` 并读这个文件 |
+| 本机 PyPI 凭据 | `~/.pypirc` | `[pypi]` 段写 `username = __token__`、`password = pypi-...`；`fcmd release --apply`（以及只补发后半场的 `--publish`）优先用 `PYPI_TOKEN` 调 `uv publish`，没有 uv 时回退 `uvx twine` 并读这个文件；缺凭据会在预检阶段直接报错，不再静默跳过 |
 | 密钥仓库 `gkzhou/secrets` | cnb.cool | Web 端建 `pypi.yml`：**只放签名私钥**。文件名沿用了旧称、不改名（ADR 0021 D8）。`PYPI_TOKEN` 不进这里：PyPI 只由本机 `--publish` 写，令牌只留在维护者机器上。平台禁止 clone/push |
 | 发布签名密钥 | 密钥仓库 `gkzhou/secrets` 的 `pypi.yml` | 追加 `MINISIGN_SECRET_KEY` 两行私钥；公钥已写入 `scripts/minisign.pub` 与两个安装脚本。私钥不入库（H9），轮换见 §0.1 |
 | 给发版流水线加 `imports` | `.cnb.yml` | 只有 `release-linux` 与 `release-windows` imports 密钥仓库（取 `MINISIGN_SECRET_KEY` 签名）；`release-aarch64` / `release-musllinux` 不拿任何仓库密钥。文件读不到会让 tag 流水线在解析配置时变红，改动前先确认文件在 |
@@ -47,14 +47,17 @@ MINISIGN_SECRET_KEY: |
 
 ## 1. 版本与说明
 
-发版步骤已收进 CLI（[ADR 0016](adr/0016-release-command.md)）：默认只读预演；
-`--apply` 一次按顺序跑完版本同步、说明草稿、门禁、提交、tag 与推送。预演会列出预检项与将执行的步骤。
+发版步骤已收进 CLI（[ADR 0016](adr/0016-release-command.md)、[ADR 0037](adr/0037-release-end-to-end-gates.md)）：默认只读预演；
+`--apply` 是端到端发版：版本同步、说明草稿、本地门禁、提交、先推分支等 CNB push 门禁、通过后才打 tag 并推送、
+等 4 条 tag 流水线全绿、取回校验 Release 附件、一次性发 PyPI 并回查。预演会列出预检项与将执行的步骤。
 
 ```bash
 fcmd release           # 预演：预检 + 计划，不写文件、不跑门禁、不联网
 fcmd release --check   # 只跑预检：给 CI 定时判断现在能不能发版
 fcmd release --status  # 只读自查：产物在本地 / Release / PyPI 三处的状态
-fcmd release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 → tag → 推送
+fcmd release --apply   # 端到端发版：本地门禁 → 推分支等 push 门禁 → tag → tag 流水线 → PyPI
+fcmd release --publish # 只补后半场：等已有 tag 的 4 条流水线全绿 → 取回校验 → 发 PyPI
+fcmd release --apply --no-publish  # 只做到本地 tag 与推送（本地 fixture / 离线预发，不等远端、不发 PyPI）
 ```
 
 `--check` 不列步骤、不写文件、不联网：退出 0 表示当前可发（警告不阻断），退出 3 表示有阻断项，
@@ -66,11 +69,15 @@ fcmd release --apply   # 顺序执行：版本 → 说明 → 门禁 → 提交 
 发版卡住时先跑它，比翻流水线日志快。
 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
-非 `main` 分支、草稿或骨架未审阅的说明只提示不阻断。`--apply` 依次完成版本同步、说明草稿、
-门禁、提交、tag 与推送后立即返回；交叉编译、冒烟和附件上传全部由 CNB tag 流水线异步完成并
-回传 CNB Release。补上 `--publish` 时，本机等 CNB 四条 tag 流水线的 15 个附件齐、取回校验并
-一次性发 PyPI（不再在本机构建或上传 Windows 产物，见 [ADR 0022](adr/0022-windows-cross-compile.md)）；
-也可以先只跑 `--apply`，等 CNB Release 齐了再单独执行 `--publish`，避免本地阻塞等待。只想单独改版本号（不跑发版流程）时：
+非 `main` 分支在端到端 `--apply` 下直接阻断（必须从 main 推送并等待 CNB 门禁）；草稿或骨架说明只提示不阻断。
+`--apply` 的顺序固定为：版本同步 → 说明 → 本地门禁 → 提交 → 推分支 → 等 CNB 4 条 push 门禁全绿 →
+打 tag 并推送 → 等 4 条 tag 流水线全绿 → 等 Release 15 个附件齐并取回校验 → 一次性发 PyPI → 回查。
+远端 push 门禁任一失败会在打 tag 之前停下（此时不创建也不推送 tag，`.git/fcmd-release` 保留以便修复后
+沿用同一版本续发）；tag 流水线失败会立即报出失败的 context 与日志链接，不盲等附件超时。
+CNB 令牌、curl、PyPI 凭据与上传工具都在预检阶段提前检查，缺任何一项都改文件前报错。
+`--publish` 只用于 tag 已经推送后的补发后半场（不构建、不签名、不传 Release 附件，见
+[ADR 0022](adr/0022-windows-cross-compile.md)）；它不会再在没有 PyPI 凭据时静默跳过。
+`--no-publish` 与 `--publish` 互斥，供本地 fixture 或离线预发使用。只想单独改版本号（不跑发版流程）时：
 
 ```bash
 fcmd bump 0.2.0      # 同步 [workspace.package].version 与 Cargo.lock
@@ -108,16 +115,22 @@ make doc-lint        # 文档链接、锚点、表格、引用、体积
 有回归先修复，或在发布说明的「更新」里写明原因；换工具链或换机器时只记录新基线，不做跨环境比较。
 基线口径与场景见 [perf.md](perf.md)。
 
-## 3. 提交与打 tag（人工）
+## 3. 提交与打 tag（人工兜底）
+
+授权后优先用 `fcmd release --apply`；只有需要手工兜底时才按下面顺序来，且必须等本次提交的 push 门禁
+（ci-governance / ci-static / ci-test / ci-python）全绿后再打 tag：
 
 ```bash
 git add <本次相关路径>
 git commit -m "chore(release): v0.2.0"
+git push origin main
+# 等 CNB push 四条门禁全绿后，才打 tag 并推送
 git tag -a v0.2.0 -m "release v0.2.0"
-git push origin main --tags
+git push origin v0.2.0
 ```
 
-> 打 tag 需要当轮授权；没授权时只提交并推送分支。
+> 打 tag 需要当轮授权；没授权时只提交并推送分支。远端已有同名 tag 且指向当前提交时 `--apply`
+> 视为续发（不覆盖旧 tag）；指向别的提交则直接报错，要求换版本号。
 
 ## 4. CI 会做什么
 
@@ -127,17 +140,19 @@ git push origin main --tags
 | `release-aarch64`（CNB） | `tag_push` | arm64 节点构建 `manylinux_2_34_aarch64` wheel → `SHA256SUMS-aarch64.txt` → 等 Release 就绪后补附件 |
 | `release-musllinux`（CNB） | `tag_push` | Alpine 原生构建（`rust:1.100.0-alpine`）`musllinux_1_2_x86_64` wheel → `SHA256SUMS-musllinux.txt` → 等 Release 就绪后补附件 |
 | `release-windows`（CNB） | `tag_push` | Linux 节点交叉编译 `win_amd64` wheel + Windows 二进制 zip（`--target x86_64-pc-windows-msvc`，cargo-xwin）→ Wine + Windows embeddable Python 冒烟 → `SHA256SUMS-windows.txt` + minisign → 等 Release 就绪后补 4 个附件 |
-| 本机（任意系统） | 手动 | `fcmd release --publish`：**等 15 个附件齐 → 取回 11 个文件并校验 → 一次性发 PyPI 5 个文件** → 回查；不构建、不签名、不传 Release |
+| 本机（任意系统） | 手动 / `fcmd release --apply` | **等 4 条 tag 流水线全绿 → 等 15 个附件齐 → 取回 11 个文件并校验 → 一次性发 PyPI 5 个文件** → 回查；不构建、不签名、不传 Release |
 | `audit` | 本地 `make audit`（或每周手动） | `cargo audit` 结果 |
 
 仓库只有 CNB 一个远程，发版不经过 GitHub（ADR 0011）。PyPI 上的文件按平台拆分、互不重名：
 `manylinux_2_34_x86_64`、`manylinux_2_34_aarch64`、`musllinux_1_2_x86_64`、`win_amd64` 四个 wheel 加 `.tar.gz`。
 
-**PyPI 只由本机写一次**（[ADR 0021](adr/0021-pypi-single-writer.md)）：四条 tag 流水线只把产物挂到 CNB Release，
-本机 `--publish` 等 Release 上 15 个附件齐了，取回 Release 上的 11 个文件（四平台 wheel、sdist、两份二进制归档、
-四份校验清单）、按四份 `SHA256SUMS*.txt` 逐条校验，再 `uv publish --check-url` 一次上传 5 个文件。任何一条流水线没跑完，PyPI 上就一个文件都不会有——
-不会再出现「发了一半、只能补个 patch」的版本（0.5.0 / 0.5.1 就是这么来的）。`--check-url` 让重跑幂等：
-已存在的文件跳过，缺的补上。
+**PyPI 只由本机写一次**（[ADR 0021](adr/0021-pypi-single-writer.md)、[ADR 0037](adr/0037-release-end-to-end-gates.md)）：
+四条 tag 流水线只把产物挂到 CNB Release，`--apply`（或补发时的 `--publish`）先确认四条 tag 流水线全绿，
+再等 Release 上 15 个附件齐了，取回 Release 上的 11 个文件（四平台 wheel、sdist、两份二进制归档、
+四份校验清单）、按四份 `SHA256SUMS*.txt` 逐条校验，再 `uv publish --check-url` 一次上传 5 个文件。
+任何一条流水线没跑完或失败，PyPI 上就一个文件都不会有——不会再出现「发了一半、只能补个 patch」的版本
+（0.5.0 / 0.5.1 就是这么来的）。校验和清单每次都从当前 Release 重新取回，不复用 `dist/` 里的旧版本残留；
+`--check-url` 让重跑幂等：已存在的文件跳过，缺的补上。
 
 四条 tag 流水线并行：Release 由 `release-linux` 创建，另外三条在上传附件前轮询等待
 （最多 30 分钟），所以某个平台先跑完不会 404。校验文件按平台各一份
@@ -183,25 +198,29 @@ Windows wheel 与二进制由 CNB `release-windows` 在 `cnb:arch:amd64` 的 boo
   `SHA256SUMS-windows.txt` + `.minisig`，等 `release-linux` 建好 Release 后补 4 个附件并回查。
 
 本机只负责 PyPI 单点写入（任意系统均可；**不再编译 Windows 产物、不签名、不传 Release 附件**）。
-在**发版提交**（tag 指向 HEAD、工作区干净）上执行：
+正常发版直接跑 `fcmd release --apply`（从 main 的版本提交开始，一条命令走完全程）；tag 已经推送、
+只需补发后半场时，在**发版提交**（tag 指向 HEAD、工作区干净）上执行：
 
 ```bash
 fcmd release --publish --dry-run   # 只打印发布步骤，不取回、不联网
-fcmd release --publish             # 等 Release 附件齐 → 取回校验 → 一次性发 PyPI → 回查
+fcmd release --publish             # 等 4 条 tag 流水线全绿 → 等附件齐 → 取回校验 → 一次性发 PyPI → 回查
 ```
 
-`--publish` 依次完成：等 Release 上 15 个附件齐（最多 30 分钟）→ 取回 Release 上的 11 个文件
-（四平台 wheel、sdist、两份二进制归档、四份校验清单）→ 按四份 `SHA256SUMS*.txt` 逐条校验 →
-`uv publish` 一次性上传 5 个文件 → 回查 PyPI。
+`--publish` 依次完成：等 4 条 tag 流水线（release-linux / release-aarch64 / release-musllinux /
+release-windows）全绿（最多 30 分钟，任一失败立即报错并给日志链接）→ 等 Release 上 15 个附件齐
+（最多 10 分钟）→ 取回 Release 上的 11 个文件（四平台 wheel、sdist、两份二进制归档、四份校验清单，
+校验和清单每次重新取回）→ 按四份 `SHA256SUMS*.txt` 逐条校验 → `uv publish` 一次性上传 5 个文件 → 回查 PyPI。
 
 发布默认发**版本文件里的当前版本**（`--apply` 之后就发刚打的那个 tag），要补更早的版本才用
 `--version X.Y.Z`。`--apply` 之后又提交了别的东西时，tag 已经不在 HEAD 上：先
 `git worktree add ../fcmd-publish vX.Y.Z`（或 `git checkout vX.Y.Z`）到该 tag 上发布，
 别在 main 上硬跑——预检会以「tag 不指向当前提交」拒绝。
 
-预检会拒绝：工作区不干净、tag 不指向 HEAD、版本未同步、缺 `CNB_TOKEN`（需要 `repo-release:r`）。
-PyPI 凭据缺失时不阻断：优先 `PYPI_TOKEN`，否则读 `~/.pypirc`；两者都没有就只核对 Release 附件，
-跳过取回与上传（`collect` / `pypi` / `verify` 三步标 `Skipped`，也不去轮询 PyPI）。
+预检会拒绝：工作区不干净（`--publish`）、tag 不指向 HEAD、版本未同步、缺 `CNB_TOKEN`（需要
+Release 与提交状态只读权限）、缺 `curl`、缺 PyPI 凭据或上传工具。PyPI 凭据优先 `PYPI_TOKEN`，
+否则读 `~/.pypirc`；两者都没有会直接报错，不再静默跳过取回与上传。CNB 远端推分支后的 push 门禁
+失败时不会创建 tag；tag 流水线失败时不会写 PyPI。`.git/fcmd-release` 只在整次流程成功后清除，
+中途失败会保留以便同一版本续发。
 
 失败时按阶段单独重试（`--ci` 是隐藏参数，供流水线与排障使用）：
 

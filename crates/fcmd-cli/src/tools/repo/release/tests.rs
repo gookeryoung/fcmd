@@ -303,11 +303,17 @@ fn assets_to_fetch_refreshes_checksum_files_from_release() {
 }
 
 #[test]
-fn publish_plan_waits_for_release_before_touching_pypi() {
+fn publish_plan_waits_for_tag_pipelines_and_release_before_pypi() {
     let steps = publish_steps_planned();
     let ids = steps.iter().map(|step| step.id).collect::<Vec<_>>();
-    // 顺序即契约：等 Release 附件齐并校验后才一次性写 PyPI；本机不再编译。
-    assert_eq!(ids, vec!["collect", "pypi", "verify"]);
+    // 顺序即契约：先等 4 条 tag 流水线全绿，再等/校验 Release 附件，最后一次性写 PyPI。
+    assert_eq!(ids, vec!["release-ci", "collect", "pypi", "verify"]);
+    let ci = steps
+        .iter()
+        .find(|step| step.id == "release-ci")
+        .expect("release-ci 步");
+    assert!(ci.detail.contains("release-linux"));
+    assert!(ci.detail.contains("release-windows"));
     let collect = steps
         .iter()
         .find(|step| step.id == "collect")
@@ -321,23 +327,67 @@ fn publish_plan_waits_for_release_before_touching_pypi() {
 }
 
 #[test]
-fn publish_without_pypi_credentials_skips_collect_publish_and_verify() {
-    let mut steps = publish_steps_planned();
-    skip_pypi_steps(&mut steps);
-    let status = |id: &str| {
-        steps
-            .iter()
-            .find(|step| step.id == id)
-            .map(|step| step.status)
-    };
-    // 没凭据 = 只核对 Release 附件：三步都跳过，不能有一处谎称「PyPI 已核对」。
-    assert_eq!(status("collect"), Some(StepStatus::Skipped));
-    assert_eq!(status("pypi"), Some(StepStatus::Skipped));
+fn push_gate_passes_when_all_expected_contexts_succeed_or_skip() {
+    let statuses = vec![
+        serde_json::json!({"context":"cnb/push/pipeline-1(ci-governance)","state":"success","target_url":"u1","updated_at":"t1"}),
+        serde_json::json!({"context":"cnb/push/pipeline-2(ci-static)","state":"success","target_url":"u2","updated_at":"t1"}),
+        serde_json::json!({"context":"cnb/push/pipeline-3(ci-test)","state":"success","target_url":"u3","updated_at":"t1"}),
+        serde_json::json!({"context":"cnb/push/pipeline-4(ci-python)","state":"skipped","target_url":"u4","updated_at":"t1"}),
+        serde_json::json!({"context":"cnb/tag_push/pipeline-1(release-linux)","state":"failure","target_url":"x","updated_at":"t1"}),
+    ];
+    assert_eq!(gate_state(&statuses, PipelineKind::Push), GateState::Passed);
+}
+
+#[test]
+fn push_gate_waits_for_pending_and_missing_contexts() {
+    let statuses = vec![
+        serde_json::json!({"context":"cnb/push/pipeline-1(ci-governance)","state":"success","updated_at":"t1"}),
+        serde_json::json!({"context":"cnb/push/pipeline-2(ci-static)","state":"pending","updated_at":"t1"}),
+    ];
     assert_eq!(
-        status("verify"),
-        Some(StepStatus::Skipped),
-        "没上传过就不能把 verify 标成功"
+        gate_state(&statuses, PipelineKind::Push),
+        GateState::Pending(vec![
+            "ci-static".to_string(),
+            "ci-test".to_string(),
+            "ci-python".to_string(),
+        ])
     );
+}
+
+#[test]
+fn failed_remote_gate_names_context_and_log_url() {
+    let statuses = vec![
+        serde_json::json!({"context":"cnb/push/pipeline-1(ci-governance)","state":"success","updated_at":"t1"}),
+        serde_json::json!({"context":"cnb/push/pipeline-2(ci-static)","state":"success","updated_at":"t1"}),
+        serde_json::json!({"context":"cnb/push/pipeline-3(ci-test)","state":"failure","target_url":"https://cnb.cool/log/3","updated_at":"t2"}),
+        serde_json::json!({"context":"cnb/push/pipeline-4(ci-python)","state":"success","updated_at":"t1"}),
+    ];
+    match gate_state(&statuses, PipelineKind::Push) {
+        GateState::Failed(failed) => {
+            assert_eq!(failed.len(), 1);
+            assert_eq!(failed[0].name, "ci-test");
+            assert_eq!(failed[0].state, "failure");
+            assert_eq!(failed[0].url, "https://cnb.cool/log/3");
+        }
+        other => panic!("失败状态应被识别：{other:?}"),
+    }
+}
+
+#[test]
+fn tag_gate_requires_all_four_release_pipelines() {
+    let statuses = vec![
+        serde_json::json!({"context":"cnb/tag_push/pipeline-1(release-linux)","state":"success","updated_at":"t1"}),
+        serde_json::json!({"context":"cnb/tag_push/pipeline-2(release-aarch64)","state":"success","updated_at":"t1"}),
+        serde_json::json!({"context":"cnb/tag_push/pipeline-3(release-musllinux)","state":"success","updated_at":"t1"}),
+        serde_json::json!({"context":"cnb/tag_push/pipeline-4(release-windows)","state":"error","target_url":"https://cnb.cool/log/4","updated_at":"t1"}),
+    ];
+    match gate_state(&statuses, PipelineKind::Tag) {
+        GateState::Failed(failed) => {
+            assert_eq!(failed[0].name, "release-windows");
+            assert_eq!(failed[0].state, "error");
+        }
+        other => panic!("tag 流水线失败应被识别：{other:?}"),
+    }
 }
 
 #[test]

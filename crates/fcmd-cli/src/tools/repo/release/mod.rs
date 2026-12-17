@@ -1,9 +1,11 @@
-//! `fcmd release`：跨仓库的发版准备（ADR 0016）。
+//! `fcmd release`：跨仓库的发版准备与端到端发布（ADR 0016 / ADR 0037）。
 //!
-//! 只做「发版前可判定」的那一段：预检 → 版本同步 → 说明骨架 → 门禁 → 提交 →
-//! tag → 推送。构建、签名与上传仍归各仓库的流水线，命令只把下一步写清楚。
+//! `--apply` 走完整链路：预检 → 版本同步 → 说明 → 本地门禁 → 提交 → 推分支并等
+//! CNB push 门禁全绿 → 打并推 tag → 等 4 条 tag 流水线全绿 → 取回校验 Release
+//! 附件 → 一次性发 PyPI → 回查。`--publish` 只补后半场；`--no-publish` 只做本地
+//! tag 与推送。构建、签名与附件上传仍归 CNB tag 流水线，本机只做汇总与 PyPI 单点写入。
 //!
-//! 只有两个入口：默认预演（只读），`--apply` 顺序跑完全部步骤。
+//! 默认入口是只读预演；只有 `--apply`（或 `--publish`）会写仓库、联网或推送。
 
 use fcmd_core::paths::machine_path;
 use fcmd_core::process::{
@@ -78,7 +80,7 @@ pub struct ReleaseArgs {
     #[arg(long, value_name = "X.Y.Z")]
     pub version: Option<String>,
 
-    /// 执行：版本同步 → 说明骨架 → 门禁 → 提交 → tag → 推送
+    /// 执行完整发版：版本同步 → 说明 → 门禁 → 提交 → 推分支等 CNB 门禁 → tag → 等发版流水线 → 发 PyPI
     #[arg(long)]
     pub apply: bool,
 
@@ -102,9 +104,13 @@ pub struct ReleaseArgs {
     #[arg(long, conflicts_with_all = ["apply", "publish", "dry_run", "ci", "check"])]
     pub status: bool,
 
-    /// 发版后继续发布：等 CNB Release 附件齐 → 取回校验 → 一次性发 PyPI（不在本机编译）
+    /// 只发后半场：等已推送 tag 的 4 条流水线与附件 → 取回校验 → 发 PyPI
     #[arg(long)]
     pub publish: bool,
+
+    /// `--apply` 只做到本地 tag 与推送（跳过远端门禁等待、发版流水线与 PyPI；本地 fixture / 离线预发用）
+    #[arg(long, conflicts_with = "publish")]
+    pub no_publish: bool,
 
     /// 只打印发布步骤，不取回、不联网、不写文件
     #[arg(long)]
@@ -161,8 +167,8 @@ impl Stage {
         match self {
             Self::Plan => "预演（只读：不改文件、不跑门禁）",
             Self::Check => "检查（只读：不改文件、不跑门禁、不联网）",
-            Self::Publish => "发布（等 Release 附件齐 → 取回校验 → 一次性发 PyPI）",
-            Self::Apply => "执行（版本 → 说明 → 门禁 → 提交 → tag → 推送）",
+            Self::Publish => "发布（等 tag 流水线全绿 → 取回校验 → 一次性发 PyPI）",
+            Self::Apply => "执行（版本 → 说明 → 门禁 → 提交 → 推分支等 CNB 门禁 → tag → 等发版流水线 → PyPI）",
         }
     }
 }
@@ -240,6 +246,11 @@ impl Step {
             "commit" => "提交",
             "tag" => "tag",
             "push" => "推送",
+            "push-ci" => "远端门禁",
+            "release-ci" => "发版流水线",
+            "collect" => "取回校验",
+            "pypi" => "PyPI",
+            "verify" => "回查",
             other => other,
         }
     }
@@ -337,15 +348,18 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
     let notes_path = root.join(&notes_rel);
     let branch = git_branch(root)?;
     let dirty = git_dirty(root)?;
-    let local_tag = tag_exists(root, &tag)?;
+    let end_to_end = profile.tag_supported && !args.no_publish;
 
     // `--apply` 会推送，先把远端状态拉下来；预演保持离线，不碰网络。
-    let remote_result = if stage == Stage::Apply && profile.tag_supported {
+    // 注意 fetch 可能把远端已有 tag 带到本地，所以本地 tag 状态要在 fetch 之后再算。
+    let remote_result = if stage == Stage::Apply && profile.tag_supported && !args.dry_run {
         Some(remote_snapshot(root, &remote, &branch, &tag))
     } else {
         None
     };
     let remote_tag = matches!(&remote_result, Some(Ok(state)) if state.tag_exists);
+    let local_tag = tag_exists(root, &tag)?;
+    let tag_at_head = local_tag && tag_points_head(root, &tag)?;
 
     let mut checks: Vec<Check> = Vec::new();
     let mut errors: Vec<Check> = Vec::new();
@@ -358,6 +372,15 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
 
     if branch == DEFAULT_BRANCH {
         push_check(&mut checks, &mut errors, Check::ok("branch", "分支 main"));
+    } else if stage == Stage::Apply && end_to_end {
+        push_check(
+            &mut checks,
+            &mut errors,
+            Check::error(
+                "branch",
+                format!("当前分支 {branch}；端到端发版必须从 main 推送并等待 CNB 门禁"),
+            ),
+        );
     } else {
         push_check(
             &mut checks,
@@ -401,7 +424,6 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         );
     }
 
-    let tag_at_head = local_tag && tag_points_head(root, &tag)?;
     if stage == Stage::Publish {
         if !local_tag {
             push_check(
@@ -423,11 +445,25 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             );
         }
     } else if remote_tag {
-        push_check(
-            &mut checks,
-            &mut errors,
-            Check::error("tag", format!("远端 {} 已有 tag {tag}", remote)),
-        );
+        if local_tag && tag_at_head {
+            push_check(
+                &mut checks,
+                &mut errors,
+                Check::ok(
+                    "tag",
+                    format!("远端 {remote} 已有 tag {tag}（指向当前提交），继续后续步骤"),
+                ),
+            );
+        } else {
+            push_check(
+                &mut checks,
+                &mut errors,
+                Check::error(
+                    "tag",
+                    format!("远端 {remote} 已有 tag {tag} 且未指向当前提交，换一个版本号（--version）"),
+                ),
+            );
+        }
     } else if local_tag && !tag_at_head {
         push_check(
             &mut checks,
@@ -542,7 +578,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             &mut errors,
             Check::ok(
                 "tag-flow",
-                format!("使用已有 tag {tag}：等 Release 附件齐后发布 PyPI"),
+                format!("使用已有 tag {tag}：等 4 条 tag 流水线全绿后取回校验并发布 PyPI"),
             ),
         );
     } else if !profile.tag_supported {
@@ -554,11 +590,23 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
                 "本命令只到提交；tag 由 make release 打（make push → make release）",
             ),
         );
+    } else if end_to_end {
+        push_check(
+            &mut checks,
+            &mut errors,
+            Check::ok(
+                "tag-flow",
+                "先推分支等 CNB push 门禁全绿才打 tag；tag 后等 4 条发版流水线并自动发 PyPI",
+            ),
+        );
     } else {
         push_check(
             &mut checks,
             &mut errors,
-            Check::ok("tag-flow", "tag 触发 CI 构建与发布，本命令不打包"),
+            Check::ok(
+                "tag-flow",
+                "已指定 --no-publish：本地打 tag 并推送，不等远端流水线、不发 PyPI",
+            ),
         );
     }
 
@@ -605,7 +653,10 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         push_check(
             &mut checks,
             &mut errors,
-            Check::ok("gates", format!("门禁 {gate_count} 条")),
+            Check::ok(
+                "gates",
+                format!("本地门禁 {gate_count} 条；远端 CNB push 门禁在打 tag 前必须全绿"),
+            ),
         );
     } else {
         push_check(
@@ -613,6 +664,66 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             &mut errors,
             Check::ok("gates", format!("门禁 {gate_count} 条（--apply 时运行）")),
         );
+    }
+
+    // 端到端发版的前置依赖全部在预检里暴露：缺令牌、缺 PyPI 凭据、缺上传工具
+    // 在改动任何文件之前就报错，而不是打完 tag、等了流水线才发现发不出去。
+    let full_publish = end_to_end && matches!(stage, Stage::Apply | Stage::Publish);
+    if full_publish && !args.dry_run {
+        let cnb_check = match cnb_context(root, &remote) {
+            Ok(cnb) => {
+                if cnb.token.is_none() {
+                    Check::error(
+                        "cnb",
+                        "缺少 CNB 令牌：设置 CNB_TOKEN（需要 Release 与提交状态读取权限）",
+                    )
+                } else if !curl_ready() {
+                    Check::error(
+                        "cnb",
+                        format!("找不到 curl（{}）：发布链路需要它调用 CNB API", curl_program()),
+                    )
+                } else {
+                    Check::ok(
+                        "cnb",
+                        format!("CNB {}：令牌与 curl 就绪（会校验 push 门禁与 tag 流水线）", cnb.slug),
+                    )
+                }
+            }
+            Err(err) => Check::error("cnb", format!("CNB 配置不可用：{err}")),
+        };
+        push_check(&mut checks, &mut errors, cnb_check);
+
+        let token_present = std::env::var("PYPI_TOKEN")
+            .ok()
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false);
+        let uploader = if token_present && command_available("uv") {
+            Some("uv publish")
+        } else if command_available("uvx") {
+            Some("uvx twine")
+        } else {
+            None
+        };
+        let pypi_check = if !token_present && !pypirc_exists() {
+            Check::error(
+                "pypi",
+                "缺少 PyPI 凭据：设置 PYPI_TOKEN 或配置 ~/.pypirc（缺凭据会直接失败，不再静默跳过）",
+            )
+        } else if uploader.is_none() {
+            Check::error(
+                "pypi",
+                "缺少上传工具：安装 uv（提供 uv/uvx），或设置 PYPI_TOKEN 后确保 uv 在 PATH",
+            )
+        } else {
+            Check::ok(
+                "pypi",
+                format!(
+                    "PyPI 凭据就绪，上传方式：{}",
+                    uploader.unwrap_or("uvx twine")
+                ),
+            )
+        };
+        push_check(&mut checks, &mut errors, pypi_check);
     }
 
     let notes_detail = if draft.items.is_empty() {
@@ -635,7 +746,15 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             tag: tag.clone(),
         },
         checks,
-        steps: planned_steps(profile, stage, &tag, &notes_detail, &remote, &branch),
+        steps: planned_steps(
+            profile,
+            stage,
+            &tag,
+            &notes_detail,
+            &remote,
+            &branch,
+            end_to_end,
+        ),
         files: Vec::new(),
         next: next_steps(profile, stage, &notes_rel),
     };
@@ -654,7 +773,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         .with_hint("按预检 error 项修复后重试"));
     }
 
-    if stage == Stage::Apply {
+    if stage == Stage::Apply && !args.dry_run {
         execute(
             ctx,
             &printer,
@@ -668,7 +787,7 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
         )?;
     }
 
-    if args.publish {
+    if full_publish && !args.dry_run {
         publish(
             ctx,
             &printer,
@@ -679,6 +798,10 @@ fn run_release(ctx: &Ctx, args: &ReleaseArgs) -> ToolResult {
             args,
             &mut report,
         )?;
+    }
+
+    if matches!(stage, Stage::Apply | Stage::Publish) && !args.dry_run {
+        clear_marker(root);
     }
 
     if printer.is_json() {
@@ -854,19 +977,74 @@ fn execute(
         );
     }
 
-    // 5. tag：只有 fcmd 由本命令打；已指向当前提交就复用
+    // 5. 推送 / tag：默认端到端路径先推分支，等 CNB push 门禁全绿后才打 tag；
+    //    `--no-publish` 走本地路径，tag 与分支一起推，不等远端流水线。
     if profile.tag_supported {
         let tag = report.version.tag.clone();
-        if tag_exists(root, &tag)? {
+        let branch = git_branch(root)?;
+        if args.no_publish {
+            if tag_exists(root, &tag)? {
+                set_step(
+                    &mut report.steps,
+                    "tag",
+                    StepStatus::Skipped,
+                    format!("复用已有 tag {tag}"),
+                );
+            } else {
+                git_tag(root, &tag)?;
+                set_step(&mut report.steps, "tag", StepStatus::Done, tag.clone());
+            }
+            git_push(root, remote, &branch, &tag)?;
             set_step(
                 &mut report.steps,
-                "tag",
-                StepStatus::Skipped,
-                format!("复用已有 tag {tag}"),
+                "push",
+                StepStatus::Done,
+                format!("{} 的分支与 {}", remote, tag),
             );
         } else {
-            git_tag(root, &tag)?;
-            set_step(&mut report.steps, "tag", StepStatus::Done, tag);
+            // 5.1 分支先到：CNB main 的 push 流水线在这个提交上跑完整门禁。
+            git_push_branch(root, remote, &branch)?;
+            set_step(
+                &mut report.steps,
+                "push",
+                StepStatus::Done,
+                format!("{} 的分支 {branch}", remote),
+            );
+            // 5.2 等 CNB push 门禁全绿：测试不过就停在这里，绝不创建/推送 tag。
+            let cnb = cnb_context(root, remote)?;
+            let sha = git_head_sha(root)?;
+            wait_pipeline_gate(root, &cnb, &sha, PipelineKind::Push, 1800, printer)?;
+            set_step(
+                &mut report.steps,
+                "push-ci",
+                StepStatus::Done,
+                "ci-governance / ci-static / ci-test / ci-python 全绿".to_string(),
+            );
+            // 5.3 门禁通过后才打 tag 并推送。
+            let short = &sha[..sha.len().min(8)];
+            if tag_exists(root, &tag)? {
+                if !tag_points_head(root, &tag)? {
+                    return Err(FcmdError::precondition(format!(
+                        "本地 tag {tag} 不指向当前提交 {short}，先处理旧 tag 或换一个版本号"
+                    )));
+                }
+                git_push_tag(root, remote, &tag)?;
+                set_step(
+                    &mut report.steps,
+                    "tag",
+                    StepStatus::Skipped,
+                    format!("复用已有 tag {tag}（已推送）"),
+                );
+            } else {
+                git_tag(root, &tag)?;
+                git_push_tag(root, remote, &tag)?;
+                set_step(
+                    &mut report.steps,
+                    "tag",
+                    StepStatus::Done,
+                    format!("{tag} → {short}（已推送）"),
+                );
+            }
         }
     } else {
         set_step(
@@ -875,19 +1053,6 @@ fn execute(
             StepStatus::Skipped,
             "由 make release 打".to_string(),
         );
-    }
-
-    // 6. 推送：分支先到、tag 后到，避免 tag_push 拉到旧代码
-    if profile.tag_supported {
-        let branch = git_branch(root)?;
-        git_push(root, remote, &branch, &report.version.tag)?;
-        set_step(
-            &mut report.steps,
-            "push",
-            StepStatus::Done,
-            format!("{} 的分支与 {}", remote, report.version.tag),
-        );
-    } else {
         set_step(
             &mut report.steps,
             "push",
@@ -895,7 +1060,6 @@ fn execute(
             "由 make push 完成".to_string(),
         );
     }
-    clear_marker(root);
 
     Ok(())
 }
@@ -951,6 +1115,7 @@ fn planned_steps(
     notes_detail: &str,
     remote: &str,
     branch: &str,
+    end_to_end: bool,
 ) -> Vec<Step> {
     if stage == Stage::Check {
         return Vec::new();
@@ -976,7 +1141,18 @@ fn planned_steps(
         Step::planned("gates", gate_names),
         Step::planned("commit", format!("chore(release): {tag}")),
     ];
-    if profile.tag_supported {
+    if profile.tag_supported && end_to_end {
+        steps.push(Step::planned(
+            "push",
+            format!("{remote} 的 {branch}（先推分支触发 CNB 门禁）"),
+        ));
+        steps.push(Step::planned(
+            "push-ci",
+            "等 CNB push 门禁：ci-governance / ci-static / ci-test / ci-python",
+        ));
+        steps.push(Step::planned("tag", format!("{tag}（门禁通过后打 tag 并推送）")));
+        steps.extend(publish_steps_planned());
+    } else if profile.tag_supported {
         steps.push(Step::planned("tag", tag.to_string()));
         steps.push(Step::planned(
             "push",
@@ -1006,10 +1182,8 @@ fn next_steps(profile: &ProfileDef, stage: Stage, notes_rel: &str) -> Vec<String
             "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string(),
         ],
         (_, Stage::Apply) => vec![
-            format!("若 {notes_rel} 还是草稿或骨架，补写内容（可 git commit --amend）"),
-            "等 CNB tag 流水线跑完（Windows 产物由 release-windows 交叉编译）".to_string(),
-            "按 docs/releasing.md §5 核对 CNB Release 与 PyPI 文件".to_string(),
-            "fcmd release --publish（等附件齐 → 取回校验 → 发 PyPI）".to_string(),
+            format!("若 {notes_rel} 还是草稿或骨架，按需补写后再提交"),
+            "fcmd release --status 复核 CNB Release 与 PyPI 产物".to_string(),
         ],
     }
 }

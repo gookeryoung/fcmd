@@ -6,6 +6,10 @@ Related: `crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-core/src
 
 > 2026-12-16 修订：`--publish` 不再构建 Windows 产物或上传 Release 附件，只等 Release 15 个附件齐后
 > 取回校验并一次性写 PyPI（[ADR 0022](0022-windows-cross-compile.md)）。
+>
+> 2026-12-17 修订：`--apply` 默认端到端（先推分支并等 CNB push 门禁全绿才打 tag，再等 4 条 tag 流水线
+> 全绿、取回校验附件并一次性发 PyPI），新增 `--no-publish` 本地路径；`--publish` 保留为只补后半场。
+> 见 [ADR 0037](0037-release-end-to-end-gates.md)。
 
 ## 背景
 

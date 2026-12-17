@@ -21,7 +21,7 @@ fcmd [全局开关] <工具> [工具参数]
 | `check` | 仓库 | 仓库治理门禁：文档 / 硬约束台账 / 版本单源 / ADR 落地表 / 文档命令引用 | P1 |
 | `bump` | 仓库 | 只同步版本落点：workspace 版本与 `Cargo.lock`（默认 patch+1） | P1 |
 | `git` | 仓库 | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉 | P1 |
-| `release` | 仓库 | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 | P1 |
+| `release` | 仓库 | 预演 / 端到端发版：版本、说明、门禁、提交、推分支等 CNB 门禁、tag、流水线、PyPI | P1 |
 | `toolchain` | 仓库 | 外部工具链体检：内置画像或 `toolchain.toml` 清单，逐项校验命令与版本 | P1 |
 | `diff` | 文件 | 文本文件 unified diff 与目录差异比较 | P1 |
 | `filetime` | 文件 | 读取与设置文件时间戳（modified / accessed / created，`--dry-run` 预演） | P1 |
@@ -133,7 +133,7 @@ fcmd [全局开关] <工具> [工具参数]
 | --- | --- | --- | --- |
 | `rename` | 执行 | `--dry-run`（别名 `--preview`） | 默认 |
 | `bump` | 执行 | `--dry-run` | 默认 |
-| `release` | 预演 | 默认即预演；`--publish --dry-run` 预览发布步骤 | `--apply` |
+| `release` | 预演 | 默认即预演；`--apply --dry-run` / `--publish --dry-run` 预览执行步骤 | `--apply`（`--no-publish` 仅本地推送；`--publish` 只补后半场） |
 | `git clean` | 执行 | `--dry-run` | 默认 |
 | `env set` / `env unset` | 执行 | `--dry-run` | 默认 |
 | `ini set` | 执行 | `--dry-run` | 默认 |

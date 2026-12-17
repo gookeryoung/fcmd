@@ -162,6 +162,7 @@ fn release_apply_runs_every_step() {
         "--root",
         root_text,
         "--apply",
+        "--no-publish",
         "--no-gates",
         "--json",
     ]);
@@ -267,6 +268,7 @@ fn release_notes_refresh_fills_skeleton() {
         "--root",
         root_text,
         "--apply",
+        "--no-publish",
         "--no-gates",
         "--notes-refresh",
         "--json",
@@ -298,6 +300,100 @@ fn release_notes_refresh_fills_skeleton() {
     assert!(
         step["detail"].as_str().unwrap_or("").contains("刷新"),
         "notes 步骤应说明是刷新：{step:?}"
+    );
+}
+
+#[test]
+fn release_apply_dry_run_plans_end_to_end_without_writing_or_tagging() {
+    let root = release_fixture("apply-dry-run");
+    commit_all(&root, "chore: init");
+    add_bare_remote(&root, "apply-dry-run");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        root_text,
+        "--apply",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["data"]["stage"], "apply");
+    let steps = value["data"]["steps"].as_array().expect("steps 不是数组");
+    let ids = steps
+        .iter()
+        .map(|step| step["id"].as_str().unwrap_or(""))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ids,
+        vec![
+            "bump",
+            "notes",
+            "gates",
+            "commit",
+            "push",
+            "push-ci",
+            "tag",
+            "release-ci",
+            "collect",
+            "pypi",
+            "verify"
+        ],
+        "端到端计划应包含远端门禁与发布步骤且不重复"
+    );
+    assert!(steps.iter().all(|step| step["status"] == "planned"));
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(cargo.contains("version = \"0.1.0\""), "dry-run 不能改版本");
+    let tags = Command::new("git")
+        .args(["tag", "-l"])
+        .current_dir(&root)
+        .output()
+        .expect("读 tag");
+    assert!(
+        String::from_utf8_lossy(&tags.stdout).trim().is_empty(),
+        "dry-run 不能打 tag：{}",
+        String::from_utf8_lossy(&tags.stdout)
+    );
+}
+
+#[test]
+fn release_apply_full_flow_fails_preflight_before_touching_files_without_cnb() {
+    let root = release_fixture("apply-preflight");
+    commit_all(&root, "chore: init");
+    add_bare_remote(&root, "apply-preflight");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    let (code, stdout, stderr) = run(&[
+        "release",
+        "--root",
+        root_text,
+        "--apply",
+        "--no-gates",
+        "--json",
+    ]);
+    assert_eq!(code, 3, "端到端发版缺 CNB 配置应是前置条件错误：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    assert_eq!(value["ok"], false);
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert!(
+        details.iter().any(|detail| detail["id"] == "cnb"),
+        "预检应点名 cnb 缺失：{details:?}"
+    );
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(cargo.contains("version = \"0.1.0\""), "预检失败不能改版本");
+    let tags = Command::new("git")
+        .args(["tag", "-l"])
+        .current_dir(&root)
+        .output()
+        .expect("读 tag");
+    assert!(
+        String::from_utf8_lossy(&tags.stdout).trim().is_empty(),
+        "预检失败不能打 tag：{}",
+        String::from_utf8_lossy(&tags.stdout)
     );
 }
 

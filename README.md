@@ -73,7 +73,7 @@ sh install.sh
 | `fcmd adr` | ADR 一览、落地校验与起草（任何有 `docs/adr` 的仓库；`--json` 给 agent） |
 | `fcmd check` | 仓库治理门禁：文档链接 / 锚点 / 表格 / 引用、硬约束台账、版本单源、ADR 落地表、文档里的命令是否真实存在（默认五项都跑） |
 | `fcmd bump` | 同步版本号：workspace 版本与 `Cargo.lock`，默认 patch+1 |
-| `fcmd release` | 预演 / 执行发版：版本、说明、门禁、提交、tag、推送 |
+| `fcmd release` | 预演 / 端到端发版：版本、说明、门禁、提交、推分支等 CNB 门禁、tag、流水线、PyPI |
 | `fcmd git` | 仓库初始化、暂存提交、子目录批量初始化、清理与推拉（对标旧版 `gittool`） |
 | `fcmd toolchain` | 外部工具链体检：内置 fcmd / speeda 画像，或用仓库自带的 `toolchain.toml` 声明要检查什么 |
 | `fcmd wc` | 行数、词数、字节数（Windows 原生没有 `wc`） |
