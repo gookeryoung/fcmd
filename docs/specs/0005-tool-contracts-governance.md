@@ -113,11 +113,11 @@ fcmd release [--root DIR] [--version X.Y.Z] [--apply] [--publish] [--no-publish]
 - `--check` 下 `data.steps` / `data.next` 为空数组；与 `--apply` / `--publish` / `--dry-run` / `--ci` 互斥；
 - `checks[].id`：`project` / `branch` / `worktree` / `version` / `tag` / `notes` / `readme` / `tag-flow` / `remote` / `gates`，端到端发版（`--apply` / `--publish`，非 `--no-publish`、非 `--dry-run`）另查 `cnb` / `pypi`；`level` 取 `ok` / `warn` / `error`；有 error 退出 3 且 `error.kind="precondition"`、`error.details[]` 每项 `{"id","level","message"}`；
 - `steps[].id`：`bump` / `notes` / `gates` / `commit` / `tag` / `push`；端到端 `--apply` 在 `push` 与 `tag` 间插入 `push-ci`，之后为 `release-ci` / `collect` / `pypi` / `verify`；`--publish` 只用后四项；
-- 降级退出 4；`--no-gates` 跳过 fmt / clippy / test；端到端 `--apply` 要求 `main`（`--no-publish` 只 warn），未审阅草稿只 warn；`--publish` 与 `--no-publish` 互斥（退出 2）；端到端缺 `CNB_TOKEN` / `curl` / PyPI 凭据 / `uv` 或 `uvx` 在预检直接报错且不改文件；远端已有同名 tag 且指向当前提交可续发，否则报错；`.git/fcmd-release` 只在 `--apply` / `--publish` 成功后清除；
+- 降级退出 4；`--no-gates` 跳过本地门禁；端到端 `--apply` 要求 `main`（`--no-publish` 只 warn），未审阅草稿只 warn；`--publish` 与 `--no-publish` 互斥；端到端缺 `CNB_TOKEN` / `curl` / PyPI 凭据 / `uv` 或 `uvx` 在预检直接报错；本机 `cnb` 按 git 远端校验，`CNB_REPO_SLUG*` 不一致报错；远端已有同名 tag 且指向当前提交可续发，否则报错；`.git/fcmd-release` 只在 `--apply` / `--publish` 成功后清除；
 - `notes` 缺失时按 `git log <上一个 tag>..HEAD` 生成草稿：`feat`→包含，`fix`/`perf`/`refactor`/`revert`→这一版改了什么，其余（`docs`/`test`/`style`/`build`/`ci`/`chore`）→维护（折叠成一行），`!` 或 `BREAKING CHANGE:`→升级说明；草稿带 `fcmd:release-draft` 标记，已有草稿不覆盖，`--notes-refresh` 才重生成，已填写内容不覆盖；
 - `--apply` 会先 `git fetch` 判远端落后；预演不联网；speeda 的 `tag` / `push` 固定 `skipped`（只到提交，tag 由 `make release` 打）；
 - 隐藏 `--ci <阶段>` 供流水线使用（`wheel`/`sdist`/`binary`/`checksum`/`sign`/`notes`/`wait`/`verify-release`/`verify-windows`/`collect`/`publish-pypi`），依赖 `dist/` 与环境变量。`wheel`/`binary` 接受 `--target TRIPLE`（缺省 host；`release-windows` 用 `x86_64-pc-windows-msvc` 交叉编译，[ADR 0022](../adr/0022-windows-cross-compile.md)）。`slug`/令牌取 `CNB_REPO_SLUG*`/`CNB_TOKEN`（齐备时不调 git）；`wait`/`verify-release`/`collect` 用 `curl` 访问 `$CNB_API_ENDPOINT`（缺失由 `scripts/ci/ensure-curl.sh` 补）；`collect` 取回其余平台产物并按 `SHA256SUMS*.txt` 校验，`publish-pypi` 只上传 `dist/` 已有文件（日常由本机 `--apply`/`--publish` 一次写完，[ADR 0021](../adr/0021-pypi-single-writer.md)）；
-- 文本模式用 `✓` / `!` 标记预检，步骤与下一步分节输出；
+- 文本模式用 `✓` / `!` 标记预检；
 - 错误码：`release.invalid-version`、`release.root-not-directory`、`release.version-downgrade`、`release.precondition-failed`（带 `details`）、`release.token-missing`、`release.pypi-credentials-missing`、`release.remote-gate-failed`、`release.remote-gate-timeout`、`release.assets-missing`。
 
 ### `toolchain`

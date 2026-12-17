@@ -70,6 +70,12 @@ fcmd release --apply --no-publish  # 只做到本地 tag 与推送（本地 fixt
 
 `--version X.Y.Z` 指定目标版本（默认 patch+1）；`--no-gates` 跳过本地门禁（CI 仍跑全量）；
 非 `main` 分支在端到端 `--apply` 下直接阻断（必须从 main 推送并等待 CNB 门禁）；草稿或骨架说明只提示不阻断。
+fcmd 的本地门禁包含 fmt / clippy / test 与 `fcmd check` 治理检查（与 `ci-governance` 同口径），
+本地就能挡住文档 / ADR / 命令表问题；本机 `cnb` 上下文以 git 远端为准，环境变量里的
+`CNB_REPO_SLUG` 与远端不一致会直接报错，不会被残留变量绕过。
+> `fcmd release --apply` 执行的是 PATH 上的 `fcmd` 本身：更新源码后先重装/重编译本机 `fcmd`
+> （如 `make wheel && uv tool install --force --from dist/fcmd-<ver>-...whl fcmd`），否则仍会按旧版行为提前打 tag
+> 并拖起一整套无效的 tag 流水线（v0.5.13 就踩过：本机仍是 0.5.12，ci-test 失败却已推 tag）。
 `--apply` 的顺序固定为：版本同步 → 说明 → 本地门禁 → 提交 → 推分支 → 等 CNB 4 条 push 门禁全绿 →
 打 tag 并推送 → 等 4 条 tag 流水线全绿 → 等 Release 15 个附件齐并取回校验 → 一次性发 PyPI → 回查。
 远端 push 门禁任一失败会在打 tag 之前停下（此时不创建也不推送 tag，`.git/fcmd-release` 保留以便修复后

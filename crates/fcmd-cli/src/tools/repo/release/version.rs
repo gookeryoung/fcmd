@@ -61,6 +61,9 @@ pub(super) const FCMD: ProfileDef = ProfileDef {
             "warnings",
         ],
         &["cargo", "test", "-p", "fcmd-core", "-p", "fcmd-cli"],
+        // 治理门禁（文档 / 台账 / ADR / 命令表）与 CI 的 ci-governance 同口径：
+        // 在本地失败，避免推送后再让云端跑一轮才发现。
+        &["cargo", "run", "--quiet", "-p", "fcmd-cli", "--", "check"],
     ],
     readme: None,
     tag_supported: true,

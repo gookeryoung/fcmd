@@ -304,6 +304,55 @@ fn release_notes_refresh_fills_skeleton() {
 }
 
 #[test]
+fn release_apply_rejects_non_cnb_remote_even_when_cnb_env_is_set() {
+    let root = release_fixture("apply-cnb-env");
+    commit_all(&root, "chore: init");
+    add_bare_remote(&root, "apply-cnb-env");
+    let root_text = root.to_str().expect("路径不是 UTF-8");
+    // 模拟 CNB Runner：环境和令牌由平台注入，但仓库远端是本地裸库。
+    // 本机发版必须以 git 远端为准，不能被残留的环境变量绕过。
+    let output = fcmd()
+        .args([
+            "release",
+            "--root",
+            root_text,
+            "--apply",
+            "--no-gates",
+            "--json",
+        ])
+        .env("CNB_REPO_SLUG", "gkzhou/fcmd")
+        .env("CNB_TOKEN", "fake-token")
+        .env("PYPI_TOKEN", "fake-token")
+        .output()
+        .expect("无法启动 fcmd 二进制");
+    let code = output.status.code().unwrap_or(-1);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(code, 3, "stderr：{stderr}");
+
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("不是合法 JSON");
+    let details = value["error"]["details"]
+        .as_array()
+        .expect("details 不是数组");
+    assert!(
+        details.iter().any(|detail| detail["id"] == "cnb"),
+        "CNB 环境变量不能绕过远端不是 cnb.cool 的预检：{details:?}"
+    );
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).expect("读 Cargo.toml");
+    assert!(cargo.contains("version = \"0.1.0\""), "预检失败不能改版本");
+    let tags = Command::new("git")
+        .args(["tag", "-l"])
+        .current_dir(&root)
+        .output()
+        .expect("读 tag");
+    assert!(
+        String::from_utf8_lossy(&tags.stdout).trim().is_empty(),
+        "预检失败不能打 tag：{}",
+        String::from_utf8_lossy(&tags.stdout)
+    );
+}
+
+#[test]
 fn release_apply_dry_run_plans_end_to_end_without_writing_or_tagging() {
     let root = release_fixture("apply-dry-run");
     commit_all(&root, "chore: init");

@@ -37,11 +37,45 @@ impl CnbEnv {
 }
 
 pub(super) fn cnb_context(root: &Path, remote: &str) -> Result<CnbContext, FcmdError> {
-    cnb_context_from(
+    cnb_context_local(
         CnbEnv::from_process(),
         || git_remote_url(root, remote),
         |url| git_credential_token(root, url),
     )
+}
+
+/// 本机命令（`release` / `--publish` / `--status`）的上下文。
+///
+/// 只要 git 远端可读，就必须以远端为准：先确认它是 cnb.cool 且解析出 slug，
+/// 再与 `CNB_REPO_SLUG*` 对照（不一致直接报错，防止环境里残留其它仓库的变量把
+/// 发版请求打到错误仓库）。只有 git 不可用（CI 的 Alpine 镜像里没有 git）时，
+/// 才退回「环境变量齐备就够」的捷径，交给 [`cnb_context_from`]。
+pub(super) fn cnb_context_local(
+    env: CnbEnv,
+    remote_url: impl FnOnce() -> Result<String, FcmdError>,
+    credential_token: impl FnOnce(&str) -> Option<String>,
+) -> Result<CnbContext, FcmdError> {
+    let url = match remote_url() {
+        Ok(url) => url,
+        Err(err) => return cnb_context_from(env, || Err(err), |_| None),
+    };
+    let slug = parse_cnb_slug(&url).ok_or_else(|| {
+        FcmdError::precondition(format!(
+            "远端 {url} 不是 cnb.cool，无法上传 CNB Release"
+        ))
+    })?;
+    if let Some(env_slug) = env.slug.as_deref()
+        && env_slug != slug
+    {
+        return Err(FcmdError::precondition(format!(
+            "环境变量 CNB_REPO_SLUG={env_slug} 与远端 {url} 的仓库 {slug} 不一致"
+        )));
+    }
+    let api = env
+        .api
+        .unwrap_or_else(|| "https://api.cnb.cool".to_string());
+    let token = env.token.or_else(|| credential_token(&url));
+    Ok(CnbContext { api, slug, token })
 }
 
 /// 拼出调用 CNB Release API 的上下文。

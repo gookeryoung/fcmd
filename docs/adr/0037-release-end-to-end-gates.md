@@ -4,6 +4,11 @@ Status: Implemented
 Date: 2026-12-17
 Related: `crates/fcmd-cli/src/tools/repo/release/{mod,cnb,git,publish,tests}.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs`、[ADR 0016](0016-release-command.md)、[ADR 0021](0021-pypi-single-writer.md)、[ADR 0022](0022-windows-cross-compile.md)、[docs/releasing.md](../releasing.md)、[S0001](../specs/0001-cli-contract.md)、[S0002](../specs/0002-distribution.md)、[S0005](../specs/0005-tool-contracts-governance.md)
 
+> 2026-12-17 补丁：E2E 子进程清掉平台注入的 `CNB_*` / `PYPI_TOKEN`，避免 CI 与本地预检结果分叉；
+> 本机 `cnb` 上下文改为以 git 远端为准（先校验远端是 cnb.cool 且与 `CNB_REPO_SLUG*` 一致，只有 git
+> 不可用时才退回纯环境变量捷径）；fcmd 本地门禁加入 `fcmd check` 治理检查，减少推送后才暴露的云端重跑。
+> 另：v0.5.13 由本机仍安装的 0.5.12 客户端打出，旧客户端没有 push 门禁等待逻辑；源码更新后必须重装本机 `fcmd`。
+
 ## 背景
 
 `fcmd release --apply` 的旧语义是：本地完成后立即 `git push` 分支与 tag 并返回，PyPI 留给 `--publish` 另跑。实际发版暴露出四个缺口：
@@ -101,6 +106,6 @@ bump → notes → gates(local) → commit
 ## 交接（会话结束更新）
 
 - 当前阶段：已落地（Implemented）；P0 全部完成
-- 已完成：端到端 `--apply`、push/tag 门禁、PyPI 前置检查、marker 延后清除、校验和重取、`--no-publish`、单元 / E2E 测试、releasing 指南 / release skill / S0001 / S0002 / S0005 同步；`make check` 全绿（390 单测 + 170 CLI E2E + 治理 / 文档门禁）
-- 下一步：下一版在 main 上直接用 `fcmd release --apply` 实跑验证 CNB 门禁等待、tag 流水线与 PyPI 全链路；tag 已存在时可用 `fcmd release --publish` 补后半场
-- 已知坑：commit-statuses 必须用完整 40 位 SHA；本地 fixture 发版测试要带 `--no-publish`；端到端 `--apply` 预检要求远端是 cnb.cool 且配置了 CNB / PyPI 凭据
+- 已完成：端到端 `--apply`、push/tag 门禁、PyPI 前置检查、marker 延后清除、校验和重取、`--no-publish`、单元 / E2E 测试、releasing 指南 / release skill / S0001 / S0002 / S0005 同步；`make check` 全绿（393 单测 + 171 CLI E2E + 治理 / 文档门禁）；补丁修复 E2E 子进程未清理平台 `CNB_*` / `PYPI_TOKEN` 导致的 CI 环境分叉，本机 `cnb` 上下文改为以 git 远端为准并校验 `CNB_REPO_SLUG*`，fcmd 本地门禁加入 `fcmd check`
+- 下一步：v0.5.13 tag（`dcf574b`）已红（push `ci-test` 失败、4 条 tag 流水线失败），不要发布它；修复提交推送 main 后，下一版用 `fcmd release --apply` 发 v0.5.14 验证完整链路；本机 `fcmd` 已从修复源码重装为 0.5.13
+- 已知坑：commit-statuses 必须用完整 40 位 SHA；本地 fixture 发版测试要带 `--no-publish`；端到端 `--apply` 预检要求远端是 cnb.cool 且配置了 CNB / PyPI 凭据；执行 `release --apply` 的 `fcmd` 必须是包含本流程的新版本（旧 0.5.12 仍会提前打 tag）

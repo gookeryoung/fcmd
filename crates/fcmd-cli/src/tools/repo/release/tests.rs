@@ -661,6 +661,55 @@ fn cnb_context_rejects_non_cnb_remote() {
 }
 
 #[test]
+fn cnb_context_local_rejects_non_cnb_remote_even_with_complete_env() {
+    let env = CnbEnv::new(
+        Some("gkzhou/fcmd".to_string()),
+        Some("cnb-token".to_string()),
+        None,
+    );
+    let err = cnb_context_local(
+        env,
+        || Ok("file:///tmp/not-cnb.git".to_string()),
+        |_| panic!("非 cnb 远端不该再读凭据"),
+    )
+    .expect_err("本机发版不能被环境变量绕过远端校验");
+    assert!(err.to_string().contains("不是 cnb.cool"), "{err}");
+}
+
+#[test]
+fn cnb_context_local_rejects_env_slug_mismatch() {
+    let env = CnbEnv::new(
+        Some("other/repo".to_string()),
+        Some("cnb-token".to_string()),
+        None,
+    );
+    let err = cnb_context_local(
+        env,
+        || Ok("https://cnb.cool/gkzhou/fcmd.git".to_string()),
+        |_| None,
+    )
+    .expect_err("环境变量指向别的仓库应报错");
+    assert!(err.to_string().contains("不一致"), "{err}");
+}
+
+#[test]
+fn cnb_context_local_uses_remote_slug_and_env_token_when_matching() {
+    let env = CnbEnv::new(
+        Some("gkzhou/fcmd".to_string()),
+        Some("cnb-token".to_string()),
+        None,
+    );
+    let ctx = cnb_context_local(
+        env,
+        || Ok("https://cnb.cool/gkzhou/fcmd.git".to_string()),
+        |_| panic!("环境变量已有令牌时不该读 git 凭据"),
+    )
+    .expect("远端与环境变量一致");
+    assert_eq!(ctx.slug, "gkzhou/fcmd");
+    assert_eq!(ctx.token.as_deref(), Some("cnb-token"));
+}
+
+#[test]
 fn cnb_env_drops_blank_values() {
     let env = CnbEnv::new(Some(" ".to_string()), Some(String::new()), None);
     assert!(env.slug.is_none(), "空白 slug 不能当成有效值");

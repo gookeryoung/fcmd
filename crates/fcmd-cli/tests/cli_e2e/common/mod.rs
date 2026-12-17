@@ -35,7 +35,14 @@ pub fn fcmd() -> Command {
         .env_remove("FCMD_OUTPUT")
         .env_remove("COLUMNS")
         .env_remove("NO_COLOR")
-        .env_remove("CLICOLOR_FORCE");
+        .env_remove("CLICOLOR_FORCE")
+        // CI 平台会注入这些变量；E2E 必须离线、可复现，不能被运行环境里的
+        // CNB / PyPI 凭据改变预检结果（release_apply_full_flow 就因此红过）。
+        .env_remove("CNB_TOKEN")
+        .env_remove("CNB_REPO_SLUG")
+        .env_remove("CNB_REPO_SLUG_LOWERCASE")
+        .env_remove("CNB_API_ENDPOINT")
+        .env_remove("PYPI_TOKEN");
     command
 }
 
