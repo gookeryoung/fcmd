@@ -104,7 +104,7 @@ fcmd 画像的 `--apply` 顺序不变（D8）；`--republish-assets` 是显式�
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 已落地 | `crates/fcmd-cli/src/tools/repo/release/`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs`、`crates/fcmd-cli/tests/cli_e2e/common/mod.rs` | 本提交 |
+| P0 | 已落地 | `crates/fcmd-cli/src/tools/repo/release/`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs`、`crates/fcmd-cli/tests/cli_e2e/common/mod.rs` | `4900d56` |
 | P1 | 未开始 | `crates/fcmd-cli/src/tools/repo/release/{mod,ci,cnb}.rs` | `crates/fcmd-cli/src/tools/repo/release/tests.rs` | — |
 | P2 | 未开始 | `crates/fcmd-cli/src/tools/repo/release/` | `crates/fcmd-cli/src/tools/repo/release/tests.rs` | — |
 
