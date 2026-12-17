@@ -281,6 +281,28 @@ fn local_dist_names_lists_every_file_in_dist() {
 }
 
 #[test]
+fn assets_to_fetch_refreshes_checksum_files_from_release() {
+    let version = Version::parse("0.5.12").expect("版本");
+    let expected = expected_release_assets(&version);
+    let local = vec![
+        "fcmd-0.5.12-cp310-abi3-win_amd64.whl".to_string(),
+        "SHA256SUMS.txt".to_string(),
+        "SHA256SUMS-windows.txt".to_string(),
+        "SHA256SUMS-windows.txt.minisig".to_string(),
+        "RELEASE_NOTES.md".to_string(),
+    ];
+    let fetch = assets_to_fetch(&expected, &local);
+    // 本地已有的同名版本产物不重复下载。
+    assert!(!fetch.contains(&"fcmd-0.5.12-cp310-abi3-win_amd64.whl".to_string()));
+    // 上一版残留的同名校验和必须重新取回，避免拿旧清单校验新产物。
+    assert!(fetch.contains(&"SHA256SUMS.txt".to_string()));
+    assert!(fetch.contains(&"SHA256SUMS-windows.txt".to_string()));
+    assert!(fetch.contains(&"SHA256SUMS-windows.txt.minisig".to_string()));
+    // 说明文档不进入取回集合。
+    assert!(!fetch.contains(&"RELEASE_NOTES.md".to_string()));
+}
+
+#[test]
 fn publish_plan_waits_for_release_before_touching_pypi() {
     let steps = publish_steps_planned();
     let ids = steps.iter().map(|step| step.id).collect::<Vec<_>>();

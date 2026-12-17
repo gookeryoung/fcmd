@@ -301,6 +301,24 @@ pub(super) fn download_asset(
 ///
 /// 顺序是「等齐 → 取回 → 按各平台校验和自检」：PyPI 一旦写了就不允许覆盖同版本，
 /// 所以宁可在这里多花一次下载，也不要把没校验过的字节推上去。
+/// 需要从 Release 取回的文件：产物按「本地没有才取」跳过；校验和文件没有版本前缀，
+/// 旧的 `dist/` 里可能留着上一版的同名文件，必须每次从当前 Release 重新取回。
+pub(super) fn assets_to_fetch(expected: &[String], local: &[String]) -> Vec<String> {
+    expected
+        .iter()
+        .filter(|name| {
+            if name.starts_with("SHA256SUMS") {
+                return true;
+            }
+            let artifact = name.ends_with(".whl")
+                || name.ends_with(".tar.gz")
+                || name.ends_with(".zip");
+            artifact && !local.iter().any(|item| item == *name)
+        })
+        .cloned()
+        .collect()
+}
+
 pub(super) fn collect_remote_artifacts(
     root: &Path,
     cnb: &CnbContext,
@@ -315,17 +333,7 @@ pub(super) fn collect_remote_artifacts(
     fs::create_dir_all(&dist)
         .map_err(|err| FcmdError::failure(format!("创建 dist 失败：{err}")))?;
     let local = local_dist_names(root);
-    let remote = expected
-        .iter()
-        .filter(|name| {
-            !local.iter().any(|item| item == *name)
-                && (name.ends_with(".whl")
-                    || name.ends_with(".tar.gz")
-                    || name.ends_with(".zip")
-                    || name.starts_with("SHA256SUMS"))
-        })
-        .cloned()
-        .collect::<Vec<_>>();
+    let remote = assets_to_fetch(&expected, &local);
     for name in &remote {
         download_asset(root, cnb, tag, name, &dist.join(name))?;
     }
