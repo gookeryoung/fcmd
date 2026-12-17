@@ -1,6 +1,6 @@
 # ADR 0039: 仓库画像外置到 $FCMD_HOME/profiles 配置
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-17
 Related: `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/repo/release/{version,mod,status}.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/{mod,profiles,manifest}.rs`、[ADR 0004](0004-config-file-toml-schema.md)、[ADR 0038](0038-release-installer-assets-and-wslman.md)、[S0001](../specs/0001-cli-contract.md)、[S0005](../specs/0005-tool-contracts-governance.md)
 
@@ -214,11 +214,11 @@ fix = "winget install --id Microsoft.VisualStudio.2022.BuildTools -e"
 |---|---|---|---|---|
 | P0 | 已落地 | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/repo/release/`、`crates/fcmd-cli/src/tools/repo/toolchain/`、`crates/fcmd-cli/src/tools/repo/profiles/` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/tests.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs`、`crates/fcmd-cli/tests/cli_e2e/toolchain.rs` | 3072283 |
 | P1 | 已落地 | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/builtin/config.rs`、`crates/fcmd-cli/src/tools/builtin/doctor.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/mod.rs` | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/profiles.rs` | 1033f77 |
-| P2 | 进行中 | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/builtin/config.rs`、`crates/fcmd-cli/src/tools/repo/profiles/` | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/profiles.rs` | — |
+| P2 | 已落地 | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/builtin/config.rs`、`crates/fcmd-cli/src/tools/repo/profiles/` | `crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/profiles.rs` | 8d58d01 |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 / P1 已落地，P2 进行中（`Status: Accepted`）
+- 当前阶段：P0 / P1 / P2 均已落地（`Status: Implemented`）
 - 已完成：P0 画像 TOML schema、内嵌三画像、owned 模型、`--profile`、`next_steps` 配置化；P1 声明式 `[detect]`（`all`/`any`/`none`/`package_prefix`）与 `profile.ambiguous`、`config profile list/show/init [--force]`、`doctor` 的 `profiles` 检查、单测与 E2E、S0001 / S0005 / `docs/releasing.md` / release skill 同步
 - 已完成 P2：画像顶层 `schema_version`（缺省 1，当前 2）与用户画像 `repos` 路径映射（绝对路径 / `~/`，`~` 展开为用户目录，规范化后精确匹配）；`detect_auto` 优先级改为用户 `repos`（冲突 `profile.ambiguous`）> 用户 `[detect]` > 内置布局；schema 过高 / 旧 schema 用 `repos` / 其它坏配置给出迁移提示；内置三画像加 `schema_version = 2`；`config profile list` JSON 增加 `schema_version` 与 `repos`，文本列表显示 `repos:N`；单测与 E2E 覆盖
 - 下一步：后续如新增 schema 字段，提升 `PROFILE_SCHEMA_VERSION` 并在 `validate_repo_paths` / `parse_profile` 加迁移分支；S0005 已贴近 32 KB 上限（32735 字节），再扩契约前先压缩或拆节

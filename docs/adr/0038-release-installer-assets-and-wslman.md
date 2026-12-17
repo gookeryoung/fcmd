@@ -1,6 +1,6 @@
 # ADR 0038: release 支持安装包类产物的幂等补发与 wslman 画像
 
-Status: Accepted
+Status: Implemented
 Date: 2026-12-17
 Related: `crates/fcmd-cli/src/tools/repo/release/{mod,cnb,ci,publish,status,tests}.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`.cnb.yml`、[ADR 0011](0011-release-only-on-cnb.md)、[ADR 0016](0016-release-command.md)、[ADR 0021](0021-pypi-single-writer.md)、[ADR 0022](0022-windows-cross-compile.md)、[ADR 0037](0037-release-end-to-end-gates.md)、[docs/releasing.md](../releasing.md)、[S0001](../specs/0001-cli-contract.md)、[S0002](../specs/0002-distribution.md)、[S0005](../specs/0005-tool-contracts-governance.md)
 
@@ -108,11 +108,11 @@ fcmd 画像的 `--apply` 顺序不变（D8）；`--republish-assets` 是显式�
 |---|---|---|---|---|
 | P0 | 已落地 | `crates/fcmd-cli/src/tools/repo/release/`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/src/tools/repo/toolchain/` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs`、`crates/fcmd-cli/tests/cli_e2e/common/mod.rs` | `4900d56` |
 | P1 | 已落地 | `crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/release/ci.rs`、`crates/fcmd-cli/src/tools/repo/release/cnb.rs`、`crates/fcmd-cli/src/tools/repo/release/publish.rs`、`crates/fcmd-cli/src/tools/repo/release/installer.rs`、`crates/fcmd-cli/src/tools/repo/release/build.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs`、`crates/fcmd-cli/tests/cli_e2e/release.rs` | 01fc0ee |
-| P2 | 进行中 | `crates/fcmd-cli/src/tools/repo/release/installer.rs`、`crates/fcmd-cli/src/tools/repo/release/publish.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/release/ci.rs`、`crates/fcmd-cli/src/tools/repo/profiles/wslman.toml` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs` | — |
+| P2 | 已落地 | `crates/fcmd-cli/src/tools/repo/release/installer.rs`、`crates/fcmd-cli/src/tools/repo/release/publish.rs`、`crates/fcmd-cli/src/tools/repo/release/mod.rs`、`crates/fcmd-cli/src/tools/repo/release/ci.rs`、`crates/fcmd-cli/src/tools/repo/profiles/wslman.toml` | `crates/fcmd-cli/src/tools/repo/release/tests.rs`、`crates/fcmd-cli/src/tools/repo_profile.rs` | caa30d1 |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 / P1 已落地，P2 进行中（`Status: Accepted`）
+- 当前阶段：P0 / P1 / P2 均已落地（`Status: Implemented`）
 - 已完成：P0 画像识别区分 wslman / speeda（`wslman-*` 包名与 `crates/server` 有无）；`toolchain` 新增 `wslman` 画像；`release` 新增 `WSLMAN` 画像（4 个版本落点 + 两份 lock、fmt / clippy / test 门禁、tag / push 门禁按画像配置、跳过 PyPI）；安装包产物模型 `installer.rs`（期望文件、清单与哈希 / 体积校验、幂等上传判定）；`cnb.rs` 新增 Release 查 / 建 / 三阶段上传 / 发布封装；`--apply` 在 `commit` 后执行 `package` / `artifacts` 并做同源断言，`--publish` 走 `release-ci → upload → verify-assets`；`--status` 对 wslman 列 `release/` 与 Release 两列（PyPI 显示 `—`）；`--replace-assets` 显式替换开关；单测 46 项与 E2E 19 项、治理 / 文档门禁；文档同步 S0001 / S0002 / S0005 / `docs/releasing.md` / release skill
 - 已完成 P1：fcmd `--republish-assets` 显式恢复分支（仅 fcmd、校验 `dist/` 四份 `SHA256SUMS*`、缺失上传 / 同哈希跳过 / 异哈希冲突、上传后下载回查；本地附件优先 `dist/` 并兜底仓库根 / 发布说明）；隐藏 `--ci upload-assets` 复用同一逻辑（`CNB_BRANCH`）；`[release.installer] sign_manifest = true` 可选清单签名（minisign 生成 `<manifest>.minisig`、清单未变且远端有签名则沿用、预检 `sign` 项）；单测与 E2E 覆盖
 - 已完成 P2：安装包模板新增 `{arch_suffix}`（x64 展开为空、其余架构为 `-<arch>`），`files` / `manifest` / 期望附件 / 校验 / 预检 / 上传与签名回查全部按展开后的清单名走；内置 wslman 清单改为 `SHA256SUMS{arch_suffix}.txt`（x64 仍为 `SHA256SUMS.txt`，arm64 为 `SHA256SUMS-arm64.txt`）；上传 / 补发摘要区分补传 / 替换 / 同哈希跳过并点名附件；单测与 E2E 覆盖模板展开、skipped 摘要与清单计算
