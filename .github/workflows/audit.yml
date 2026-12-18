@@ -3,10 +3,12 @@ name: audit
 # 依赖漏洞审计（RustSec advisory-db）。
 #
 # 单独成一条工作流：与发版解耦，每周跑一次，依赖变化时也跑。
-# 本地等价命令：make audit（国内网络可用 FCMD_AUDIT_DB_URL 指向镜像）。
+# GitHub 镜像仓库会运行本工作流；CNB 不跑审计。本地等价命令：make audit
+# （国内网络可用 FCMD_AUDIT_DB_URL 指向镜像）。
 #
-# 注意：本仓库只有 CNB 一个远程，这条工作流不会自动运行，保留作参考配置；
-# 实际审计走 make audit（ADR 0007、ADR 0011）。
+# 权限：audit-check 在 push / PR 上写 Check Run（checks: write），在 schedule
+# 触发时创建 Issue（issues: write）；GITHUB_TOKEN 默认只读，缺权限时发现
+# 告警会以 403 失败（ADR 0007）。
 
 on:
   push:
@@ -27,6 +29,8 @@ on:
 
 permissions:
   contents: read
+  checks: write   # push / PR：写 Check Run
+  issues: write   # schedule：按告警建 Issue
 
 jobs:
   audit:

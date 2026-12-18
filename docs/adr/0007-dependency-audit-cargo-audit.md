@@ -48,6 +48,10 @@ on:
   schedule:
     - cron: "0 3 * * 1"
   workflow_dispatch:
+permissions:
+  contents: read
+  checks: write   # push / PR：写 Check Run
+  issues: write   # schedule：按告警建 Issue
 jobs:
   audit:
     runs-on: ubuntu-latest
@@ -98,4 +102,4 @@ P1 之前没有审计，无迁移。`make audit` 依赖本机已安装 `cargo-au
 - 当前阶段：P1 已完成
 - 已完成：本地审计、镜像变量、GitHub 周期任务、文档口径
 - 下一步：发版前把 `make audit` 纳入检查清单；出现漏洞时在本 ADR 追加处理记录
-- 已知坑：直连 GitHub 可能 TLS 失败；`cargo search` 因 ustc 镜像报错，不要用它验证 crate 是否存在
+- 已知坑：直连 GitHub 可能 TLS 失败；`cargo search` 因 ustc 镜像报错，不要用它验证 crate 是否存在；GitHub 仓库的 `GITHUB_TOKEN` 默认只读，audit-check 报出告警（如 unmaintained）时会写 Check Run，缺 `checks: write` 会以 `Resource not accessible by integration`（403）失败，周期触发建 Issue 还需 `issues: write`（2026-12-18 修复）
